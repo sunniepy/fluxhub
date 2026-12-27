@@ -1,0 +1,84 @@
+Name:           fluxhub
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Plugin-based IPTV / M3U player with native video surface
+License:        Proprietary
+URL:            https://github.com/fluxhub/fluxhub
+BuildArch:      @RPMARCH@
+
+# 运行期真正需要的：libmpv 提供解码与 render API，EGL/X11 提供原生 surface，
+# gtk3 + webkit2gtk3 提供 UI 层（dlopen 加载，缺了就没有界面）。
+Requires:       mpv-libs >= 0.29
+Requires:       mesa-libEGL
+Requires:       libX11
+Requires:       gtk3
+Requires:       webkit2gtk3
+# 音频后端按麒麟/GNOME 桌面实际存在的栈来，任一个能出声即可。
+Recommends:     pipewire
+Recommends:     pulseaudio
+
+%define _stage @STAGE@
+# 本机没有发行版的 brp-* 脚本链，也不做 debuginfo 拆分：
+# 二进制已由 cargo 优化过，这里只要把安装树原样装进包。
+%define __os_install_post %{nil}
+%define debug_package %{nil}
+%define _build_id_links none
+
+%description
+FluxHub is a keyboard-first IPTV / M3U player. The kernel only keeps the seven
+non-pluggable capabilities; sources, engines, themes, views, input devices and
+AI providers are all plugins loaded through a manifest + slot contract.
+
+Video is rendered through mpv's render API into an independent native surface
+(not a WebView overlay), so the UI layer stays a pure overlay and does not tear
+or flicker while playing.
+
+This package ships the desktop entry (fluxhub_ui) and the headless player
+binary (fluxhub) used for diagnostics and GPU acceptance runs.
+
+%prep
+# 无源码包：release 二进制由 cargo 构建，安装树由 packaging/build-pkg.sh 生成。
+# 这里只做打包，不重编译，避免两套构建口径。
+
+%build
+
+%install
+rm -rf %{buildroot}
+mkdir -p %{buildroot}
+cp -a --no-preserve=timestamps %{_stage}/. %{buildroot}/
+
+%post
+# 与 deb 的 postinst 等价：刷新 desktop 条目与图标缓存，缺工具不算失败。
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+fi
+exit 0
+
+%postun
+# 与 deb 的 postrm 等价；用户数据（离线库/配置）不动。
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+fi
+exit 0
+
+%files
+# 清单由 build-pkg.sh 从安装树实际内容注入（@FILES@）。
+# 不要在这里手写路径：手写必然与 deb 的 find 结果漂移，
+# 表现是"deb 装了新文件，rpm 静默少装"，而且 rpmbuild 不会报错。
+#
+# %defattr 必须写：rpmbuild 默认把 buildroot 里文件的**实际属主**写进 header，
+# 而这棵树是普通用户 cp 出来的（uid 1000）。真机上装完 `/usr/bin/fluxhub_ui`
+# 就归 uid 1000 所有——能跑，但任何人可改可替换，是提权面。
+# deb 侧由 dpkg 统一 root:root，rpm 侧只能靠这一行对齐。
+%defattr(-,root,root,-)
+@FILES@
+
+%changelog
+* Wed Dec 09 2026 FluxHub Developers <dev@fluxhub.local> - @VERSION@-1
+- First Kylin packaging: deb + rpm from one install tree (WBS S9).

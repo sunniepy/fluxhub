@@ -1,0 +1,11 @@
+/* 入口兜底样式（早于 shell.css 的历史文件，现只保留布局必需项）。
+   ⚠️ 不要在 body 上写死背景色：壳体背景走 `--bg-app`，写死 hex 会让
+   三主题切换在「页面底部露白」，也是 §7.1「禁止硬编码颜色」的违规点。 */
+html, body, #app { min-height: 100%; }
+body { background: var(--bg-app); }
+
+/* 原生控件（<select> 弹层、滚动条、日期/时间选择器）跟随主题亮暗：
+   缺省 color-scheme 时 WebView2 按浅色画下拉弹层（白底），但选项文字继承
+   深色主题的 --text-1（浅灰）→ 白底浅字不可读。A/B 深色、C 浅色。 */
+:root { color-scheme: dark; }
+:root[data-theme='C'] { color-scheme: light; }

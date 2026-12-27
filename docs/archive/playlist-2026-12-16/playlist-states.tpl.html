@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="__THEME__">
+<head>
+<meta charset="utf-8">
+<title>FluxHub 播放列表状态与交互稿 __THEME__</title>
+<link rel="stylesheet" href="../../../src/theme.css">
+<link rel="stylesheet" href="../../../src/shell.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg-app); color: var(--text-1); font-family: 'Noto Sans SC', Inter, system-ui, 'Microsoft YaHei', sans-serif; font-size: var(--fs-14); line-height: 1.55; }
+  .sheet { height: 100vh; box-sizing: border-box; padding: 14px 24px 10px; display: flex; flex-direction: column; gap: 9px; }
+  .sh-head { display: flex; align-items: baseline; gap: 12px; flex: none; }
+  .sh-eyebrow { margin: 0; color: var(--accent); font-size: var(--fs-11); font-weight: 700; letter-spacing: 1.2px; }
+  .sh-head h1 { margin: 0; font-size: var(--fs-18); font-weight: 700; }
+  .sh-head .sub { color: var(--text-2); font-size: var(--fs-11); }
+  .sh-head .th { margin-left: auto; color: var(--accent); font-size: var(--fs-11); font-weight: 600; }
+
+  .grid { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .panel { min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg); overflow: hidden; }
+  .sp4 { grid-column: span 4; }
+  .sp3 { grid-column: span 3; }
+  .p-cap { flex: none; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-bottom: 1px solid var(--divider); background: var(--bg-base); font-size: var(--fs-11); color: var(--text-2); white-space: nowrap; overflow: hidden; }
+  .p-cap b { color: var(--text-1); font-size: var(--fs-12); font-weight: 600; flex: none; }
+  .p-cap .num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--surface-2); color: var(--accent); font: 600 11px ui-monospace, Menlo, monospace; flex: none; }
+  .p-cap .desc { overflow: hidden; text-overflow: ellipsis; }
+  .p-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 10px; gap: 8px; position: relative; }
+
+  .v-btn { cursor: default; }
+  kbd { font: 10.5px ui-monospace, Menlo, monospace; padding: 0 4px; border: 1px solid var(--card-border); border-radius: 4px; color: var(--text-2); line-height: 1.5; }
+  .btn-danger { background: var(--danger); border-color: var(--danger); color: var(--text-on-accent); }
+
+  /* 01 无源 */
+  .drop { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; align-content: center; gap: 4px; padding: 10px 12px; border: 1px dashed var(--card-border-strong); border-radius: 10px; background: var(--bg-app); text-align: center; }
+  .drop .ico { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); margin-bottom: 3px; }
+  .drop b { font-size: var(--fs-13); font-weight: 600; }
+  .drop .sub { color: var(--text-2); font-size: var(--fs-11); }
+  .drop .meta { color: var(--text-2); font-size: var(--fs-11); }
+  .pathrow { display: flex; gap: 6px; flex: none; }
+  .inp { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 32px; padding: 0 10px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg-app); color: var(--text-2); font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .recent { display: flex; flex-direction: column; gap: 1px; flex: none; }
+  .recent-lbl { color: var(--text-2); font-size: var(--fs-11); font-weight: 600; letter-spacing: .6px; margin-bottom: 2px; }
+  .ritem { display: flex; align-items: center; gap: 6px; height: 24px; font-size: var(--fs-12); color: var(--text-1); }
+  .ritem .mono { color: var(--text-2); font: var(--fs-11) ui-monospace, Menlo, monospace; }
+  .ritem .when { margin-left: auto; color: var(--text-2); font-size: var(--fs-11); }
+
+  /* 02 无命中 */
+  .tbar { display: flex; align-items: center; gap: 6px; flex: none; }
+  .sbox { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg-app); color: var(--text-2); }
+  .sbox.focus { border-color: var(--accent); color: var(--text-1); }
+  .sbox .q { flex: 1 1 auto; min-width: 0; font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sbox .x { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--surface-2); color: var(--text-2); font-size: var(--fs-11); }
+  .cnt { flex: none; color: var(--text-2); font: var(--fs-11) ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  .empty { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; text-align: center; }
+  .empty .in { display: grid; justify-items: center; gap: 3px; }
+  .empty .ico { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); margin-bottom: 4px; }
+  .empty b { font-size: var(--fs-13); font-weight: 600; }
+  .empty span { color: var(--text-2); font-size: var(--fs-11); }
+  .empty span em { font-style: normal; color: var(--text-1); }
+  .empty .acts { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+
+  /* 03 异常 */
+  .banner { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; font-size: var(--fs-12); }
+  .banner.err { background: var(--err-soft); color: var(--err-fg); }
+  .banner.warn { background: var(--warn-soft); color: var(--warn-fg); }
+  .banner .msg { flex: 1 1 auto; min-width: 0; }
+  .banner .msg b { display: block; font-weight: 600; font-size: var(--fs-12); }
+  .banner .msg span { display: block; font-size: var(--fs-11); opacity: .94; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .banner .v-btn { flex: none; }
+  /* 08 导入被拒：宿主原文一行不断字，动作换到下一行 */
+  .banner.col { flex-direction: column; align-items: stretch; gap: 6px; padding: 7px 8px; }
+  .banner.col .msg span { white-space: normal; line-height: 1.5; }
+  .banner.col .bacts { display: flex; align-items: center; gap: 6px; }
+  .banner.col .bacts .hint-link { margin-left: auto; font-size: var(--fs-11); opacity: .84; white-space: nowrap; }
+
+  /* 04/05 窄屏帧 */
+  .frame-wrap { flex: 1 1 auto; min-height: 0; display: flex; justify-content: center; }
+  .frame { width: 100%; display: flex; flex-direction: column; border: 1px solid var(--card-border); border-radius: 10px; overflow: hidden; background: var(--card-bg); }
+  .frame.phone { width: 244px; }
+  .f-top { display: flex; align-items: center; gap: 5px; padding: 6px 7px; border-bottom: 1px solid var(--divider); flex: none; }
+  .f-top b { font-size: var(--fs-13); font-weight: 600; white-space: nowrap; }
+  .pill { padding: 1px 6px; border-radius: 999px; background: var(--chip-bg); color: var(--accent); font-size: var(--fs-11); font-weight: 600; white-space: nowrap; }
+  .f-top .sp { margin-left: auto; }
+  .f-bar { display: flex; align-items: center; gap: 5px; padding: 6px 7px; border-bottom: 1px solid var(--divider); flex: none; }
+  .ms { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 1px solid var(--card-border); border-radius: 7px; background: var(--bg-app); color: var(--text-2); font-size: var(--fs-12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mrow { display: grid; grid-template-columns: 20px 28px minmax(0, 1fr) auto; align-items: center; column-gap: 7px; height: 56px; padding: 0 7px; border-bottom: 1px solid var(--divider); border-left: 2px solid transparent; flex: none; }
+  .mrow.on { background: var(--surface-2); border-left-color: var(--accent); }
+  .mrow .idx { color: var(--text-2); text-align: right; font: var(--fs-11) ui-monospace, Menlo, monospace; }
+  .mrow.on .idx { color: var(--accent); font-weight: 600; }
+  .lg { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--chip-bg); color: var(--text-2); font-size: var(--fs-11); font-weight: 600; }
+  .mrow.on .lg { color: var(--accent); }
+  .tt { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .tt b { font-size: var(--fs-13); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .url { color: var(--text-2); font: var(--fs-11) ui-monospace, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip { flex: none; padding: 1px 6px; border-radius: 6px; background: var(--chip-bg); color: var(--text-2); font-size: var(--fs-11); line-height: 1.5; white-space: nowrap; }
+  .mrow.on .chip { background: var(--surface-3); color: var(--text-1); }
+  .tag { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; font-size: var(--fs-11); line-height: 1.5; white-space: nowrap; }
+  .tag.last { background: var(--chip-bg); color: var(--accent); border: 1px solid var(--accent); }
+  .tag.play { background: var(--ok-soft); color: var(--ok-fg); }
+  .eq { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 9px; }
+  .eq i { display: block; width: 2px; border-radius: 1px; background: currentColor; }
+  .f-foot { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-top: 1px solid var(--divider); border-left: 2px solid var(--accent); background: var(--bg-base); flex: none; }
+  .f-foot .txt { flex: 1 1 auto; min-width: 0; font-size: var(--fs-11); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .f-foot .txt b { color: var(--text-1); font-weight: 600; }
+  .ibtn { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--card-border); border-radius: 7px; background: transparent; color: var(--text-2); }
+  .mrow.on .ibtn { border-color: var(--accent); color: var(--accent); background: var(--chip-bg); }
+
+  /* 05 手机：行高 60，选中行展开 */
+  .frame.phone .mrow { height: 60px; }
+  .mrow.ph-on { height: auto !important; padding-top: 8px; padding-bottom: 8px; grid-template-columns: 18px 26px minmax(0, 1fr); align-items: start; }
+  .mrow.ph-on .idx { margin-top: 4px; }
+  .mrow.ph-on .lg { width: 26px; height: 26px; }
+  .ph-acts { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+
+  /* 06 菜单与确认 */
+  .comp-lbl { color: var(--text-2); font-size: var(--fs-11); font-weight: 600; letter-spacing: .3px; flex: none; }
+  .menus { display: flex; gap: 7px; flex: none; }
+  .menu-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .menu { border: 1px solid var(--card-border-strong); border-radius: 8px; background: var(--surface-1); padding: 4px; box-shadow: 0 8px 22px rgba(0, 0, 0, .32); }
+  .mi { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 5px; border-radius: 5px; font-size: var(--fs-12); color: var(--text-1); white-space: nowrap; }
+  .mi .ck { margin-left: auto; color: var(--accent); font-size: var(--fs-11); font-weight: 700; }
+  .mi .box { width: 12px; height: 12px; border: 1px solid var(--card-border-strong); border-radius: 3px; flex: none; }
+  .msep { height: 1px; margin: 3px 4px; background: var(--divider); }
+  .mnote { padding: 1px 5px 2px; color: var(--text-2); font-size: var(--fs-11); line-height: 1.45; white-space: normal; }
+  .confirm { flex: none; border: 1px solid var(--card-border-strong); border-radius: 10px; background: var(--surface-1); padding: 8px 9px; box-shadow: 0 10px 26px rgba(0, 0, 0, .34); }
+  .confirm b { display: block; font-size: var(--fs-13); font-weight: 600; }
+  .confirm p { margin: 2px 0 6px; color: var(--text-2); font-size: var(--fs-11); line-height: 1.5; }
+  .confirm .acts { display: flex; justify-content: flex-end; gap: 6px; }
+
+  /* 07 解析中：骨架屏 */
+  .sk { background: var(--surface-2); border-radius: 6px; }
+  .skrow { display: grid; grid-template-columns: 18px 28px minmax(0, 1fr) 44px; align-items: center; column-gap: 7px; height: 56px; padding: 0 7px; border-bottom: 1px solid var(--divider); flex: none; }
+  .skrow .a { height: 10px; width: 12px; justify-self: end; }
+  .skrow .b { width: 28px; height: 28px; border-radius: 7px; }
+  .skrow .c { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .skrow .c i { display: block; height: 10px; border-radius: 4px; }
+  .skrow .c i:first-child { width: 46%; }
+  .skrow .c i:last-child { width: 72%; opacity: .65; }
+  .skrow .d { height: 26px; border-radius: 7px; }
+  .delay { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 8px; background: var(--surface-2); color: var(--text-2); font-size: var(--fs-11); }
+  .delay b { color: var(--text-1); font-weight: 600; }
+  .delay .act { margin-left: auto; color: var(--accent); font-weight: 600; }
+
+  .legend { flex: none; display: flex; flex-wrap: wrap; gap: 1px 16px; color: var(--text-2); font-size: var(--fs-11); }
+  .legend em { font-style: normal; color: var(--text-1); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="sh-head">
+    <p class="sh-eyebrow">S5 · PLAYLIST</p>
+    <h1>播放列表 · 状态与交互稿</h1>
+    <span class="sub">主稿 = 三区工作台（≥1024：分组栏 160 / 行高 52 / 详情条常驻 66）· 本页覆盖无源、无命中、异常与截断、导入被拒、解析中、两档窄屏、菜单与清空确认</span>
+    <span class="th">__THEME_NAME__</span>
+  </div>
+
+  <div class="grid">
+    <!-- 01 无源 -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">01</span><b>无源态</b><span class="desc">§7A.7 原文 + 中央插画 + 主按钮；拖放区承接拖入</span></div>
+      <div class="p-body">
+        <div class="drop">
+          <span class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none"/></svg></span>
+          <b>还没有内容源，导入一个订阅或选择本地文件</b>
+          <span class="sub">把 .m3u / .m3u8 拖到这里，或点击选择文件 · 本地解析，不上传</span>
+          <span class="meta">本地路径支持 ~ 开头 · UTF-8 直读，GBK 转码 · 上限 16 MiB / 5000 条</span>
+        </div>
+        <div class="pathrow">
+          <div class="inp">粘贴本地 m3u / m3u8 路径…</div>
+          <button class="v-btn sm primary">导入</button>
+        </div>
+        <div class="recent">
+          <span class="recent-lbl">最近导入</span>
+          <div class="ritem"><span>sample.m3u</span><span class="mono">· 10 条</span><span class="when">今天 18:42</span></div>
+          <div class="ritem"><span>iptv-cn.m3u</span><span class="mono">· 1240 条</span><span class="when">昨天 21:10</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 02 无命中 -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">02</span><b>搜索无命中</b><span class="desc">保留 §7A.7 空列表原文，下加一行可操作提示</span></div>
+      <div class="p-body">
+        <div class="tbar">
+          <div class="sbox focus">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>
+            <span class="q">cctv99</span>
+            <span class="x">✕</span>
+          </div>
+          <span class="cnt">命中 0/10</span>
+          <button class="v-btn sm">排序：原始 ▾</button>
+        </div>
+        <div class="empty">
+          <div class="in">
+            <span class="ico">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <b>这个分组还没有频道</b>
+            <span>当前搜索「<em>cctv99</em>」无匹配，清空搜索可看全部</span>
+            <div class="acts">
+              <button class="v-btn sm">清空搜索 <kbd>Esc</kbd></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 03 异常 -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">03</span><b>解析失败 / 条目截断</b><span class="desc">内联错误条 + 重试；截断按真实上限 5000 条提示</span></div>
+      <div class="p-body" style="gap:7px">
+        <div class="banner err">
+          <span class="msg"><b>无法导入 sample.m3u</b><span>文件不存在或已被移动</span></span>
+          <button class="v-btn sm">重试</button>
+        </div>
+        <div class="banner warn">
+          <span class="msg"><b>文件共 5010 条，已导入前 5000 条</b><span>超出上限的部分未导入；已导入条目仍可搜索与播放</span></span>
+        </div>
+        <div class="frame" style="flex:1 1 auto; min-height:0">
+          <div class="f-bar" style="border-bottom:0">
+            <div class="ms">搜索频道 / 分组 / 地址</div>
+            <button class="v-btn sm" disabled>排序：原始 ▾</button>
+            <button class="v-btn sm" disabled>输出：内置 ▾</button>
+          </div>
+          <div class="empty">
+            <div class="in">
+              <b>这个分组还没有频道</b>
+              <span>选一个文件重新导入，或点上方「重试」</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 08 导入被拒（core.m3u 已停用） -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">08</span><b>导入被拒 · 解析器已停用</b><span class="desc">宿主原文内联 · 去启用</span></div>
+      <div class="p-body" style="gap:7px">
+        <div class="pathrow">
+          <div class="inp" style="color:var(--text-1)">/home/you/live.m3u</div>
+          <button class="v-btn sm">导入</button>
+        </div>
+        <div class="banner err col" role="alert">
+          <span class="msg">
+            <b>无法导入 live.m3u</b>
+            <span>M3U 解析器已停用：请在 设置 → 插件 中重新启用「M3U 源提供器」</span>
+          </span>
+          <div class="bacts">
+            <button class="v-btn sm primary">去启用</button>
+            <button class="v-btn sm ghost">重试</button>
+          </div>
+        </div>
+        <p class="mnote" style="padding:0 2px;margin:0">停用判定在宿主 m3u_import 入口，与播放准入同源；导入按钮不预置禁用态，失败原文照抄宿主、与 03 解析失败共用同一条内联错误条，不弹全局播放提示条。路径与「最近导入」保留，恢复启用后点「重试」即可导入。</p>
+      </div>
+    </div>
+
+    <!-- 04 中窄屏 768–1023 -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">04</span><b>中窄屏 768–1023</b><span class="desc">分组下拉 · 行高 56 · 详情条按需</span></div>
+      <div class="p-body">
+        <div class="frame-wrap">
+          <div class="frame">
+            <div class="f-top">
+              <b>播放列表</b>
+              <span class="sp"></span>
+              <button class="v-btn sm">分组 ▾</button>
+              <button class="v-btn sm">换源</button>
+            </div>
+            <div class="f-bar">
+              <div class="ms">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>
+                搜索频道 / 分组
+              </div>
+              <button class="v-btn sm">排序 ▾</button>
+              <button class="v-btn sm">输出 ▾</button>
+            </div>
+            <div class="mrow on">
+              <span class="idx">1</span><span class="lg">央</span>
+              <div style="min-width:0"><div class="tt"><b>测试片 A</b><span class="tag last">上次</span></div><div class="url">E:\AI\fluxhub\build\media\s2e\a.mp4</div></div>
+              <button class="ibtn" aria-label="播放">▶</button>
+            </div>
+            <div class="mrow">
+              <span class="idx">2</span><span class="lg">C</span>
+              <div style="min-width:0"><div class="tt"><b>CCTV-1 综合</b></div><div class="url">http://demo.local/cctv1.m3u8</div></div>
+              <button class="ibtn" aria-label="播放">▶</button>
+            </div>
+            <div class="mrow">
+              <span class="idx">3</span><span class="lg">C</span>
+              <div style="min-width:0"><div class="tt"><b>CCTV-5 体育</b><span class="chip">体育</span></div><div class="url">http://demo.local/cctv5.m3u8</div></div>
+              <button class="ibtn" aria-label="播放">▶</button>
+            </div>
+            <div class="f-foot">
+              <span class="txt">选中 <b>测试片 A</b></span>
+              <button class="v-btn sm ghost">复制</button>
+              <button class="v-btn sm primary">播放</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 05 手机 < 768 -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">05</span><b>手机 &lt; 768</b><span class="desc">行高 60 · 选中行原地展开 · 无底部条</span></div>
+      <div class="p-body">
+        <div class="frame-wrap">
+          <div class="frame phone">
+            <div class="f-top">
+              <b>播放列表</b><span class="pill">10 条</span>
+              <span class="sp"></span>
+              <button class="v-btn sm">换源</button>
+            </div>
+            <div class="f-bar">
+              <div class="ms">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>
+                搜索频道
+              </div>
+              <button class="v-btn sm">全部 ▾</button>
+            </div>
+            <div class="mrow ph-on on">
+              <span class="idx">1</span><span class="lg">央</span>
+              <div style="min-width:0">
+                <div class="tt"><b>测试片 A</b><span class="tag last">上次</span></div>
+                <div class="url" style="margin-top:1px">E:\AI\fluxhub\build\media\s2e\a.mp4</div>
+                <div class="ph-acts">
+                  <button class="v-btn sm ghost">复制地址</button>
+                  <button class="v-btn sm primary">播放</button>
+                </div>
+              </div>
+            </div>
+            <div class="mrow">
+              <span class="idx">2</span><span class="lg">C</span>
+              <div style="min-width:0"><div class="tt"><b>CCTV-1 综合</b></div></div>
+              <button class="ibtn" aria-label="播放">▶</button>
+            </div>
+            <div class="mrow">
+              <span class="idx">3</span><span class="lg">C</span>
+              <div style="min-width:0"><div class="tt"><b>CCTV-5 体育</b></div></div>
+              <button class="ibtn" aria-label="播放">▶</button>
+            </div>
+            <div class="mrow" style="border-bottom:0">
+              <span class="idx">4</span><span class="lg">湖</span>
+              <div style="min-width:0"><div class="tt"><b>湖南卫视</b></div></div>
+              <button class="ibtn" aria-label="播放">▶</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 06 菜单与确认 -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">06</span><b>菜单与清空确认</b><span class="desc">锚定 popover，不用遮罩</span></div>
+      <div class="p-body" style="gap:6px">
+        <div class="menus">
+          <div class="menu-col">
+            <span class="comp-lbl">排序 ▾</span>
+            <div class="menu">
+              <div class="mi" style="background:var(--surface-2)"><span>原始顺序</span><span class="ck">✓</span></div>
+              <div class="mi"><span>按名称 A→Z</span></div>
+              <div class="mi"><span>按分组</span></div>
+            </div>
+          </div>
+          <div class="menu-col">
+            <span class="comp-lbl">输出 ▾</span>
+            <div class="menu">
+              <div class="mi" style="background:var(--surface-2)"><span>内置页面</span><span class="ck">✓</span></div>
+              <div class="mi"><span>独立窗口</span></div>
+              <div class="msep"></div>
+              <div class="mi"><span class="box"></span><span>记住为默认</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="mnote" style="padding:0 2px">「记住为默认」勾选后，下次导入沿用此输出形态；不勾选只影响本次。</div>
+        <span class="comp-lbl">清空列表 · 二次确认</span>
+        <div class="confirm">
+          <b>清空当前列表？</b>
+          <p>移除 10 条频道与当前播放队列；源文件不受影响，可随时重新导入。</p>
+          <div class="acts">
+            <button class="v-btn sm ghost">取消 <kbd>Esc</kbd></button>
+            <button class="v-btn sm btn-danger">清空</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 07 解析中 -->
+    <div class="panel sp3">
+      <div class="p-cap"><span class="num">07</span><b>解析中</b><span class="desc">骨架屏，禁全屏转圈</span></div>
+      <div class="p-body">
+        <div class="frame" style="flex:1 1 auto; min-height:0">
+          <div class="f-top">
+            <b>播放列表</b>
+            <span class="sp"></span>
+            <button class="v-btn sm" disabled>解析中…</button>
+          </div>
+          <div class="f-bar" style="border-bottom:0">
+            <div class="sk" style="flex:1 1 auto; height:28px; border-radius:7px; opacity:.7"></div>
+            <div class="sk" style="width:48px; height:28px; border-radius:7px; opacity:.7"></div>
+          </div>
+          <div class="skrow"><span class="sk a"></span><span class="sk b"></span><span class="c"><i class="sk"></i><i class="sk"></i></span><span class="sk d"></span></div>
+          <div class="skrow"><span class="sk a"></span><span class="sk b"></span><span class="c"><i class="sk"></i><i class="sk"></i></span><span class="sk d"></span></div>
+          <div class="skrow"><span class="sk a"></span><span class="sk b"></span><span class="c"><i class="sk"></i><i class="sk"></i></span><span class="sk d"></span></div>
+          <div class="skrow" style="border-bottom:0"><span class="sk a"></span><span class="sk b"></span><span class="c"><i class="sk"></i><i class="sk"></i></span><span class="sk d"></span></div>
+        </div>
+        <div class="delay"><b>正在解析订阅…</b><span>超过 3 秒才出现</span><span class="act">取消</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><em>断点（对齐规格五档）</em>：≥1024 三区工作台 · 768–1023 分组收进下拉 / 行高 56 / 详情条按需 · &lt;768 行高 60 / 隐去分组芯片与常驻详情条，选中行原地展开</span>
+    <span><em>文案</em>：无源 / 空列表 / 加载 / 解析失败沿用 §7A.7 原文</span>
+    <span><em>分组排序</em>：直接使用后端 groups（数量降序、同数按名字升序），不前端重排；「全部」固定首位</span>
+    <span><em>被拒二分</em>：play_open 被拒（驱动停用）→ 主区顶部全局提示条（edges 06）；m3u_import 被拒（解析器停用）→ 本页 08 内联错误条 + 去启用 → 设置 → 插件</span>
+  </div>
+</div>
+</body>
+</html>

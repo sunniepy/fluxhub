@@ -1,0 +1,50 @@
+{
+  "at": 1796860301136,
+  "mode": "raf",
+  "scenarios": [
+    {
+      "frames": 80,
+      "long": 0,
+      "max": 17,
+      "mode": "raf",
+      "name": "idle",
+      "p50": 9,
+      "p95": 15,
+      "window_ms": 706
+    },
+    {
+      "frames": 97,
+      "long": 2,
+      "max": 31,
+      "mode": "raf",
+      "name": "scroll",
+      "p50": 9,
+      "p95": 17,
+      "window_ms": 907
+    },
+    {
+      "frames": 49,
+      "long": 2,
+      "max": 109,
+      "mode": "raf",
+      "name": "theme",
+      "p50": 17,
+      "p95": 19,
+      "window_ms": 914
+    }
+  ],
+  "schema": 1,
+  "viewport": "1120x760@2",
+  "unit": "ms",
+  "ratio_limit": 1.5,
+  "profile": "release",
+  "machine": {
+    "profile": "release",
+    "backend": "real-:0-software-paint",
+    "uname": "Linux-5.10.97-38-9000c-aarch64-with-glibc2.31",
+    "cpu": "HUAWEI Kirin 9000C",
+    "drm": "hisi-dpu-drm",
+    "python": "3.13.12"
+  },
+  "note": "同一 profile + 同一 backend 才可比；换机器/换渲染后端请 --update 重立基线。profile 与 backend 见 machine 字段。"
+}

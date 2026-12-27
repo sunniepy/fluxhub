@@ -1,0 +1,42 @@
+# Windows 壳（Tauri 2 + WebView2）
+#
+# 这是一个**独立 crate**，故意不放进 `src-tauri` 的 workspace：
+# Tauri 2 的依赖树需要联网解析，塞进主 crate 会让 `cargo test --offline` 直接失败。
+#
+# 构建前提（Windows 机器）：
+#   - Rust stable + `x86_64-pc-windows-msvc` target
+#   - WebView2 Runtime（Win10 1803+ 通常已内置）
+#   - 内核随 `fluxhub` path 依赖自动构建，无需单独步骤
+#
+# 命令契约（必须与 src/lib/bridge/tauri.ts 一致）：
+#   invoke('host_info')            -> { version, platform, renderer, svelte }
+#   invoke('host_command', { name, args }) -> result 或 reject(error)
+#   invoke('set_hit_regions', { regions }) -> { ok, accepted, applied, input_capture }
+[package]
+name = "fluxhub-windows"
+version = "0.6.96"
+edition = "2021"
+description = "FluxHub Windows shell (Tauri 2 + WebView2)"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+# 爬取文本入口按 gzip 魔数解压（1f 8b）成文本；与内核 flate2 同版本，离线可用。
+flate2 = "1"
+# 差异报告 #7：真实 CDN 忽略协商回 br/zstd → 传输层自带纯 Rust 解码器（解压上限同 56 MiB）。
+brotli-decompressor = "6"
+ruzstd = "0.9"
+# 译文缓存键（ASR→MT，O5）：sha256(norm(text)‖from‖to‖provider‖model)。
+sha2 = "0.10"
+# GNU 目标不会由 tauri-winres 嵌入 DPI 感知清单；启动时显式声明 Per-Monitor V2，
+# 否则 Tauri 的 logical 1120x760 会按 1:1 建成 1120x760 物理像素（验收脚本会抓到）。
+windows-sys = { version = "0.61", features = ["Win32_UI_HiDpi", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_Networking_WinHttp", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Globalization", "Win32_Storage_FileSystem"] }
+# 只用到 host_api / plugins，不需要 X11 相关模块。
+fluxhub = { path = "../src-tauri", default-features = false }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[[bin]]
+name = "fluxhub"
+path = "src/main.rs"

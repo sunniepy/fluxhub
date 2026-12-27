@@ -1,0 +1,36 @@
+{
+  "id": "com.acme.gallery-dl",
+  "name": "gallery-dl 图站下载",
+  "version": "0.7.0",
+  "category": "download_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "download_provider"
+    ],
+    "slots": [
+      "download_provider"
+    ],
+    "actions": [],
+    "config_schema": {
+      "properties": {
+        "binary": {
+          "type": "string",
+          "title": "gallery-dl 可执行文件路径",
+          "default": "",
+          "description": "留空则从 PATH 查找 gallery-dl；也可填写完整路径（含 .exe）"
+        }
+      }
+    }
+  },
+  "permissions": [
+    "network",
+    "local_file"
+  ]
+}

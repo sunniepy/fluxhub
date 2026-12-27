@@ -1,0 +1,1833 @@
+//! 直播源爬取（builtin 插件）：发现 → 采集 → 解析 → 归一 → 验效 → 择优 → 发布。
+//!
+//! 设计权威：`docs/design-source-crawl-master-2026-12-17.md`。本模块只放**纯函数**与
+//! 配置/健康/提醒的数据结构；网络由壳体通过 [`SourceTransport`] 注入（`net_transport`
+//! 文本入口，绝不复用 EPG 的字节入口——见 master §3.2 双入口硬约束）。
+//!
+//! 七段流水线：
+//! 1 发现（[`discover`]）：8 类源 → 候选（不发布），带可信度分级；
+//! 2 采集：`transport.fetch`（文本；gzip 由壳体按魔数解压后再交文本）；
+//! 3 解析：`core_m3u::parse_m3u` / `txt` 行解析；
+//! 4 归一：[`channel_key`] + 别名表/正则 + 分组/标题清洗；
+//! 5 验效：[`probe_one`]（GET + `Range: bytes=0-0` 首字节嗅探 + 延迟分档 + Host 缓存）；
+//! 6 择优：[`merge_channels`]（频道并集 + 每频道排序 + keepMaxV4/V6 配额）；
+//! 7 发布：Overlay 重放 → 生成 M3U → `playlist::from_bytes`（调用方原子写快照）。
+use super::check_regex;
+use crate::kernel::fxhash;
+use crate::seam::source::{HttpRequest, SourceEvent, SourceTransport};
+use crate::seam::SourceItem;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+/// 内置插件 id（`plugin_config` 的命名空间，也是命令入参的 `pluginId`）。
+pub const PLUGIN_ID: &str = "com.fluxhub.source.iptv";
+pub const CONFIG_VERSION: u32 = 2;
+/// 配置序列化上限，与 `host_api::PLUGIN_CONFIG_MAX_BYTES` 一致。
+pub const CONFIG_MAX_BYTES: usize = 32 * 1024;
+
+// ---------------------------------------------------------------------------
+// 配置 schema（master §11，camelCase 与前端一致）
+// ---------------------------------------------------------------------------
+
+fn d_version() -> u32 {
+    CONFIG_VERSION
+}
+fn d_true() -> bool {
+    true
+}
+fn d_kind_m3u() -> String {
+    "m3u".to_string()
+}
+fn d_ttl() -> u64 {
+    43_200_000
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveryEntry {
+    pub id: String,
+    pub kind: String,
+    pub url: String,
+    #[serde(default = "d_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub extract_rules: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceEntry {
+    pub id: String,
+    pub url: String,
+    #[serde(default = "d_kind_m3u")]
+    pub kind: String,
+    #[serde(default)]
+    pub priority: u8,
+    #[serde(default = "d_true")]
+    pub enabled: bool,
+    /// 白名单源跳过验效直接 active（master §4.4）。
+    #[serde(default)]
+    pub whitelist: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelEdit {
+    pub key: String,
+    #[serde(default)]
+    pub renamed: Option<String>,
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub group: Option<String>,
+}
+
+/// 健康条目（master §6.3）。字段名是 snake（schema 原文如此）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct HealthEntry {
+    /// fxhash(normalize_url)
+    pub h: u64,
+    /// 0=active 1=suspect 2=frozen 3=dismissed
+    #[serde(default)]
+    pub s: u8,
+    /// 连续失败次数（饱和 255）
+    #[serde(default)]
+    pub n: u8,
+    /// 最后检查/探活时间（epoch 秒）——服务 frozen 判定
+    #[serde(default)]
+    pub t: u64,
+    /// 最后成功刷新时间（epoch 秒）——只在成功时推进，服务启动 TTL 判定
+    #[serde(default)]
+    pub last_success_t: u64,
+    /// 失效提醒等级 0=未提醒 1=L1 已提醒 2=L2 已提醒（master §6.5）
+    #[serde(default)]
+    pub notified: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NormalizeConfig {
+    #[serde(default = "d_keep_v4")]
+    pub keep_max_v4: u32,
+    #[serde(default = "d_keep_v6")]
+    pub keep_max_v6: u32,
+    #[serde(default)]
+    pub drop_groups: Vec<String>,
+    #[serde(default)]
+    pub drop_patterns: Vec<String>,
+    #[serde(default)]
+    pub group_order: Vec<String>,
+}
+
+fn d_keep_v4() -> u32 {
+    3
+}
+fn d_keep_v6() -> u32 {
+    2
+}
+
+impl Default for NormalizeConfig {
+    fn default() -> Self {
+        Self {
+            keep_max_v4: 3,
+            keep_max_v6: 2,
+            drop_groups: Vec::new(),
+            drop_patterns: vec!["无信号".into(), "广告".into()],
+            group_order: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeConfig {
+    #[serde(default = "d_true")]
+    pub enabled: bool,
+    #[serde(default = "d_level")]
+    pub level: String,
+    #[serde(default = "d_true")]
+    pub content_sniff: bool,
+    /// 延迟分档阈值 [Fast, Normal]（毫秒）
+    #[serde(default = "d_tiers")]
+    pub tiers: Vec<u64>,
+    #[serde(default = "d_per_channel")]
+    pub per_channel_max: u32,
+    #[serde(default = "d_host_ttl")]
+    pub host_cache_ttl_ms: u64,
+    #[serde(default = "d_concurrency")]
+    pub concurrency: u32,
+    #[serde(default = "d_interval")]
+    pub interval_ms: u64,
+    #[serde(default = "d_fail_codes")]
+    pub fail_codes: Vec<u16>,
+    #[serde(default = "d_frozen_after")]
+    pub frozen_after: u8,
+    #[serde(default = "d_freeze_ttl")]
+    pub freeze_ttl_ms: u64,
+}
+
+fn d_level() -> String {
+    "L1".into()
+}
+fn d_tiers() -> Vec<u64> {
+    vec![500, 2000]
+}
+fn d_per_channel() -> u32 {
+    5
+}
+fn d_host_ttl() -> u64 {
+    300_000
+}
+fn d_concurrency() -> u32 {
+    4
+}
+fn d_interval() -> u64 {
+    200
+}
+fn d_fail_codes() -> Vec<u16> {
+    vec![403, 404, 502, 503]
+}
+fn d_frozen_after() -> u8 {
+    3
+}
+fn d_freeze_ttl() -> u64 {
+    86_400_000
+}
+
+impl Default for ProbeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            level: "L1".into(),
+            content_sniff: true,
+            tiers: vec![500, 2000],
+            per_channel_max: 5,
+            host_cache_ttl_ms: 300_000,
+            concurrency: 4,
+            interval_ms: 200,
+            fail_codes: vec![403, 404, 502, 503],
+            frozen_after: 3,
+            freeze_ttl_ms: 86_400_000,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpgAlignConfig {
+    #[serde(default = "d_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub use_subscription_hint: bool,
+    #[serde(default = "d_logo_tpl")]
+    pub logo_template: String,
+}
+
+fn d_logo_tpl() -> String {
+    "https://live.fanmingming.cn/tv/{}.png".into()
+}
+
+impl Default for EpgAlignConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            use_subscription_hint: false,
+            logo_template: d_logo_tpl(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitsConfig {
+    #[serde(default = "d_max_bytes")]
+    pub max_bytes_per_source: usize,
+    #[serde(default = "d_timeout")]
+    pub timeout_ms: u64,
+    #[serde(default = "d_ua")]
+    pub user_agent: String,
+    #[serde(default = "d_max_discover")]
+    pub max_per_discover: usize,
+}
+
+fn d_max_bytes() -> usize {
+    33_554_432
+}
+fn d_timeout() -> u64 {
+    15_000
+}
+fn d_ua() -> String {
+    "FluxHub/0.6".into()
+}
+fn d_max_discover() -> usize {
+    100
+}
+
+impl Default for LimitsConfig {
+    fn default() -> Self {
+        Self {
+            max_bytes_per_source: 33_554_432,
+            timeout_ms: 15_000,
+            user_agent: "FluxHub/0.6".into(),
+            max_per_discover: 100,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceConfig {
+    #[serde(default = "d_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub discovery: Vec<DiscoveryEntry>,
+    #[serde(default)]
+    pub sources: Vec<SourceEntry>,
+    #[serde(default)]
+    pub dismissed: Vec<String>,
+    #[serde(default)]
+    pub block_hosts: Vec<String>,
+    #[serde(default)]
+    pub allow_private: bool,
+    #[serde(default)]
+    pub aliases: HashMap<String, String>,
+    #[serde(default)]
+    pub alias_regex: Vec<String>,
+    #[serde(default)]
+    pub channel_edits: Vec<ChannelEdit>,
+    #[serde(default)]
+    pub health: Vec<HealthEntry>,
+    #[serde(default)]
+    pub normalize: NormalizeConfig,
+    #[serde(default)]
+    pub probe: ProbeConfig,
+    #[serde(default)]
+    pub epg_align: EpgAlignConfig,
+    #[serde(default)]
+    pub refresh_on_start: bool,
+    #[serde(default = "d_ttl")]
+    pub refresh_on_start_ttl_ms: u64,
+    #[serde(default)]
+    pub limits: LimitsConfig,
+}
+
+impl Default for SourceConfig {
+    fn default() -> Self {
+        Self {
+            version: CONFIG_VERSION,
+            discovery: Vec::new(),
+            sources: Vec::new(),
+            dismissed: Vec::new(),
+            block_hosts: Vec::new(),
+            allow_private: false,
+            aliases: HashMap::new(),
+            alias_regex: Vec::new(),
+            channel_edits: Vec::new(),
+            health: Vec::new(),
+            normalize: NormalizeConfig::default(),
+            probe: ProbeConfig::default(),
+            epg_align: EpgAlignConfig::default(),
+            refresh_on_start: false,
+            refresh_on_start_ttl_ms: 43_200_000,
+            limits: LimitsConfig::default(),
+        }
+    }
+}
+
+/// JSON → 配置（v1→v2 补默认，`migrated` 为 true 表示读到的旧版缺字段）。
+pub fn parse_config_json(raw: &Value) -> Result<(SourceConfig, bool), String> {
+    let cfg: SourceConfig =
+        serde_json::from_value(raw.clone()).map_err(|e| format!("配置解析失败：{e}"))?;
+    let mut migrated = cfg.version != CONFIG_VERSION;
+    if raw.get("refreshOnStart").is_none() || raw.get("refreshOnStartTtlMs").is_none() {
+        migrated = true;
+    }
+    if let Some(arr) = raw.get("health").and_then(Value::as_array) {
+        for h in arr {
+            if h.get("last_success_t").is_none() || h.get("notified").is_none() {
+                migrated = true;
+            }
+        }
+    }
+    Ok((cfg, migrated))
+}
+
+pub fn config_to_json(cfg: &SourceConfig) -> Value {
+    serde_json::to_value(cfg).unwrap_or_else(|_| json!({}))
+}
+
+/// 配置校验（`source_config_set` 保存前）：正则先编译、范围检查。失败整份拒收。
+pub fn validate_config(cfg: &SourceConfig) -> Result<(), String> {
+    if cfg.normalize.keep_max_v4 < 1 || cfg.normalize.keep_max_v4 > 10 {
+        return Err("normalize.keepMaxV4 必须在 1..=10".into());
+    }
+    if cfg.normalize.keep_max_v6 < 1 || cfg.normalize.keep_max_v6 > 10 {
+        return Err("normalize.keepMaxV6 必须在 1..=10".into());
+    }
+    if cfg.probe.per_channel_max < 1 || cfg.probe.per_channel_max > 20 {
+        return Err("probe.perChannelMax 必须在 1..=20".into());
+    }
+    if cfg.probe.concurrency < 1 || cfg.probe.concurrency > 16 {
+        return Err("probe.concurrency 必须在 1..=16".into());
+    }
+    if cfg.probe.refresh_code_out_of_range() {
+        return Err("probe.failCodes 必须在 100..=599".into());
+    }
+    if cfg.refresh_on_start_ttl_ms < 60_000 || cfg.refresh_on_start_ttl_ms > 604_800_000 {
+        return Err("refreshOnStartTtlMs 必须在 60000..=604800000".into());
+    }
+    if cfg.limits.max_per_discover < 1 || cfg.limits.max_per_discover > 500 {
+        return Err("limits.maxPerDiscover 必须在 1..=500".into());
+    }
+    for s in &cfg.sources {
+        if s.priority > 100 {
+            return Err(format!("source {} priority 超过 100", s.id));
+        }
+        if s.url.trim().is_empty() {
+            return Err(format!("source {} url 为空", s.id));
+        }
+    }
+    let mut regex_count = 0usize;
+    for d in &cfg.discovery {
+        for r in &d.extract_rules {
+            check_regex(r)?;
+            regex_count += 1;
+        }
+    }
+    for r in &cfg.alias_regex {
+        // 别名正则支持 `pattern` 或 `pattern=>replacement` 两种写法，校验 pattern 部分。
+        let pat = r.split_once("=>").map(|(p, _)| p).unwrap_or(r.as_str());
+        check_regex(pat)?;
+        regex_count += 1;
+    }
+    if regex_count > 50 {
+        return Err("正则总条数超过 50".into());
+    }
+    Ok(())
+}
+
+impl ProbeConfig {
+    fn refresh_code_out_of_range(&self) -> bool {
+        self.fail_codes.iter().any(|c| !(100..=599).contains(c))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 纯函数：URL 归一 / 频道键 / 嗅探 / 延迟分档 / SSRF
+// ---------------------------------------------------------------------------
+
+fn percent_upper(s: &str) -> String {
+    // 按字节改 ASCII 十六进制位并原样拷贝其余字节：非 ASCII 的 UTF-8 序列不会被破坏。
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            out.push(b'%');
+            out.push(bytes[i + 1].to_ascii_uppercase());
+            out.push(bytes[i + 2].to_ascii_uppercase());
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// URL 归一（master §5.3 九条规则，不做 DNS）：trim、scheme/host 小写、去默认端口、
+/// 去 fragment、query 排序、去跟踪参数、百分号大写、不去尾斜杠。
+pub fn normalize_url(raw: &str) -> String {
+    let s = raw.trim();
+    let Some((scheme_raw, rest)) = s.split_once("://") else {
+        return s.to_string();
+    };
+    let scheme = scheme_raw.to_ascii_lowercase();
+    let rest = rest.split('#').next().unwrap_or(rest);
+    let (authority_raw, path_raw) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    let mut authority = authority_raw.to_ascii_lowercase();
+    if scheme == "http" {
+        if let Some(h) = authority.strip_suffix(":80") {
+            authority = h.to_string();
+        }
+    } else if scheme == "https" {
+        if let Some(h) = authority.strip_suffix(":443") {
+            authority = h.to_string();
+        }
+    }
+    let (path, query) = match path_raw.split_once('?') {
+        Some((p, q)) => (p, q),
+        None => (path_raw, ""),
+    };
+    let mut params: Vec<String> = query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .filter(|p| {
+            let k = p.split('=').next().unwrap_or("");
+            !(k.starts_with("utm_") || k == "fbclid" || k == "gclid")
+        })
+        .map(|p| p.to_string())
+        .collect();
+    params.sort();
+    let mut out = format!("{scheme}://{authority}{path}");
+    if !params.is_empty() {
+        out.push('?');
+        out.push_str(&params.join("&"));
+    }
+    // 百分号大写对整条 URL 生效（路径与 query 都算）；非转义段原样保留。
+    percent_upper(&out)
+}
+
+/// 频道名规范化：去空白 + 小写。
+pub fn canon_title(t: &str) -> String {
+    t.chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+/// 频道身份键（master §5.3）：`tvg-id` 优先（非 `m3u-` 前缀），否则按规范化标题。
+pub fn channel_key(id: &str, title: &str) -> String {
+    if !id.trim().is_empty() && !id.starts_with("m3u-") {
+        format!("tvg:{}", id.trim())
+    } else {
+        format!("name:{}", canon_title(title))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentHint {
+    M3u,
+    Xmltv,
+    HtmlError,
+    Placeholder,
+    Unknown,
+}
+
+/// 内容嗅探（前 512 字符）：错误页 / XMLTV / 占位词 → 不通过；M3u / Unknown → 不误杀。
+pub fn sniff_content(body: &str, drop_patterns: &[String]) -> ContentHint {
+    let head: String = body.chars().take(512).collect();
+    let lower = head.to_lowercase();
+    if lower.contains("#extm3u") {
+        return ContentHint::M3u;
+    }
+    if lower.contains("<tv") || lower.contains("<tv>") {
+        return ContentHint::Xmltv;
+    }
+    if lower.contains("<html")
+        || lower.contains("<!doctype html")
+        || lower.contains("<body")
+        || lower.contains("404 not found")
+        || lower.contains("错误页")
+        || lower.contains("页面不存在")
+    {
+        return ContentHint::HtmlError;
+    }
+    for p in drop_patterns {
+        if !p.is_empty() && head.contains(p.as_str()) {
+            return ContentHint::Placeholder;
+        }
+    }
+    ContentHint::Unknown
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LatencyTier {
+    Fast,
+    Normal,
+    Slow,
+}
+
+impl LatencyTier {
+    pub fn rank(self) -> u8 {
+        match self {
+            LatencyTier::Fast => 0,
+            LatencyTier::Normal => 1,
+            LatencyTier::Slow => 2,
+        }
+    }
+}
+
+pub fn latency_tier(ms: u64, tiers: &[u64]) -> LatencyTier {
+    let fast = tiers.first().copied().unwrap_or(500);
+    let normal = tiers.get(1).copied().unwrap_or(2000);
+    if ms < fast {
+        LatencyTier::Fast
+    } else if ms < normal {
+        LatencyTier::Normal
+    } else {
+        LatencyTier::Slow
+    }
+}
+
+fn host_of(url: &str) -> Option<(&str, u16)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let default_port = if scheme.eq_ignore_ascii_case("https") {
+        443
+    } else {
+        80
+    };
+    let authority = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split('@')
+        .next_back()
+        .unwrap_or("");
+    if authority.starts_with('[') {
+        let host = authority.split(']').next().map(|h| &h[1..]).unwrap_or("");
+        let port = authority
+            .rsplit_once(':')
+            .and_then(|(_, p)| p.parse::<u16>().ok())
+            .unwrap_or(default_port);
+        return Some((host, port));
+    }
+    match authority.rsplit_once(':') {
+        Some((h, p)) => Some((
+            h,
+            p.parse::<u16>()
+                .ok()
+                .filter(|v| *v != 0)
+                .unwrap_or(default_port),
+        )),
+        None => Some((authority, default_port)),
+    }
+}
+
+/// Host 级缓存键：小写 host + 非默认端口（master §5.3 ③）。
+pub fn host_key(url: &str) -> String {
+    match host_of(url) {
+        Some((h, port)) => {
+            let default_port = url.to_ascii_lowercase().starts_with("https://");
+            let is_default = (default_port && port == 443) || (!default_port && port == 80);
+            if is_default {
+                h.to_ascii_lowercase()
+            } else {
+                format!("{}:{port}", h.to_ascii_lowercase())
+            }
+        }
+        None => url.to_string(),
+    }
+}
+
+/// IPv6 字面量 host（用于 keepMaxV6 配额）。
+pub fn is_v6_url(url: &str) -> bool {
+    match host_of(url) {
+        Some((h, _)) => h.contains(':'),
+        None => false,
+    }
+}
+
+/// SSRF 门禁（master §8.1）：只留 http/https，拒 userinfo、localhost 与私网/回环/链路本地。
+pub fn is_public_url(url: &str, allow_private: bool) -> Result<(), String> {
+    let Some((scheme, _)) = url.split_once("://") else {
+        return Err("地址必须以 http:// 或 https:// 开头".into());
+    };
+    let scheme_lc = scheme.to_ascii_lowercase();
+    if scheme_lc != "http" && scheme_lc != "https" {
+        return Err(format!("不支持的协议：{scheme}"));
+    }
+    let rest = &url[scheme.len() + 3..];
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return Err("地址不支持 user@host 形式".into());
+    }
+    let Some((host, _)) = host_of(url) else {
+        return Err("地址缺少主机名".into());
+    };
+    let host = host.to_ascii_lowercase();
+    if host.is_empty() {
+        return Err("地址缺少主机名".into());
+    }
+    if allow_private {
+        return Ok(());
+    }
+    if host == "localhost" || host.ends_with(".localhost") || host == "0.0.0.0" {
+        return Err("拒绝访问本机/内网地址".into());
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        let o = ip.octets();
+        let private = ip.is_loopback()
+            || ip.is_private()
+            || ip.is_link_local()
+            || ip.is_unspecified()
+            || ip.is_broadcast()
+            || o[0] == 0
+            || (o[0] == 100 && (o[1] & 0xc0) == 64); // CGNAT 100.64/10
+        if private {
+            return Err("拒绝访问本机/内网地址".into());
+        }
+    } else if host.contains(':') {
+        let h = host.trim_start_matches('[').trim_end_matches(']');
+        if h == "::1"
+            || h == "::"
+            || h.starts_with("fc")
+            || h.starts_with("fd")
+            || h.starts_with("fe80")
+        {
+            return Err("拒绝访问内网 IPv6 地址".into());
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 文本解析辅助
+// ---------------------------------------------------------------------------
+
+/// `txt` 源：`频道名,URL` + `#genre#` 分组行（master §4.1）。
+pub fn parse_txt_list(text: &str) -> Vec<SourceItem> {
+    let mut out = Vec::new();
+    let mut group: Option<String> = None;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() {
+            continue;
+        }
+        // 分组行：`央视,#genre#`（TVBox/IPTV 常见写法，行首是分组名而不是 `#`）——先判它，
+        // 再判普通 `#` 注释行，否则 `央视,#genre#` 会被当成「名称,URL」而丢掉分组。
+        if l.contains("#genre#") {
+            let g = l
+                .split(',')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_start_matches('#')
+                .trim();
+            if !g.is_empty() {
+                group = Some(g.to_string());
+            }
+            continue;
+        }
+        if l.starts_with('#') {
+            continue;
+        }
+        let (name, url) = match l.split_once(',') {
+            Some((n, u)) => (n.trim(), u.trim()),
+            None => continue,
+        };
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            continue;
+        }
+        out.push(SourceItem {
+            id: format!("m3u-{:x}", fxhash(url)),
+            kind: crate::seam::SourceKind::Live,
+            title: if name.is_empty() {
+                url.to_string()
+            } else {
+                name.to_string()
+            },
+            url: url.to_string(),
+            group: group.clone(),
+            logo: None,
+            need_resolve: false,
+        });
+    }
+    out
+}
+
+/// 别名表 + 别名正则（`pattern=>replacement`）应用到标题。
+pub fn apply_alias(title: &str, cfg: &SourceConfig) -> String {
+    let mut t = title.to_string();
+    for rule in &cfg.alias_regex {
+        if let Some((pat, rep)) = rule.split_once("=>") {
+            if let Ok(re) = regex::Regex::new(pat.trim()) {
+                t = re.replace_all(&t, rep.trim()).to_string();
+            }
+        }
+    }
+    if let Some(mapped) = cfg.aliases.get(&t) {
+        return mapped.clone();
+    }
+    if let Some(mapped) = cfg.aliases.get(&canon_title(&t)) {
+        return mapped.clone();
+    }
+    t
+}
+
+/// 从 M3U 头行提取 `x-tvg-url` / `url-tvg`（`epg_hint` 类源）。
+pub fn extract_epg_hints(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines().take(5) {
+        let l = line.trim();
+        if !l.to_ascii_uppercase().starts_with("#EXTM3U") {
+            continue;
+        }
+        for key in ["x-tvg-url", "url-tvg"] {
+            let mut rest = l;
+            while let Some(pos) = rest.to_ascii_lowercase().find(key) {
+                let after = &rest[pos + key.len()..];
+                let after = after.trim_start();
+                if let Some(after) = after.strip_prefix('=') {
+                    let after = after.trim_start();
+                    if let Some(q) = after.chars().next().filter(|c| *c == '"' || *c == '\'') {
+                        if let Some(end) = after[1..].find(q) {
+                            let url = after[1..1 + end].trim();
+                            if !url.is_empty() {
+                                out.push(url.to_string());
+                            }
+                        }
+                    }
+                }
+                rest = &rest[pos + key.len()..];
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// 发现（Discovery）
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceCandidate {
+    pub id: String,
+    pub url: String,
+    pub kind: String,
+    pub label: String,
+    /// high / medium / low
+    pub trust: String,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoverResult {
+    pub candidates: Vec<SourceCandidate>,
+    pub dismissed: Vec<String>,
+    #[serde(default)]
+    pub epg_hints: Vec<String>,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+fn transport_err_code(e: &crate::seam::source::TransportError) -> &'static str {
+    use crate::seam::source::TransportError;
+    match e {
+        TransportError::Timeout => "E_SOURCE_TIMEOUT",
+        TransportError::Http(_) => "E_SOURCE_NETWORK",
+        TransportError::Network(_) => "E_SOURCE_NETWORK",
+    }
+}
+
+fn approx_eq_ignore_case(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
+/// 发现器：把配置里的 discovery 源展开成候选（不发布）。失败记入 `errors` 不中断。
+pub fn discover(transport: &mut dyn SourceTransport, cfg: &SourceConfig) -> DiscoverResult {
+    let mut res = DiscoverResult::default();
+    let dismissed: HashSet<String> = cfg.dismissed.iter().map(|u| normalize_url(u)).collect();
+    res.dismissed = cfg.dismissed.clone();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut epg_seen: HashSet<String> = HashSet::new();
+    let cap = cfg.limits.max_per_discover.max(1);
+    let ua = cfg.limits.user_agent.clone();
+
+    let mut push = |res: &mut DiscoverResult, url: &str, kind: &str, label: &str, trust: &str| {
+        if res.candidates.len() >= cap {
+            return;
+        }
+        let url = url.trim();
+        if url.is_empty() {
+            return;
+        }
+        if is_public_url(url, cfg.allow_private).is_err() {
+            return;
+        }
+        let norm = normalize_url(url);
+        if dismissed.contains(&norm) || seen.contains(&norm) {
+            return;
+        }
+        if let Some(host) = host_of(url).map(|(h, _)| h.to_ascii_lowercase()) {
+            if cfg
+                .block_hosts
+                .iter()
+                .any(|b| approx_eq_ignore_case(b.trim(), &host))
+            {
+                return;
+            }
+        }
+        seen.insert(norm);
+        res.candidates.push(SourceCandidate {
+            id: format!("cand-{:x}", fxhash(url)),
+            url: url.to_string(),
+            kind: kind.to_string(),
+            label: label.to_string(),
+            trust: trust.to_string(),
+            selected: trust == "high",
+        });
+    };
+
+    let entries = cfg.discovery.clone();
+    for d in &entries {
+        if !d.enabled || d.url.trim().is_empty() {
+            continue;
+        }
+        match d.kind.as_str() {
+            "m3u" | "m3u_gz" | "txt" => {
+                push(&mut res, &d.url, &d.kind, &d.id, "high");
+            }
+            "subscribe_json" => {
+                let req = HttpRequest::get(&d.url).with_header("User-Agent", &ua);
+                match transport.fetch(&req) {
+                    Ok(resp) if resp.status == 200 => {
+                        match serde_json::from_str::<Value>(&resp.body) {
+                            Ok(v) => {
+                                if let Some(arr) = v.get("liveSources").and_then(Value::as_array) {
+                                    for s in arr {
+                                        let url = s.as_str().map(|x| x.to_string()).or_else(|| {
+                                            s.get("url")
+                                                .and_then(Value::as_str)
+                                                .map(|x| x.to_string())
+                                        });
+                                        let label = s
+                                            .get("name")
+                                            .and_then(Value::as_str)
+                                            .unwrap_or("订阅子源");
+                                        if let Some(u) = url {
+                                            let kind = if u.to_ascii_lowercase().ends_with(".txt") {
+                                                "txt"
+                                            } else {
+                                                "m3u"
+                                            };
+                                            push(&mut res, &u, kind, label, "high");
+                                        }
+                                    }
+                                }
+                            }
+                            Err(e) => res
+                                .errors
+                                .push(format!("{}: 订阅 JSON 解析失败（{e}）", d.id)),
+                        }
+                    }
+                    Ok(resp) => res.errors.push(format!("{}: HTTP {}", d.id, resp.status)),
+                    Err(e) => res
+                        .errors
+                        .push(format!("{}: {}", d.id, transport_err_code(&e))),
+                }
+            }
+            "tvbox" => {
+                let req = HttpRequest::get(&d.url).with_header("User-Agent", &ua);
+                match transport.fetch(&req) {
+                    Ok(resp) if resp.status == 200 => {
+                        match serde_json::from_str::<Value>(&resp.body) {
+                            Ok(v) => {
+                                if let Some(sites) = v.get("sites").and_then(Value::as_array) {
+                                    for s in sites {
+                                        // type:3 = Spider（JS 脚本），薄壳不兼容，跳过。
+                                        if s.get("type").and_then(Value::as_i64) == Some(3) {
+                                            continue;
+                                        }
+                                        let api =
+                                            s.get("api").and_then(Value::as_str).unwrap_or("");
+                                        let name = s
+                                            .get("name")
+                                            .and_then(Value::as_str)
+                                            .unwrap_or("tvbox");
+                                        if !api.is_empty() {
+                                            push(&mut res, api, "m3u", name, "medium");
+                                        }
+                                    }
+                                }
+                                if let Some(urls) = v.get("urls").and_then(Value::as_array) {
+                                    for s in urls {
+                                        let u = s.as_str().map(|x| x.to_string()).or_else(|| {
+                                            s.get("url")
+                                                .and_then(Value::as_str)
+                                                .map(|x| x.to_string())
+                                        });
+                                        if let Some(u) = u {
+                                            push(&mut res, &u, "m3u", "tvbox url", "medium");
+                                        }
+                                    }
+                                }
+                            }
+                            Err(e) => res
+                                .errors
+                                .push(format!("{}: TVBox JSON 解析失败（{e}）", d.id)),
+                        }
+                    }
+                    Ok(resp) => res.errors.push(format!("{}: HTTP {}", d.id, resp.status)),
+                    Err(e) => res
+                        .errors
+                        .push(format!("{}: {}", d.id, transport_err_code(&e))),
+                }
+            }
+            "github" => {
+                let is_github = host_of(&d.url)
+                    .map(|(h, _)| h.eq_ignore_ascii_case("github.com"))
+                    .unwrap_or(false);
+                let path = d
+                    .url
+                    .split("github.com/")
+                    .nth(1)
+                    .unwrap_or("")
+                    .trim_end_matches('/');
+                let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+                if is_github && segs.len() >= 5 && segs[2] == "blob" {
+                    // github.com/<u>/<r>/blob/<branch...>/<path>
+                    let (u, repo) = (segs[0], segs[1]);
+                    let branch = segs[3];
+                    let rest = segs[4..].join("/");
+                    let raw =
+                        format!("https://raw.githubusercontent.com/{u}/{repo}/{branch}/{rest}");
+                    push(&mut res, &raw, "m3u", &d.id, "high");
+                } else if is_github && segs.len() == 2 {
+                    let (u, repo) = (segs[0], segs[1]);
+                    let api = format!(
+                        "https://api.github.com/repos/{u}/{repo}/git/trees/HEAD?recursive=1"
+                    );
+                    let req = HttpRequest::get(&api).with_header("User-Agent", &ua);
+                    match transport.fetch(&req) {
+                        Ok(resp) if resp.status == 200 => {
+                            match serde_json::from_str::<Value>(&resp.body) {
+                                Ok(v) => {
+                                    if let Some(tree) = v.get("tree").and_then(Value::as_array) {
+                                        for node in tree {
+                                            let p = node
+                                                .get("path")
+                                                .and_then(Value::as_str)
+                                                .unwrap_or("");
+                                            let lower = p.to_ascii_lowercase();
+                                            let kind = if lower.ends_with(".m3u")
+                                                || lower.ends_with(".m3u8")
+                                            {
+                                                "m3u"
+                                            } else if lower.ends_with(".txt") {
+                                                "txt"
+                                            } else {
+                                                continue;
+                                            };
+                                            let raw = format!("https://raw.githubusercontent.com/{u}/{repo}/HEAD/{p}");
+                                            push(&mut res, &raw, kind, p, "high");
+                                        }
+                                    }
+                                }
+                                Err(e) => res
+                                    .errors
+                                    .push(format!("{}: GitHub tree 解析失败（{e}）", d.id)),
+                            }
+                        }
+                        Ok(resp) => res.errors.push(format!("{}: HTTP {}", d.id, resp.status)),
+                        Err(e) => res
+                            .errors
+                            .push(format!("{}: {}", d.id, transport_err_code(&e))),
+                    }
+                } else {
+                    // 其它 GitHub 形态：按聚合页处理（提取 m3u 链接）。
+                    fetch_and_extract(transport, d, cfg, &mut push, &mut res);
+                }
+            }
+            "page" => fetch_and_extract(transport, d, cfg, &mut push, &mut res),
+            "epg_hint" => {
+                let req = HttpRequest::get(&d.url).with_header("User-Agent", &ua);
+                if let Ok(resp) = transport.fetch(&req) {
+                    if resp.status == 200 {
+                        for u in extract_epg_hints(&resp.body) {
+                            if epg_seen.insert(u.clone()) {
+                                res.epg_hints.push(u);
+                            }
+                        }
+                    }
+                }
+            }
+            other => res.errors.push(format!("{}: 未知 kind {other}", d.id)),
+        }
+    }
+    res
+}
+
+fn fetch_and_extract(
+    transport: &mut dyn SourceTransport,
+    d: &DiscoveryEntry,
+    cfg: &SourceConfig,
+    push: &mut dyn FnMut(&mut DiscoverResult, &str, &str, &str, &str),
+    res: &mut DiscoverResult,
+) {
+    let req = HttpRequest::get(&d.url).with_header("User-Agent", &cfg.limits.user_agent);
+    match transport.fetch(&req) {
+        Ok(resp) if resp.status == 200 => {
+            let patterns: Vec<String> = if d.extract_rules.is_empty() {
+                vec![r#"https?://[^\s"'<>]+\.(?:m3u8?|txt)"#.to_string()]
+            } else {
+                d.extract_rules.clone()
+            };
+            for pat in patterns {
+                let Ok(re) = regex::Regex::new(&pat) else {
+                    continue;
+                };
+                for m in re.find_iter(&resp.body).take(cfg.limits.max_per_discover) {
+                    let url = m.as_str();
+                    let kind = if url
+                        .to_ascii_lowercase()
+                        .split('?')
+                        .next()
+                        .unwrap_or("")
+                        .ends_with(".txt")
+                    {
+                        "txt"
+                    } else {
+                        "m3u"
+                    };
+                    push(res, url, kind, &d.id, "low");
+                }
+            }
+        }
+        Ok(resp) => res.errors.push(format!("{}: HTTP {}", d.id, resp.status)),
+        Err(e) => res
+            .errors
+            .push(format!("{}: {}", d.id, transport_err_code(&e))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 刷新流水线（Fetch → Parse → Normalize → Probe → Merge → Overlay → Publish）
+// ---------------------------------------------------------------------------
+
+/// 暂停标志（master §9.1）：`source_refresh_pause` 置 true，worker 在源/探活边界检查。
+pub static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn wait_while_paused() {
+    use std::sync::atomic::Ordering;
+    while PAUSED.load(Ordering::Relaxed) {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceReport {
+    pub url: String,
+    pub kind: String,
+    pub ok: bool,
+    pub count: u32,
+    pub latency_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RefreshReport {
+    pub discovered: u32,
+    pub fetched: u32,
+    pub failed: u32,
+    pub items: u32,
+    pub groups: u32,
+    pub matched_epg: u32,
+    pub probed: u32,
+    pub probe_passed: u32,
+    pub content_rejected: u32,
+    pub frozen: u32,
+    pub dismissed: u32,
+    pub hidden_by_edits: u32,
+    pub per_source_only: u32,
+    pub sources: Vec<SourceReport>,
+    pub elapsed_ms: u64,
+    pub published: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playlist: Option<Value>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RefreshOutcome {
+    pub report: RefreshReport,
+    /// 已发布时生成的 M3U 文本（供调用方写快照）。
+    pub m3u: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct NormLine {
+    key: String,
+    title: String,
+    group: Option<String>,
+    logo: Option<String>,
+    url: String,
+    priority: u8,
+    source_url: String,
+    content_ok: bool,
+    content_code: Option<String>,
+    tier: LatencyTier,
+    latency_ms: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProbeOutcome {
+    pub passed: bool,
+    pub code: Option<String>,
+    pub latency_ms: u64,
+    pub tier: LatencyTier,
+}
+
+/// 探活一条地址（GET + `Range: bytes=0-0`，首字节嗅探）。纯函数只读 transport。
+pub fn probe_one(
+    transport: &mut dyn SourceTransport,
+    url: &str,
+    cfg: &SourceConfig,
+) -> ProbeOutcome {
+    let started = Instant::now();
+    let req = HttpRequest::get(url)
+        .with_header("Range", "bytes=0-0")
+        .with_header("User-Agent", &cfg.limits.user_agent);
+    let latency_ms = started.elapsed().as_millis() as u64;
+    let tier = latency_tier(latency_ms, &cfg.probe.tiers);
+    match transport.fetch(&req) {
+        Err(e) => ProbeOutcome {
+            passed: false,
+            code: Some(transport_err_code(&e).to_string()),
+            latency_ms,
+            tier,
+        },
+        Ok(resp) => {
+            let latency_ms = started.elapsed().as_millis() as u64;
+            let tier = latency_tier(latency_ms, &cfg.probe.tiers);
+            // `Range: bytes=0-0` 的合法响应是 206（Partial Content）或 200（忽略 Range 的服务器）。
+            if resp.status != 200 && resp.status != 206 {
+                return ProbeOutcome {
+                    passed: false,
+                    code: Some("E_SOURCE_NETWORK".into()),
+                    latency_ms,
+                    tier,
+                };
+            }
+            if !cfg.probe.content_sniff {
+                return ProbeOutcome {
+                    passed: true,
+                    code: None,
+                    latency_ms,
+                    tier,
+                };
+            }
+            match sniff_content(&resp.body, &cfg.normalize.drop_patterns) {
+                ContentHint::HtmlError | ContentHint::Xmltv | ContentHint::Placeholder => {
+                    ProbeOutcome {
+                        passed: false,
+                        code: Some("E_SOURCE_PARSE".into()),
+                        latency_ms,
+                        tier,
+                    }
+                }
+                ContentHint::M3u | ContentHint::Unknown => ProbeOutcome {
+                    passed: true,
+                    code: None,
+                    latency_ms,
+                    tier,
+                },
+            }
+        }
+    }
+}
+
+fn fetch_text(
+    transport: &mut dyn SourceTransport,
+    url: &str,
+    ua: &str,
+) -> Result<String, (String, String)> {
+    let req = HttpRequest::get(url).with_header("User-Agent", ua);
+    match transport.fetch(&req) {
+        Err(e) => Err(("E_SOURCE_NETWORK".into(), format!("请求失败：{e:?}"))),
+        Ok(resp) => {
+            if resp.status != 200 {
+                return Err(("E_SOURCE_NETWORK".into(), format!("HTTP {}", resp.status)));
+            }
+            Ok(resp.body)
+        }
+    }
+}
+
+fn parse_items_by_kind(kind: &str, text: &str) -> Vec<SourceItem> {
+    match kind {
+        "txt" => parse_txt_list(text),
+        _ => crate::plugins::core_m3u::parse_m3u(text),
+    }
+}
+
+/// 抓取表达式：普通源直接拉；subscribe_json 展开子源（深度 1）。
+fn fetch_items(
+    transport: &mut dyn SourceTransport,
+    url: &str,
+    kind: &str,
+    cfg: &SourceConfig,
+) -> Result<(Vec<SourceItem>, u64), (String, String)> {
+    let started = Instant::now();
+    let text = fetch_text(transport, url, &cfg.limits.user_agent)?;
+    if text.len() > cfg.limits.max_bytes_per_source {
+        return Err((
+            "E_SOURCE_PARSE".into(),
+            format!("响应超过 {} 字节上限", cfg.limits.max_bytes_per_source),
+        ));
+    }
+    if kind == "subscribe_json" && text.trim_start().starts_with('{') {
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|e| ("E_SOURCE_PARSE".into(), format!("JSON 解析失败：{e}")))?;
+        let mut all = Vec::new();
+        if let Some(arr) = v.get("liveSources").and_then(Value::as_array) {
+            for s in arr {
+                let child = s
+                    .as_str()
+                    .map(|x| x.to_string())
+                    .or_else(|| s.get("url").and_then(Value::as_str).map(|x| x.to_string()));
+                if let Some(u) = child {
+                    if let Ok(t2) = fetch_text(transport, &u, &cfg.limits.user_agent) {
+                        all.extend(parse_items_by_kind("m3u", &t2));
+                    }
+                }
+            }
+        }
+        return Ok((all, started.elapsed().as_millis() as u64));
+    }
+    let items = parse_items_by_kind(kind, &text);
+    Ok((items, started.elapsed().as_millis() as u64))
+}
+
+fn health_find<'a>(cfg: &'a SourceConfig, url: &str) -> Option<&'a HealthEntry> {
+    let h = fxhash(&normalize_url(url));
+    cfg.health.iter().find(|e| e.h == h)
+}
+
+fn health_ensure<'a>(cfg: &'a mut SourceConfig, url: &str) -> &'a mut HealthEntry {
+    let h = fxhash(&normalize_url(url));
+    if let Some(pos) = cfg.health.iter().position(|e| e.h == h) {
+        return &mut cfg.health[pos];
+    }
+    cfg.health.push(HealthEntry {
+        h,
+        ..Default::default()
+    });
+    cfg.health.last_mut().expect("just pushed")
+}
+
+/// 刷新（master §3.1/§9.2/§6.5）。`selected_urls` 给出时先更新 `cfg.sources`。
+pub fn refresh(
+    transport: &mut dyn SourceTransport,
+    cfg: &mut SourceConfig,
+    selected_urls: Option<&[String]>,
+    emit: &mut dyn FnMut(&SourceEvent),
+) -> RefreshOutcome {
+    let started = Instant::now();
+    let now = unix_now();
+    let mut report = RefreshReport {
+        discovered: cfg.discovery.iter().filter(|d| d.enabled).count() as u32,
+        ..Default::default()
+    };
+
+    // 选中 URL → 写入 sources（同 normalize_url 去重；保留已有 id/priority）。
+    if let Some(urls) = selected_urls {
+        for url in urls {
+            let u = url.trim();
+            if u.is_empty() {
+                continue;
+            }
+            let norm = normalize_url(u);
+            if cfg.sources.iter().any(|s| normalize_url(&s.url) == norm) {
+                continue;
+            }
+            let kind = if u
+                .to_ascii_lowercase()
+                .split('?')
+                .next()
+                .unwrap_or("")
+                .ends_with(".txt")
+            {
+                "txt"
+            } else if u.to_ascii_lowercase().ends_with(".gz") {
+                "m3u_gz"
+            } else {
+                "m3u"
+            };
+            cfg.sources.push(SourceEntry {
+                id: format!("src-{:x}", fxhash(u)),
+                url: u.to_string(),
+                kind: kind.to_string(),
+                priority: 0,
+                enabled: true,
+                whitelist: false,
+            });
+        }
+    }
+
+    let active: Vec<SourceEntry> = cfg.sources.iter().filter(|s| s.enabled).cloned().collect();
+    let total_sources = active.len().max(1) as u32;
+    emit(&SourceEvent::Progress {
+        plugin: PLUGIN_ID.into(),
+        stage: "fetch".into(),
+        done: 0,
+        total: total_sources,
+    });
+
+    let dismissed: HashSet<String> = cfg.dismissed.iter().map(|u| normalize_url(u)).collect();
+    let mut dismissed_count = 0u32;
+    let mut frozen_count = 0u32;
+    let mut attempted = 0usize;
+    let mut fetched_ok = 0u32;
+    let mut failed_urls: Vec<String> = Vec::new();
+    let mut matched_epg = 0u32;
+    let mut channel_map: HashMap<String, Vec<NormLine>> = HashMap::new();
+    let mut channel_order: Vec<String> = Vec::new();
+
+    for (idx, src) in active.iter().enumerate() {
+        wait_while_paused();
+        emit(&SourceEvent::Progress {
+            plugin: PLUGIN_ID.into(),
+            stage: "fetch".into(),
+            done: (idx + 1) as u32,
+            total: total_sources,
+        });
+        let norm = normalize_url(&src.url);
+        if dismissed.contains(&norm) {
+            dismissed_count += 1;
+            continue;
+        }
+        // 冻结判定：frozen 且 now - t < freezeTtlMs/1000 → 跳过拉取/探活。
+        if let Some(h) = health_find(cfg, &src.url) {
+            let ttl_s = cfg.probe.freeze_ttl_ms / 1000;
+            if h.s == 2 && h.t > 0 && now.saturating_sub(h.t) < ttl_s {
+                frozen_count += 1;
+                continue;
+            }
+        }
+        attempted += 1;
+        match fetch_items(transport, &src.url, &src.kind, cfg) {
+            Ok((items, latency_ms)) => {
+                let count = items.len() as u32;
+                // 头行 EPG 提示（简单计数）
+                if let Ok(t) = fetch_text(transport, &src.url, &cfg.limits.user_agent) {
+                    matched_epg += extract_epg_hints(&t).len() as u32;
+                }
+                let mut seen_pairs: HashSet<(String, String)> = HashSet::new();
+                for it in items {
+                    let title = apply_alias(&it.title, cfg);
+                    if let Some(g) = &it.group {
+                        if cfg.normalize.drop_groups.iter().any(|d| d == g) {
+                            continue;
+                        }
+                    }
+                    if cfg
+                        .normalize
+                        .drop_patterns
+                        .iter()
+                        .any(|p| !p.is_empty() && title.contains(p.as_str()))
+                    {
+                        continue;
+                    }
+                    let key = channel_key(&it.id, &title);
+                    let norm_url = normalize_url(&it.url);
+                    if !seen_pairs.insert((key.clone(), norm_url.clone())) {
+                        continue;
+                    }
+                    if !channel_map.contains_key(&key) {
+                        channel_order.push(key.clone());
+                    }
+                    channel_map.entry(key.clone()).or_default().push(NormLine {
+                        key,
+                        title,
+                        group: it.group.clone(),
+                        logo: it.logo.clone(),
+                        url: it.url.clone(),
+                        priority: src.priority,
+                        source_url: src.url.clone(),
+                        content_ok: true,
+                        content_code: None,
+                        tier: LatencyTier::Normal,
+                        latency_ms,
+                    });
+                }
+                fetched_ok += 1;
+                report.sources.push(SourceReport {
+                    url: src.url.clone(),
+                    kind: src.kind.clone(),
+                    ok: true,
+                    count,
+                    latency_ms,
+                    error: None,
+                });
+            }
+            Err((code, msg)) => {
+                failed_urls.push(src.url.clone());
+                report.sources.push(SourceReport {
+                    url: src.url.clone(),
+                    kind: src.kind.clone(),
+                    ok: false,
+                    count: 0,
+                    latency_ms: 0,
+                    error: Some(format!("{code}: {msg}")),
+                });
+            }
+        }
+    }
+    report.fetched = fetched_ok;
+    report.failed = failed_urls.len() as u32;
+    report.frozen = frozen_count;
+    report.dismissed = dismissed_count;
+    report.matched_epg = matched_epg;
+
+    // ---- 验效（Probe）----
+    let mut probed = 0u32;
+    let mut probe_passed = 0u32;
+    let mut content_rejected = 0u32;
+    if cfg.probe.enabled {
+        let per_channel = cfg.probe.per_channel_max.max(1) as usize;
+        let mut host_cache: HashMap<String, ProbeOutcome> = HashMap::new();
+        let total_probes: u32 = channel_order
+            .iter()
+            .map(|k| {
+                channel_map
+                    .get(k)
+                    .map(|v| v.len().min(per_channel))
+                    .unwrap_or(0)
+            })
+            .sum::<usize>() as u32;
+        let total_probes = total_probes.max(1);
+        let white: HashSet<String> = active
+            .iter()
+            .filter(|s| s.whitelist)
+            .map(|s| normalize_url(&s.url))
+            .collect();
+        for key in &channel_order {
+            let Some(lines) = channel_map.get_mut(key) else {
+                continue;
+            };
+            let mut done_here = 0usize;
+            for line in lines.iter_mut() {
+                if done_here >= per_channel {
+                    // 超配额的候选不探：保留原样（不进主线路，由配额裁剪）。
+                    line.content_ok = true;
+                    line.content_code = Some("E_SKIPPED_OVER_QUOTA".into());
+                    continue;
+                }
+                done_here += 1;
+                wait_while_paused();
+                probed += 1;
+                emit(&SourceEvent::Progress {
+                    plugin: PLUGIN_ID.into(),
+                    stage: "probe".into(),
+                    done: probed.min(total_probes),
+                    total: total_probes,
+                });
+                if white.contains(&normalize_url(&line.source_url)) {
+                    line.content_ok = true;
+                    line.content_code = None;
+                    line.tier = LatencyTier::Normal;
+                    line.latency_ms = 0;
+                    probe_passed += 1;
+                    continue;
+                }
+                let hk = host_key(&line.url);
+                let outcome = if let Some(cached) = host_cache.get(&hk).cloned() {
+                    cached
+                } else {
+                    let o = probe_one(transport, &line.url, cfg);
+                    host_cache.insert(hk, o.clone());
+                    o
+                };
+                line.latency_ms = outcome.latency_ms;
+                line.tier = outcome.tier;
+                if outcome.passed {
+                    line.content_ok = true;
+                    line.content_code = None;
+                    probe_passed += 1;
+                } else {
+                    line.content_ok = false;
+                    content_rejected += 1;
+                    line.content_code = outcome.code.clone();
+                }
+            }
+        }
+    }
+    report.probed = probed;
+    report.probe_passed = probe_passed;
+    report.content_rejected = content_rejected;
+
+    // ---- 择优合并（Merge）----
+    emit(&SourceEvent::Progress {
+        plugin: PLUGIN_ID.into(),
+        stage: "merge".into(),
+        done: 1,
+        total: 1,
+    });
+    struct Merged {
+        key: String,
+        title: String,
+        group: Option<String>,
+        logo: Option<String>,
+        lines: Vec<NormLine>,
+        pinned: bool,
+    }
+    let mut merged: Vec<Merged> = Vec::new();
+    let mut per_source_only = 0u32;
+    for key in &channel_order {
+        let Some(mut lines) = channel_map.remove(key) else {
+            continue;
+        };
+        // 排序：content_ok → latency_tier → latency_ms → priority（降序优先级）
+        lines.sort_by(|a, b| {
+            b.content_ok
+                .cmp(&a.content_ok)
+                .then(a.tier.rank().cmp(&b.tier.rank()))
+                .then(a.latency_ms.cmp(&b.latency_ms))
+                .then(b.priority.cmp(&a.priority))
+        });
+        let mut kept: Vec<NormLine> = Vec::new();
+        let mut n_v4 = 0u32;
+        let mut n_v6 = 0u32;
+        for l in lines.into_iter() {
+            if !l.content_ok {
+                continue;
+            }
+            if is_v6_url(&l.url) {
+                if n_v6 >= cfg.normalize.keep_max_v6 {
+                    continue;
+                }
+                n_v6 += 1;
+            } else {
+                if n_v4 >= cfg.normalize.keep_max_v4 {
+                    continue;
+                }
+                n_v4 += 1;
+            }
+            kept.push(l);
+        }
+        if kept.is_empty() {
+            continue;
+        }
+        let best = &kept[0];
+        let sources_used: HashSet<&str> = kept.iter().map(|l| l.source_url.as_str()).collect();
+        if sources_used.len() == 1 {
+            per_source_only += 1;
+        }
+        merged.push(Merged {
+            key: best.key.clone(),
+            title: best.title.clone(),
+            group: best.group.clone(),
+            logo: best.logo.clone(),
+            lines: kept,
+            pinned: false,
+        });
+    }
+    report.per_source_only = per_source_only;
+
+    // ---- Overlay 重放（§4.3）----
+    emit(&SourceEvent::Progress {
+        plugin: PLUGIN_ID.into(),
+        stage: "overlay".into(),
+        done: 1,
+        total: 1,
+    });
+    let mut hidden_by_edits = 0u32;
+    let mut out: Vec<Merged> = Vec::new();
+    for mut ch in merged {
+        if let Some(edit) = cfg.channel_edits.iter().find(|e| e.key == ch.key) {
+            if edit.hidden {
+                hidden_by_edits += 1;
+                continue;
+            }
+            if let Some(renamed) = &edit.renamed {
+                if !renamed.trim().is_empty() {
+                    ch.title = renamed.clone();
+                }
+            }
+            if let Some(g) = &edit.group {
+                ch.group = Some(g.clone());
+            }
+            ch.pinned = edit.pinned;
+        }
+        out.push(ch);
+    }
+    // pinned 置顶（稳定排序）
+    out.sort_by_key(|c| if c.pinned { 0 } else { 1 });
+    report.hidden_by_edits = hidden_by_edits;
+
+    // ---- 发布（Publish）----
+    emit(&SourceEvent::Progress {
+        plugin: PLUGIN_ID.into(),
+        stage: "publish".into(),
+        done: 1,
+        total: 1,
+    });
+    let all_failed = attempted > 0 && failed_urls.len() == attempted;
+    let items_total: u32 = out.iter().map(|c| c.lines.len() as u32).sum();
+    report.items = items_total;
+    let mut groups: HashMap<String, u32> = HashMap::new();
+    for c in &out {
+        let g = c.group.clone().unwrap_or_else(|| "未分组".to_string());
+        *groups.entry(g).or_insert(0) += 1;
+    }
+    report.groups = groups.len() as u32;
+
+    let mut outcome = RefreshOutcome { report, m3u: None };
+    if !all_failed && items_total > 0 {
+        let mut m3u = String::from("#EXTM3U\n");
+        for c in &out {
+            for l in &c.lines {
+                let mut attrs = String::new();
+                if c.key.starts_with("tvg:") {
+                    attrs.push_str(&format!(" tvg-id=\"{}\"", c.key.trim_start_matches("tvg:")));
+                }
+                if let Some(logo) = &c.logo {
+                    attrs.push_str(&format!(" tvg-logo=\"{logo}\""));
+                }
+                if let Some(g) = &c.group {
+                    attrs.push_str(&format!(" group-title=\"{g}\""));
+                }
+                m3u.push_str(&format!("#EXTINF:-1{attrs},{}\n{}\n", c.title, l.url));
+            }
+        }
+        if let Ok(pl) = crate::shell::playlist::from_bytes("source:refresh", m3u.as_bytes()) {
+            outcome.report.published = true;
+            outcome.report.playlist = Some(pl.to_json());
+            outcome.m3u = Some(m3u);
+        }
+    }
+
+    // ---- 健康更新 + 失效提醒分级（§6.3 / §6.5）----
+    let attempted_urls: Vec<String> = active
+        .iter()
+        .filter(|s| {
+            let norm = normalize_url(&s.url);
+            if dismissed.contains(&norm) {
+                return false;
+            }
+            if let Some(h) = health_find(cfg, &s.url) {
+                let ttl_s = cfg.probe.freeze_ttl_ms / 1000;
+                if h.s == 2 && h.t > 0 && now.saturating_sub(h.t) < ttl_s {
+                    return false;
+                }
+            }
+            true
+        })
+        .map(|s| s.url.clone())
+        .collect();
+    let frozen_after = cfg.probe.frozen_after.max(1);
+    for url in &attempted_urls {
+        let failed = failed_urls.iter().any(|f| f == url);
+        let e = health_ensure(cfg, url);
+        e.t = now;
+        if failed {
+            e.n = e.n.saturating_add(1);
+            e.s = if e.n >= frozen_after { 2 } else { 1 };
+        } else {
+            e.s = 0;
+            e.n = 0;
+            e.last_success_t = now;
+            e.notified = 0;
+        }
+    }
+
+    // 分级：L2 全失败；L1 部分失败且存在独有频道（perSourceOnly>0）；否则 L0 静默。
+    let level: u8 = if all_failed {
+        2
+    } else if !failed_urls.is_empty() && outcome.report.per_source_only > 0 {
+        1
+    } else {
+        0
+    };
+    if level > 0 {
+        let mut newly: Vec<String> = Vec::new();
+        for url in &failed_urls {
+            let e = health_ensure(cfg, url);
+            if e.notified == 0 {
+                e.notified = level;
+                newly.push(url.clone());
+            }
+        }
+        if !newly.is_empty() {
+            emit(&SourceEvent::Alert {
+                plugin: PLUGIN_ID.into(),
+                level,
+                source_ids: newly,
+            });
+        }
+    }
+
+    outcome.report.elapsed_ms = started.elapsed().as_millis() as u64;
+    outcome
+}
+
+/// 清 `health[].notified`：`source_id` 给定时（按 URL 匹配）只清该源，否则全清。
+/// 返回被清零的条数。
+pub fn clear_notified(cfg: &mut SourceConfig, source_id: Option<&str>) -> usize {
+    let mut cleared = 0usize;
+    match source_id.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(id) => {
+            let target = normalize_url(id);
+            let h = fxhash(&target);
+            for e in cfg.health.iter_mut() {
+                // 只清哈希命中的那一条：health 里只存 h（fxhash(normalize_url)），
+                // 不能拿 `normalize_url(id) == target` 之类的恒真式当条件，否则会清成全量。
+                if e.h == h && e.notified != 0 {
+                    e.notified = 0;
+                    cleared += 1;
+                }
+            }
+        }
+        None => {
+            for e in cfg.health.iter_mut() {
+                if e.notified != 0 {
+                    e.notified = 0;
+                    cleared += 1;
+                }
+            }
+        }
+    }
+    cleared
+}
+
+/// 把 URL 写进 `dismissed`（按 normalize_url 去重）。返回是否新增。
+pub fn dismiss_url(cfg: &mut SourceConfig, url: &str) -> bool {
+    let norm = normalize_url(url);
+    if cfg.dismissed.iter().any(|u| normalize_url(u) == norm) {
+        return false;
+    }
+    cfg.dismissed.push(norm);
+    true
+}
+
+/// 启动刷新判定（master §11 五条规则，按序短路）。返回是否允许本次启动刷新。
+pub fn should_refresh_on_start(cfg: &SourceConfig, now: u64) -> bool {
+    if !cfg.refresh_on_start {
+        return false;
+    }
+    let has_source =
+        cfg.sources.iter().any(|s| s.enabled) || cfg.discovery.iter().any(|d| d.enabled);
+    if !has_source {
+        return false;
+    }
+    // TTL 判定只读 last_success_t（成功才推进）；缺字段=0 视为从未成功 → 允许刷新。
+    let last = cfg
+        .health
+        .iter()
+        .map(|h| h.last_success_t)
+        .max()
+        .unwrap_or(0);
+    !(last > 0 && now.saturating_sub(last) < cfg.refresh_on_start_ttl_ms / 1000)
+}
+
+/// 校验并序列化配置（`source_config_set` 用）。返回文本字节数。
+pub fn validate_and_serialize(cfg: &SourceConfig) -> Result<(String, usize), String> {
+    validate_config(cfg)?;
+    let text = config_to_json(cfg).to_string();
+    let bytes = text.len();
+    if bytes > CONFIG_MAX_BYTES {
+        return Err(format!(
+            "配置超过上限（{bytes} > {CONFIG_MAX_BYTES} 字节），请精简别名表/编辑项"
+        ));
+    }
+    Ok((text, bytes))
+}

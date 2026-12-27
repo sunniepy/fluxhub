@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "host-commands"
+description = "FluxHub Windows shell bridge commands. Keep this list equal to the #[tauri::command] functions in src/main.rs."
+commands.allow = [
+  "host_info",
+  "host_command",
+  "set_hit_regions",
+  "native_event_probe"
+]

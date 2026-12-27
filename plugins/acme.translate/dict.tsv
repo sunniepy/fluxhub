@@ -1,0 +1,646 @@
+﻿# com.acme.translate 内置离线词典（en → zh）
+# 每行 `英文短语<TAB>中文`；`#` 开头为注释。查词时英文会转小写、去首尾标点、压缩空白。
+# 反向（zh → en）由同一份表自动派生。
+hello	你好
+hi	嗨
+hey	嘿
+world	世界
+play	播放
+pause	暂停
+stop	停止
+resume	继续
+loading	加载中
+ok	确认
+okay	好的
+yes	是
+no	否
+back	返回
+next	下一个
+previous	上一个
+settings	设置
+home	首页
+menu	菜单
+search	搜索
+close	关闭
+open	打开
+cancel	取消
+confirm	确认
+save	保存
+delete	删除
+remove	移除
+edit	编辑
+copy	复制
+paste	粘贴
+refresh	刷新
+retry	重试
+help	帮助
+about	关于
+exit	退出
+quit	退出
+start	开始
+end	结束
+volume	音量
+volume up	音量加
+volume down	音量减
+mute	静音
+unmute	取消静音
+fullscreen	全屏
+exit fullscreen	退出全屏
+subtitle	字幕
+subtitles	字幕
+audio	音频
+video	视频
+track	轨道
+playlist	播放列表
+channel	频道
+channels	频道列表
+program	节目
+programs	节目单
+schedule	时间表
+guide	节目指南
+epg	节目单
+live	直播
+movie	电影
+movies	电影
+music	音乐
+radio	电台
+tv	电视
+news	新闻
+sports	体育
+weather	天气
+book	书
+books	书籍
+reader	阅读器
+read	阅读
+reading	阅读中
+library	书库
+chapter	章节
+chapters	目录
+page	页
+pages	页面
+next page	下一页
+previous page	上一页
+author	作者
+title	标题
+cover	封面
+text	文本
+font	字体
+font size	字号
+theme	主题
+dark	深色
+light	浅色
+night	夜间
+warm	暖色
+translate	翻译
+translation	译文
+original	原文
+language	语言
+english	英语
+chinese	中文
+voice	语音
+speak	朗读
+speech	语音
+rate	语速
+speed	速度
+plugin	插件
+plugins	插件
+market	插件市场
+install	安装
+uninstall	卸载
+update	更新
+enable	启用
+disable	停用
+enabled	已启用
+disabled	已停用
+version	版本
+source	源
+sources	内容源
+download	下载
+downloads	下载
+upload	上传
+file	文件
+files	文件
+folder	文件夹
+directory	目录
+path	路径
+name	名称
+size	大小
+status	状态
+error	错误
+failed	失败
+success	成功
+done	完成
+pending	等待中
+paused	已暂停
+playing	播放中
+stopped	已停止
+finished	已结束
+ready	就绪
+online	在线
+offline	离线
+network	网络
+connect	连接
+disconnected	已断开
+connecting	连接中
+timeout	超时
+server	服务器
+client	客户端
+host	主机
+port	端口
+address	地址
+link	链接
+url	网址
+quality	画质
+resolution	分辨率
+buffer	缓冲
+buffering	缓冲中
+cache	缓存
+memory	记忆
+history	历史
+recent	最近
+favorite	收藏
+favorites	收藏夹
+favorites list	收藏列表
+add	添加
+added	已添加
+select	选择
+selected	已选中
+all	全部
+none	无
+more	更多
+less	更少
+show	显示
+hide	隐藏
+filter	筛选
+sort	排序
+list	列表
+grid	网格
+view	视图
+window	窗口
+screen	屏幕
+display	显示
+brightness	亮度
+keyboard	键盘
+remote	遥控器
+remote control	遥控器
+button	按钮
+key	按键
+press	按下
+long press	长按
+click	点击
+double click	双击
+drag	拖动
+scroll	滚动
+wheel	滚轮
+mouse	鼠标
+touch	触摸
+gesture	手势
+voice command	语音指令
+mic	麦克风
+microphone	麦克风
+audio output	音频输出
+speaker	扬声器
+headphones	耳机
+device	设备
+devices	设备
+system	系统
+account	账号
+user	用户
+password	密码
+login	登录
+logout	退出登录
+sign in	登录
+sign up	注册
+username	用户名
+token	令牌
+api key	密钥
+key secret	密钥
+endpoint	接口地址
+provider	提供者
+engine	引擎
+config	配置
+configuration	配置
+default	默认
+auto	自动
+manual	手动
+custom	自定义
+advanced	高级
+basic	基础
+general	通用
+appearance	外观
+playback	播放
+storage	存储
+privacy	隐私
+security	安全
+log	日志
+logs	日志
+debug	调试
+diagnostics	诊断
+information	信息
+info	信息
+warning	警告
+notice	提示
+tip	小贴士
+example	示例
+sample	示例
+test	测试
+testing	测试中
+apply	应用
+reset	重置
+restore	恢复
+import	导入
+export	导出
+backup	备份
+sync	同步
+root	根目录
+local	本地
+local file	本地文件
+local folder	本地目录
+remote address	远程地址
+public	公开
+private	私有
+allow private	允许私网
+private network	私网
+group	分组
+groups	分组
+category	分类
+categories	分类
+tag	标签
+tags	标签
+rating	评分
+downloads count	下载量
+publisher	发布者
+license	许可证
+permission	权限
+permissions	权限
+trust	信任
+official	官方
+signed	已签名
+unsigned	未签名
+authorized	已授权
+sandbox	沙箱
+preview	预览
+demo	演示
+documentation	文档
+docs	文档
+guide book	指南
+release	发布
+release notes	更新说明
+changelog	更新日志
+bug	缺陷
+fix	修复
+feature	功能
+features	功能
+known issues	已知问题
+breaking change	不兼容变更
+compatible	兼容
+stable	稳定
+beta	测试版
+latest	最新
+up to date	已是最新
+upgrade	升级
+downgrade	降级
+rollback	回滚
+wait	等待
+please wait	请稍候
+try again	请重试
+not found	未找到
+no data	暂无数据
+empty	空
+loading failed	加载失败
+network error	网络错误
+access denied	拒绝访问
+permission denied	权限不足
+out of memory	内存不足
+invalid input	输入无效
+missing parameter	缺少参数
+unknown error	未知错误
+unsupported	不支持
+not implemented	未实现
+coming soon	即将推出
+good morning	早上好
+good afternoon	下午好
+good evening	晚上好
+good night	晚安
+thank you	谢谢
+thanks	谢谢
+please	请
+sorry	抱歉
+welcome	欢迎
+goodbye	再见
+see you	回头见
+how are you	你好吗
+fine	好的
+nice to meet you	很高兴认识你
+my name is	我叫
+what is your name	你叫什么名字
+where are you from	你从哪里来
+i am from china	我来自中国
+i love you	我爱你
+i miss you	我想你
+i understand	我明白
+i don't understand	我不明白
+i don't know	我不知道
+no problem	没问题
+of course	当然
+maybe	也许
+sure	当然
+really	真的
+great	太棒了
+wonderful	精彩
+beautiful	美丽
+amazing	令人惊叹
+interesting	有趣
+boring	无聊
+happy	开心
+sad	难过
+tired	累了
+hungry	饿了
+thirsty	渴了
+busy	忙
+free	空闲
+ready to play	准备播放
+let's go	出发吧
+hurry up	快点
+be careful	小心
+take care	保重
+good luck	祝你好运
+congratulations	恭喜
+happy birthday	生日快乐
+happy new year	新年快乐
+merry christmas	圣诞快乐
+one	一
+two	二
+three	三
+four	四
+five	五
+six	六
+seven	七
+eight	八
+nine	九
+ten	十
+hundred	百
+thousand	千
+million	百万
+today	今天
+tomorrow	明天
+yesterday	昨天
+now	现在
+later	稍后
+morning	早上
+afternoon	下午
+evening	晚上
+night	夜晚
+day	天
+week	周
+month	月
+year	年
+hour	小时
+minute	分钟
+second	秒
+monday	星期一
+tuesday	星期二
+wednesday	星期三
+thursday	星期四
+friday	星期五
+saturday	星期六
+sunday	星期日
+january	一月
+february	二月
+march	三月
+april	四月
+may	五月
+june	六月
+july	七月
+august	八月
+september	九月
+october	十月
+november	十一月
+december	十二月
+spring	春天
+summer	夏天
+autumn	秋天
+winter	冬天
+time	时间
+date	日期
+clock	时钟
+live broadcast	直播
+on air	正在播出
+next up	接下来
+up next	即将播放
+now playing	正在播放
+recently played	最近播放
+continue watching	继续观看
+watch later	稍后观看
+add to favorites	加入收藏
+remove from favorites	取消收藏
+share	分享
+link copied	链接已复制
+full screen	全屏
+picture in picture	画中画
+skip intro	跳过片头
+next episode	下一集
+previous episode	上一集
+play next	播放下一首
+shuffle	随机播放
+repeat	单曲循环
+repeat all	列表循环
+mute audio	静音
+sound	声音
+soundtrack	原声
+lyrics	歌词
+dub	配音
+dubbed	配音版
+chinese subtitles	中文字幕
+english subtitles	英文字幕
+bilingual subtitles	双语字幕
+srt	字幕
+ass	字幕
+vtt	字幕
+utf-8	编码
+encoding	编码
+character	字符
+character set	字符集
+parse	解析
+parser	解析器
+format	格式
+formats	格式
+convert	转换
+conversion	转换
+compress	压缩
+extract	提取
+merge	合并
+split	分割
+search results	搜索结果
+result	结果
+results	结果
+found	找到
+match	匹配
+matches	匹配项
+suggestion	建议
+suggestions	建议
+history record	历史记录
+progress	进度
+progress bar	进度条
+position	位置
+duration	时长
+remaining	剩余
+total	总计
+start time	开始时间
+end time	结束时间
+time zone	时区
+local time	本地时间
+alarm	闹钟
+reminder	提醒
+notification	通知
+notifications	通知
+message	消息
+messages	消息
+mail	邮件
+email	邮箱
+phone	手机
+computer	电脑
+tablet	平板
+laptop	笔记本电脑
+desktop	桌面
+mobile	移动端
+application	应用
+applications	应用
+app	应用
+software	软件
+hardware	硬件
+processor	处理器
+graphics card	显卡
+hard disk	硬盘
+usb	接口
+wifi	无线网络
+bluetooth	蓝牙
+battery	电池
+power	电源
+sleep	休眠
+wake up	唤醒
+restart	重启
+shutdown	关机
+power off	断电
+start up	启动
+boot	启动
+log in	登录
+sign out	退出
+account settings	账号设置
+preferences	偏好设置
+options	选项
+option	选项
+value	值
+values	数值
+unit	单位
+scale	比例
+ratio	比例
+percent	百分比
+number	数字
+count	数量
+amount	数量
+length	长度
+width	宽度
+height	高度
+top	顶部
+bottom	底部
+left	左侧
+right	右侧
+center	居中
+middle	中间
+upper	上方
+lower	下方
+first	第一
+last	最后
+again	再次
+always	总是
+never	从不
+sometimes	有时
+often	经常
+usually	通常
+quick	快速
+quickly	快速地
+slow	缓慢
+fast	快
+normal	正常
+high	高
+low	低
+medium	中
+large	大
+small	小
+long	长
+short	短
+new	新
+old	旧
+strong	强
+weak	弱
+clear	清晰
+clean	干净
+simple	简单
+easy	容易
+hard	困难
+important	重要
+necessary	必要
+possible	可能
+impossible	不可能
+available	可用
+unavailable	不可用
+enabled state	启用状态
+disabled state	停用状态
+in progress	进行中
+completed	已完成
+aborted	已中止
+cancelled	已取消
+expired	已过期
+valid	有效
+invalid	无效
+correct	正确
+wrong	错误
+right now	现在
+just now	刚刚
+so far	到目前为止
+for example	例如
+in general	一般来说
+by default	默认情况下
+at least	至少
+at most	最多
+more than	超过
+less than	少于
+about number	大约
+because	因为
+therefore	所以
+however	然而
+although	虽然
+but	但是
+and	和
+or	或者
+if	如果
+then	然后
+else	否则
+when	当
+where	哪里
+what	什么
+who	谁
+why	为什么
+how	怎样
+which	哪一个
+this	这个
+that	那个
+these	这些
+those	那些
+here	这里
+there	那里
+i	我
+you	你
+he	他
+she	她
+it	它
+we	我们
+they	他们
+my	我的
+your	你的
+his	他的
+her	她的
+its	它的
+our	我们的
+their	他们的

@@ -1,0 +1,441 @@
+{
+  "id": "com.acme.g23pro",
+  "name": "G23 Pro 遥控器 Profile",
+  "version": "0.7.0",
+  "category": "input_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "official",
+  "permissions": [
+    "device"
+  ],
+  "contributes": {
+    "seams": [
+      "input_provider"
+    ],
+    "slots": [
+      "device",
+      "action"
+    ],
+    "actions": [
+      {
+        "name": "x.fluxhub.player.cc_toggle",
+        "handler": "com.fluxhub.player.ccToggle",
+        "unbound": true
+      },
+      {
+        "name": "x.fluxhub.player.ch_next",
+        "handler": "com.fluxhub.player.chNext",
+        "unbound": true
+      },
+      {
+        "name": "x.fluxhub.player.ch_prev",
+        "handler": "com.fluxhub.player.chPrev",
+        "unbound": true
+      }
+    ],
+    "device_profiles": [
+      {
+        "profile_id": "com.acme.g23pro",
+        "model": "G23 Pro",
+        "connection": "BLE+2.4G+红外学习",
+        "modes": [
+          "remote",
+          "airmouse",
+          "windows"
+        ],
+        "mode_switch_key": "flymouse_switch",
+        "unmapped": "reject",
+        "source_marks": {
+          "remote": "dpad",
+          "airmouse": "pointer"
+        },
+        "calibration": [
+          {
+            "keys": [
+              "*"
+            ],
+            "reason": "HID 码值已实机校准（docs/g23pro-calibration.md）：蓝牙与 2.4G 双模；2.4G 独有返回/主页/音量±/静音，电源键走 ACPI、红外键设备级不可见"
+          },
+          {
+            "keys": [
+              "learn_red",
+              "learn_green",
+              "learn_yellow",
+              "learn_blue"
+            ],
+            "reason": "四色学习键的学习对象待真机配置"
+          }
+        ],
+        "keymap": [
+          {
+            "key": "power",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "短按开机/长按关机，设备级"
+          },
+          {
+            "key": "ir_learn_1",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "红外学习配对"
+          },
+          {
+            "key": "ir_learn_2",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "红外学习配对"
+          },
+          {
+            "key": "learn_red",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "发已学码（对象待校准）"
+          },
+          {
+            "key": "learn_green",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "发已学码（对象待校准）"
+          },
+          {
+            "key": "learn_yellow",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "发已学码（对象待校准）"
+          },
+          {
+            "key": "learn_blue",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "发已学码（对象待校准）"
+          },
+          {
+            "key": "digit_1",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit",
+            "note": "逐位追加，提交计 1 步"
+          },
+          {
+            "key": "digit_2",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_3",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_4",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_5",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_6",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_7",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_8",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_9",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "digit_0",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.channel_digit"
+          },
+          {
+            "key": "menu_backlight",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "menu",
+            "note": "点按=菜单"
+          },
+          {
+            "key": "menu_backlight",
+            "mode": "remote",
+            "gesture": "long",
+            "action": "device",
+            "note": "长按=背光开关，设备级"
+          },
+          {
+            "key": "percent_shortcut",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "device",
+            "note": "设备自定义快捷"
+          },
+          {
+            "key": "backspace",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "back",
+            "note": "裁定②：退格/返回"
+          },
+          {
+            "key": "flymouse_switch",
+            "mode": "all",
+            "gesture": "short",
+            "action": "device",
+            "note": "modeSwitch：remote⇄airmouse"
+          },
+          {
+            "key": "flymouse_switch",
+            "mode": "all",
+            "gesture": "long",
+            "action": "system",
+            "note": "长按=虚拟键盘（windows），系统级"
+          },
+          {
+            "key": "mouse_left",
+            "mode": "airmouse",
+            "gesture": "click",
+            "action": "confirm",
+            "note": "命中洞 100%"
+          },
+          {
+            "key": "mouse_middle",
+            "mode": "airmouse",
+            "gesture": "click",
+            "action": "device",
+            "note": "无内核动作"
+          },
+          {
+            "key": "mouse_right",
+            "mode": "airmouse",
+            "gesture": "click",
+            "action": "menu",
+            "note": "focusId/selectedId 变化=0"
+          },
+          {
+            "key": "wheel",
+            "mode": "airmouse",
+            "gesture": "wheel_up",
+            "action": "volume_up",
+            "note": "每 120 delta ±5%±1%，20ms 合并"
+          },
+          {
+            "key": "wheel",
+            "mode": "airmouse",
+            "gesture": "wheel_down",
+            "action": "volume_down",
+            "note": "同上"
+          },
+          {
+            "key": "wheel",
+            "mode": "remote",
+            "gesture": "wheel_up",
+            "action": "nav_up",
+            "note": "上=nav_up"
+          },
+          {
+            "key": "wheel",
+            "mode": "remote",
+            "gesture": "wheel_down",
+            "action": "nav_down",
+            "note": "下=nav_down"
+          },
+          {
+            "key": "esc",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "back",
+            "note": "裁定①"
+          },
+          {
+            "key": "ok_enter",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "confirm",
+            "note": "焦点锚点"
+          },
+          {
+            "key": "ok_enter",
+            "mode": "remote",
+            "gesture": "long",
+            "action": "menu",
+            "note": "长按≥500ms=上下文菜单；50ms 重复仅 1 次"
+          },
+          {
+            "key": "arrow_up",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "nav_up",
+            "note": "长按 300ms 起 150±30ms 连发"
+          },
+          {
+            "key": "arrow_down",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "nav_down",
+            "note": "同上"
+          },
+          {
+            "key": "arrow_left",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "nav_left",
+            "note": "同上"
+          },
+          {
+            "key": "arrow_right",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "nav_right",
+            "note": "同上"
+          },
+          {
+            "key": "back_key",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "back",
+            "note": "2.4G：VK_BROWSER_BACK 0xA6；BLE 下无上报；三级返回顺序（§7.7）"
+          },
+          {
+            "key": "home_key",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "home",
+            "note": "2.4G：VK_BROWSER_HOME 0xAC；BLE 下无上报"
+          },
+          {
+            "key": "voice",
+            "mode": "all",
+            "gesture": "hold",
+            "action": "voice_trigger",
+            "note": "Win+H（LWin 点按+孤立 H）；前台由壳钩子拦截→ASR，按住说话松开提交"
+          },
+          {
+            "key": "vol_up",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "volume_up",
+            "note": "2.4G：VK_VOLUME_UP 0xAF；长按连续"
+          },
+          {
+            "key": "vol_down",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "volume_down",
+            "note": "2.4G：VK_VOLUME_DOWN 0xAE；长按连续"
+          },
+          {
+            "key": "mute",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "x.fluxhub.player.volume_mute",
+            "note": "2.4G：VK_VOLUME_MUTE 0xAD；裁定④；键盘 M 键同步归一"
+          },
+          {
+            "key": "page_up",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "page_next",
+            "note": "下一段源"
+          },
+          {
+            "key": "page_down",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "page_prev",
+            "note": "上一段源"
+          },
+          {
+            "key": "space",
+            "mode": "remote",
+            "gesture": "short",
+            "action": "confirm",
+            "note": "裁定③：播放器上下文=播放暂停"
+          },
+          {
+            "key": "media_prev",
+            "mode": "all",
+            "gesture": "short",
+            "action": "x.fluxhub.player.media_prev",
+            "note": "VK_MEDIA_PREV_TRACK 0xB1（r11 复核）"
+          },
+          {
+            "key": "media_play_pause",
+            "mode": "all",
+            "gesture": "short",
+            "action": "x.fluxhub.player.media_play_pause",
+            "note": "VK_MEDIA_PLAY_PAUSE 0xB3"
+          },
+          {
+            "key": "media_next",
+            "mode": "all",
+            "gesture": "short",
+            "action": "x.fluxhub.player.media_next",
+            "note": "VK_MEDIA_NEXT_TRACK 0xB0"
+          },
+          {
+            "key": "win_tab",
+            "mode": "windows",
+            "gesture": "combo",
+            "action": "system",
+            "note": "任务后台"
+          },
+          {
+            "key": "win_d",
+            "mode": "windows",
+            "gesture": "combo",
+            "action": "system",
+            "note": "电脑桌面"
+          },
+          {
+            "key": "win_e",
+            "mode": "windows",
+            "gesture": "combo",
+            "action": "system",
+            "note": "此电脑"
+          },
+          {
+            "key": "win_x",
+            "mode": "windows",
+            "gesture": "combo",
+            "action": "system",
+            "note": "快捷设置菜单"
+          }
+        ]
+      }
+    ]
+  }
+}

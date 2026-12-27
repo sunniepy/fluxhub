@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FluxHub 应用图标：A 主题纯黑沉浸底色 + 播放三角 + Chrono Rail 环带。
+     只用两色（#0B0F15 底 / #4285F4 主色），缩到 16px 仍能认出是播放器。 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="FluxHub">
+  <rect x="8" y="8" width="240" height="240" rx="52" ry="52" fill="#0B0F15"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" ry="52" fill="none" stroke="#4285F4" stroke-opacity="0.35" stroke-width="4"/>
+  <!-- 环带：C 方案播放器的进度弧意象 -->
+  <path d="M 62 176 A 74 74 0 0 1 194 176" fill="none" stroke="#4285F4" stroke-opacity="0.28" stroke-width="10" stroke-linecap="round"/>
+  <!-- 播放三角 -->
+  <path d="M 104 92 L 168 128 L 104 164 Z" fill="#4285F4" stroke="#4285F4" stroke-width="8" stroke-linejoin="round"/>
+</svg>

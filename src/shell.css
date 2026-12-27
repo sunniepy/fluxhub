@@ -1,0 +1,480 @@
+/* 壳体样式层（规格 §7.2 骨架 / §7A.3 十区域 / §7A.6 无障碍 / §7.8 六态）
+ *
+ * 为什么单独一层：`theme.css` 只放「三主题令牌」（与 shell/theme.rs 同构、被
+ * theme_gate 逐字锁定，不允许加东西）。本文件放两类东西：
+ *   1) 语义令牌桥：把「卡片底/分隔线/行悬停/软色横幅」这类版面语义映射到三主题，
+ *      视图组件只允许用这些变量，不得再写 hex（§7.1「插件 UI 禁止硬编码颜色」）；
+ *   2) 壳体与全局状态：焦点环、动效降级、等宽数字、最小字号兜底。
+ *
+ * 刻意不用 `color-mix()`：QtWebKit 5.212（内核 WebKit 2.24 时代）不支持，
+ * 写了会整条声明失效、颜色回落到继承值——比写死更糟。软色一律给显式 rgba。
+ */
+
+/* ── 1. 语义令牌桥 ──────────────────────────────────────────────────────── */
+/* 只由 theme.css 的主题令牌 + 显式 rgba 组成，不新增「主题真值」：
+   出现新的主题值必须同步 shell/theme.rs 与 tests/theme_gate.rs。 */
+:root, [data-theme="A"] {
+  --fg-1: var(--text-1);
+  --fg-2: var(--text-2);
+  --fg-3: var(--text-3);
+
+  --card-bg: var(--surface-1);
+  --card-bg-soft: var(--bg-app);
+  /* 三主题描边层：细线 --edge 用于卡片/面板，重线 --edge-strong 用于按钮/强调边。
+     显式 rgba（不吃 color-mix）。 */
+  --edge: rgba(148, 176, 220, .28);
+  --edge-strong: rgba(148, 176, 220, .42);
+  --card-border: var(--edge);
+  --card-border-strong: var(--edge-strong);
+  --row-hover: var(--surface-2);
+  --divider: #1A212C;
+
+  --chip-bg: var(--surface-2);
+  --btn-bg: var(--surface-1);
+  --btn-border: var(--edge-strong);
+  --code-bg: var(--bg-base);
+  --code-fg: var(--accent-weak);
+  /* 进度条 / 音量轨道：用表面三级而不是文字三级（后者是给字用的，当轨道偏亮抢已播蓝条）。 */
+  --track-bg: var(--surface-3);
+  /* 强调色淡底 / 描边：三主题显式 rgba，替代旧 WebKit 不吃的 color-mix()。 */
+  --accent-soft: rgba(66, 133, 244, .18);
+  --accent-edge: rgba(66, 133, 244, .45);
+
+  --ok-soft: rgba(92, 224, 154, .12);
+  --warn-soft: rgba(224, 180, 92, .14);
+  --err-soft: rgba(255, 92, 92, .12);
+  --ok-fg: var(--success);
+  --warn-fg: var(--warning);
+  --err-fg: var(--danger);
+}
+
+[data-theme="B"] {
+  --fg-1: var(--text-1);
+  --fg-2: var(--text-2);
+  --fg-3: var(--text-3);
+
+  --card-bg: var(--surface-1);
+  --card-bg-soft: var(--bg-app);
+  --edge: rgba(230, 196, 138, .26);
+  --edge-strong: rgba(230, 196, 138, .40);
+  --card-border: var(--edge);
+  --card-border-strong: var(--edge-strong);
+  --row-hover: var(--surface-2);
+  --divider: #221C14;
+
+  --chip-bg: var(--surface-2);
+  --btn-bg: var(--surface-1);
+  --btn-border: var(--edge-strong);
+  --code-bg: var(--bg-base);
+  --code-fg: var(--accent-weak);
+  --track-bg: var(--surface-3);
+  --accent-soft: rgba(224, 164, 88, .18);
+  --accent-edge: rgba(224, 164, 88, .45);
+
+  --ok-soft: rgba(134, 199, 122, .14);
+  --warn-soft: rgba(217, 143, 62, .16);
+  --err-soft: rgba(232, 106, 90, .14);
+  --ok-fg: var(--success);
+  --warn-fg: var(--warning);
+  --err-fg: var(--danger);
+}
+
+/* C 主题（浅色）：软色底压得更淡；语义文字色 --ok-fg/--warn-fg/--err-fg 在本块末尾
+   做了派生覆写（比 --success/--warning/--danger 令牌深一档），派生值见主题块对三者的覆写。 */
+[data-theme="C"] {
+  --fg-1: var(--text-1);
+  --fg-2: var(--text-2);
+  --fg-3: var(--text-3);
+
+  --card-bg: #FFFFFF;
+  --card-bg-soft: var(--surface-1);
+  --edge: rgba(11, 18, 32, .26);
+  --edge-strong: rgba(11, 18, 32, .34);
+  --card-border: var(--edge);
+  --card-border-strong: var(--edge-strong);
+  --row-hover: #F4F8FD;
+  --divider: #EEF2F7;
+
+  --chip-bg: var(--surface-1);
+  --btn-bg: #FFFFFF;
+  --btn-border: var(--edge-strong);
+  --code-bg: var(--surface-1);
+  --code-fg: var(--accent-hover);
+  --track-bg: var(--surface-3);
+  --accent-soft: rgba(37, 99, 235, .16);
+  --accent-edge: rgba(37, 99, 235, .45);
+
+  --ok-soft: rgba(27, 158, 99, .09);
+  --warn-soft: rgba(179, 122, 24, .11);
+  --err-soft: rgba(217, 58, 58, .08);
+  /* 浅色主题的语义文字色比 --success/warning/danger 令牌更深一档：
+     原令牌在白/浅底上做 11–12px 文字达不到 4.5:1（实测 white 4.5 / ok-soft 4.54 / warn-soft 5.24 / err-soft 5.87）。
+     用显式 rgba 而不是新增 hex，theme.css 的 32 主题令牌一字不动。 */
+  --ok-fg: rgba(15, 114, 51, 1);
+  --warn-fg: rgba(132, 86, 0, 1);
+  --err-fg: rgba(180, 35, 24, 1);
+}
+
+/* 视频衬底：三主题下都必须是纯黑（画面外的信箱区、未出帧时的空场）。
+   不随主题变——浅色主题把衬底调成米色会「漏光」，且与播放器自身的黑边不一致。 */
+:root {
+  --video-void: #000000;
+}
+
+/* ── 1.5 字号刻度（§7A.2 四级层级 / §856 五档断点 / §626 整体放大）─────────
+ *
+ * 为什么要刻度：规格里的字号有三个来源——层级（11/12/13/14/18/24）、
+ * 五档断点缩放（≥1920 ×1.15 · 768–1023 ×0.95 · 其余 ×1）、
+ * 无障碍整体放大（120% / 150%）。三者若各写一遍在每条声明上，改一次系数
+ * 要动 200 多处，忘一处就是「标题放大了、注释没跟上」的错位。
+ * 所以：**px 字号只允许出现在本节**，其它地方一律 var(--fs-N)。
+ *
+ * 两套系数，刻意不合并：
+ *   --fs-k  ≥12px 的档 —— 吃「断点缩放 × 用户放大」；
+ *   --fs-ks <12px 的档 —— 只吃「用户放大」。
+ * 因为 11px 是桌面字号地板（§626「最小字号桌面 11px」）：平板竖屏 ×0.95
+ * 若压在 11px 上会掉到 10.45px，比地板还低——那是「为了缩放而违反无障碍」。
+ * 故 0.95 只压 12px 以上的档，小字原地不动。
+ *
+ * 不用 max()/clamp() 兜底：QtWebKit 5.212 的 CSS 数学函数支持不齐（见文件头），
+ * 这里在断点属性上直接给两套值，纯 var() 替换，零兼容风险。
+ */
+:root {
+  --fs-zoom: 1;   /* 用户「整体放大」，100/120/150%，由 data-text-scale 改写 */
+  --fs-k: var(--fs-zoom);
+  --fs-ks: var(--fs-zoom);
+
+  --fs-9:    calc(9px    * var(--fs-ks));
+  --fs-9-5:  calc(9.5px  * var(--fs-ks));
+  --fs-10:   calc(10px   * var(--fs-ks));
+  --fs-10-5: calc(10.5px * var(--fs-ks));
+  --fs-11:   calc(11px   * var(--fs-ks));
+  --fs-11-5: calc(11.5px * var(--fs-ks));
+  --fs-12:   calc(12px   * var(--fs-k));
+  --fs-12-5: calc(12.5px * var(--fs-k));
+  --fs-13:   calc(13px   * var(--fs-k));
+  --fs-14:   calc(14px   * var(--fs-k));
+  --fs-15:   calc(15px   * var(--fs-k));
+  --fs-16:   calc(16px   * var(--fs-k));
+  --fs-17:   calc(17px   * var(--fs-k));
+  --fs-18:   calc(18px   * var(--fs-k));
+  --fs-19:   calc(19px   * var(--fs-k));
+  --fs-20:   calc(20px   * var(--fs-k));
+  --fs-24:   calc(24px   * var(--fs-k));
+}
+
+/* 五档断点缩放（§856）：≥1920 ×1.15 · 1280–1919 ×1 · 1024–1279 ×1 · 768–1023 ×0.95 · <768 ×1 */
+:root[data-type-scale="115"] {
+  --fs-k: calc(1.15 * var(--fs-zoom));
+  --fs-ks: calc(1.15 * var(--fs-zoom));
+}
+:root[data-type-scale="95"] {
+  --fs-k: calc(0.95 * var(--fs-zoom));
+  --fs-ks: var(--fs-zoom);   /* 小字地板不动 */
+}
+
+/* 整体放大（§626 / §685 无障碍八项）：只动字号，不动触控目标——
+   44/48 是「手指大小」的下限，放大文字不该把关播键一起撑大挤出窗口。 */
+:root[data-text-scale="120"] { --fs-zoom: 1.2; }
+:root[data-text-scale="150"] { --fs-zoom: 1.5; }
+
+/* ── 2. 全局基线 ────────────────────────────────────────────────────────── */
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: 'Noto Sans SC', Inter, system-ui, sans-serif;
+  /* 正文 14（§7A.2 四级层级：标题 18/24 · 正文 14 · 辅助 12 · 字幕 26） */
+  font-size: var(--fs-14);
+  line-height: 1.55;
+  color: var(--text-1);
+  background: var(--bg-app);
+  -webkit-font-smoothing: antialiased;
+  font-synthesis: none;
+}
+
+/* 数字一律等宽（§7A.2：进度/时间/计数不得跳动） */
+.num, .tabular, time, code { font-variant-numeric: tabular-nums; }
+
+/* 最小字号兜底：规格桌面 11px（视图里不允许再出现 9/9.5/10px） */
+small { font-size: var(--fs-11); }
+
+/* ── 3. 焦点态（§7.8：2px accent + 3px offset + 深色垫 + 右上 8px 直角角标）──
+   `:focus-visible` 已把鼠标点击排除，等价于规格的
+   「焦点环仅 focusRingEnabled 且 inputMode∈{remote,gamepad,keyboard}」。 */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: var(--focus-pad);
+  box-shadow: 0 0 0 var(--focus-pad) var(--focus-pad-color);
+}
+/* 直角角标：伪元素画在右上，不占布局、不改尺寸 */
+.focus-corner { position: relative; }
+.focus-corner:focus-visible::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: var(--focus-corner);
+  height: var(--focus-corner);
+  background: var(--focus-ring);
+  pointer-events: none;
+}
+
+/* ── 4. 动效降级（§7A.6：关位移与缩放，只留透明度）──────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    transition-property: opacity, color, background-color, border-color !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* 应用内「强制减动效」（设置 → 外观 → 动效，落在 <html data-motion="reduce">）：
+   不依赖系统偏好，本机是系统偏好关、应用里要关的场景。选择器带 :root[data-motion]
+   前缀，同带 !important 时优先级高于上面的 `*`，故两段同时命中也不会被回退。 */
+:root[data-motion="reduce"] *,
+:root[data-motion="reduce"] *::before,
+:root[data-motion="reduce"] *::after {
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important;
+  transition-property: opacity, color, background-color, border-color !important;
+  scroll-behavior: auto !important;
+}
+
+/* ── 5. 细滚动条：避免大面积亮色破坏沉浸（§7.8 视觉禁令的延伸）────────────── */
+* { scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* ── 6. 左栏视图共用页头 / 控件（与时间轴同构）────────────────────────────
+ * 之前十个视图各写各的页头：有的没有 eyebrow、h3 有 15/16/18 三种字号、
+ * 说明文字有的用 --text-3（11px 达不到 4.5:1）、有的干脆写死 hex。
+ * 这里收成一套全局类，视图只填内容——同一套字号、圆角、间距、六态。
+ * 前缀 v- 避免和组件内部类名相撞。 */
+.vhead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: var(--density-space-2);
+  flex-wrap: wrap;
+}
+.vhead .v-title { min-width: 0; }
+.v-eyebrow {
+  margin: 0;
+  color: var(--accent);
+  font: 700 var(--fs-11)/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 1.4px;
+}
+.vhead h3 {
+  margin: 6px 0 0;
+  color: var(--text-1);
+  font-size: var(--fs-18);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.vhead h3 small {
+  margin-left: 8px;
+  color: var(--text-2);
+  font: 400 var(--fs-11)/1.5 system-ui, sans-serif;
+}
+.v-hud {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-2);
+  font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.v-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-2);
+  font-size: var(--fs-11);
+  line-height: 1;
+  white-space: nowrap;
+}
+.v-pill.accent { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.v-pill.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok-fg); }
+.v-pill.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-fg); }
+.v-pill.err { background: var(--err-soft); border-color: transparent; color: var(--err-fg); }
+
+/* 读屏专用：视觉隐藏但保留在无障碍树（live region 续句 / pill 旁补充说明）。
+   不要用 display:none / aria-hidden 代替，否则 live region 内容变化不再播报。 */
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 视图内动作条 */
+.v-toolbar { display: flex; align-items: center; gap: var(--density-space-1); flex-wrap: wrap; margin-bottom: 10px; }
+.v-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--ctl-h);
+  padding: 0 12px;
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background: var(--btn-bg);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-12);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease), color 120ms var(--ease);
+}
+.v-btn:hover:not(:disabled) { border-color: var(--accent); }
+.v-btn:disabled { color: var(--text-3); cursor: not-allowed; }
+.v-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.v-btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.v-btn.ghost { background: transparent; }
+.v-btn.sm { min-height: var(--ctl-h-sm); padding: 0 10px; font-size: var(--fs-11); }
+.v-btn.on { border-color: transparent; background: var(--accent-soft); color: var(--text-1); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-edge); }
+/* 悬停时不要叠出「accent 外环 + inset accent 内环」双环：`.on` 的边保持透明，只让内环说话。 */
+.v-btn.on:hover:not(:disabled) { border-color: transparent; }
+
+/* 提示条：与时间轴同一套（card 底 + 语义软色） */
+.v-banner {
+  margin: 0 0 10px;
+  padding: var(--density-space-1) var(--density-space-2);
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  line-height: 1.6;
+}
+.v-banner.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok-fg); }
+.v-banner.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-fg); }
+.v-banner.err { background: var(--err-soft); border-color: transparent; color: var(--err-fg); }
+
+/* 原生下拉在本套 WebView 下要显式 appearance:none 才肯吃背景色（否则深色主题白底） */
+.v-select {
+  min-height: var(--ctl-h);
+  padding: 0 26px 0 10px;
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background-color: var(--btn-bg);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-12);
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 13px) 13px, calc(100% - 8px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+/* ── 7. 触控目标（§679–681 / §686：平板竖屏与横屏 ≥44，手机 ≥48；桌面保持 32）──
+ * 用令牌 --ctl-h / --ctl-h-sm 表达「控件定高」：桌面 32/28 更紧凑，一旦进入
+ * 触控形态（≤1279 平板 / ≤767 手机）整组按钮、下拉同步撑到手指能点的大小。
+ * 断点只改令牌值，不再逐条覆写 min-height，避免各处漏改。 */
+:root {
+  --ctl-h: 32px;
+  --ctl-h-sm: 28px;
+}
+@media (max-width: 1279px) {
+  :root { --ctl-h: 44px; --ctl-h-sm: 40px; }
+}
+@media (max-width: 767px) {
+  :root { --ctl-h: 48px; --ctl-h-sm: 44px; }
+}
+
+/* ── 8. 双密度几何（theme.rs Density：单档 图标 32 / 卡高 112 / 间距 16；紧凑 26 / 90 / 12）──
+ * data-density 由 settingsStore 写到 <html>，三形态共用。单档的每个令牌都等于引入前的现值
+ * （默认视觉零变化）；紧凑档只收紧视图留白、卡片内距/网格间距与桌面左栏行高，不碰触控目标
+ * --ctl-h（44/48 不回退）。 */
+:root {
+  --density-space-1: 8px;
+  --density-space-2: 12px;
+  --density-space-3: 16px;
+  --density-space-4: 20px;
+  --density-space-5: 24px;
+  --density-field-pad: 10px;
+  --density-row-h: 38px;
+  --density-card-gap: 18px;
+  --density-card-min-h: 236px;
+  /* 列表/表格行高：播放列表行与底部详情条（EPG 网格行高在组件内按同一 0.9 倍率跟随）。 */
+  --density-list-row: 52px;
+  --density-list-detail: 66px;
+}
+:root[data-density="compact"] {
+  --density-space-1: 6px;
+  --density-space-2: 8px;
+  --density-space-3: 10px;
+  --density-space-4: 12px;
+  --density-space-5: 16px;
+  --density-field-pad: 6px;
+  --density-row-h: 34px;
+  --density-card-gap: 12px;
+  --density-card-min-h: 190px;
+  --density-list-row: 46px;
+  --density-list-detail: 58px;
+}
+
+/* ── 9. 全栈工具提示（tooltip）────────────────────────────────────────────
+ * 由 src/lib/a11y/tooltip.ts 的 `use:tip` 挂载：body 下单一 `#fh-tip-layer`，
+ * position:fixed 不被侧栏/面板的 overflow 裁剪。配色只用语义令牌，三主题一致；
+ * 键帽（--key）与快捷键面板/底栏同一套等宽小字。默认隐藏（opacity/visibility），
+ * 显示时只做透明度过渡——减动效规则会把它压到 0.01ms。 */
+.fh-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 300px;
+  padding: 6px 9px;
+  border: 1px solid var(--edge-strong);
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--text-1);
+  font-size: var(--fs-11);
+  line-height: 1.45;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .34);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms var(--ease);
+}
+.fh-tip[data-show="1"] { opacity: 1; visibility: visible; }
+.fh-tip-text { min-width: 0; overflow-wrap: anywhere; }
+.fh-tip-key {
+  flex: none;
+  padding: 1px 5px;
+  border: 1px solid var(--edge-strong);
+  border-radius: 4px;
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: var(--fs-10) ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+}
+.fh-tip-key[hidden] { display: none; }

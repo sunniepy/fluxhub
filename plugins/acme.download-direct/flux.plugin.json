@@ -1,0 +1,31 @@
+{
+  "id": "com.acme.download-direct",
+  "name": "直链下载",
+  "version": "0.6.0",
+  "category": "download_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "download_provider"
+    ],
+    "slots": [
+      "download_provider"
+    ],
+    "actions": [
+      {
+        "name": "x.acme.download.undo",
+        "handler": "com.acme.download-direct.undo"
+      }
+    ]
+  },
+  "permissions": [
+    "network",
+    "local_file"
+  ]
+}

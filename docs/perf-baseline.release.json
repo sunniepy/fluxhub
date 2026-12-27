@@ -1,0 +1,79 @@
+{
+  "generated_at": "epoch:1796859769",
+  "kernel": [
+    {
+      "iters": 200,
+      "max": 2.54,
+      "median": 2.45,
+      "min": 2.44,
+      "workload": "chrono_frame"
+    },
+    {
+      "iters": 200,
+      "max": 0.11,
+      "median": 0.11,
+      "min": 0.11,
+      "workload": "chrono_focus_move"
+    },
+    {
+      "iters": 20,
+      "max": 368.7,
+      "median": 320.27,
+      "min": 120.01,
+      "workload": "flux_layout_1000"
+    },
+    {
+      "iters": 20,
+      "max": 113.66,
+      "median": 111.18,
+      "min": 106.78,
+      "workload": "flux_fit_1000_cap5"
+    },
+    {
+      "iters": 20,
+      "max": 136.83,
+      "median": 126.05,
+      "min": 114.25,
+      "workload": "flux_fit_1000_cap9"
+    },
+    {
+      "iters": 100,
+      "max": 201.77,
+      "median": 189.96,
+      "min": 187.62,
+      "workload": "market_validate_300"
+    },
+    {
+      "iters": 200,
+      "max": 14.94,
+      "median": 14.69,
+      "min": 14.46,
+      "workload": "market_browse_300"
+    },
+    {
+      "iters": 500,
+      "max": 0.23,
+      "median": 0.22,
+      "min": 0.22,
+      "workload": "market_decide_each"
+    },
+    {
+      "iters": 2000,
+      "max": 4.65,
+      "median": 2.34,
+      "min": 2.32,
+      "workload": "theme_switch"
+    }
+  ],
+  "machine": {
+    "arch": "aarch64",
+    "cpu": "HUAWEI Kirin 9000C",
+    "drm": "hisi-dpu-drm",
+    "os": "linux",
+    "profile": "release",
+    "uname": "5.10.97-38-9000c"
+  },
+  "note": "回归护栏口径：判定上限 = 最快一轮 min × 6，用来抓数量级退化，不是对外性能指标。",
+  "profile": "release",
+  "unit": "us_per_call"
+}

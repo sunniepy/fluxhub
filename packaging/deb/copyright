@@ -1,0 +1,18 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: FluxHub
+Source: https://github.com/fluxhub/fluxhub
+
+Files: *
+Copyright: 2026 FluxHub Developers
+License: Proprietary
+ FluxHub is distributed as a proprietary application package. No part of this
+ package may be redistributed without permission from the copyright holder.
+ .
+ This package bundles no font, icon set or media sample from third parties:
+ the single application icon (fluxhub.svg) and the Svelte UI bundle are
+ produced from this project's own sources.
+
+Comment:
+ The binaries link dynamically against libmpv (GPLv2+/LGPL), libEGL and libX11.
+ Those libraries are NOT bundled here; they are installed from the
+ distribution as Declared-Depends (see DEBIAN/control).

@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=FluxHub
+Name[zh_CN]=FluxHub 影音
+GenericName=Media Player
+GenericName[zh_CN]=影音播放器
+Comment=Plugin-based IPTV / M3U player with native video surface
+Comment[zh_CN]=插件化 IPTV / M3U 播放器（视频走独立原生 surface）
+Exec=fluxhub_ui
+TryExec=fluxhub_ui
+Icon=fluxhub
+Terminal=false
+Categories=AudioVideo;Video;Player;TV;
+MimeType=application/x-mpegurl;audio/x-mpegurl;application/vnd.apple.mpegurl;
+Keywords=iptv;m3u;m3u8;xtream;player;video;tv;
+Keywords[zh_CN]=直播;电视;播放器;影音;
+StartupNotify=true
+StartupWMClass=fluxhub_ui

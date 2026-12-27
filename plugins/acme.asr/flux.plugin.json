@@ -1,0 +1,90 @@
+{
+  "id": "com.acme.asr",
+  "name": "本地 ASR 语音识别",
+  "version": "0.8.0",
+  "category": "asr_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "asr_provider"
+    ],
+    "slots": [
+      "asr_provider"
+    ],
+    "actions": [],
+    "config_schema": {
+      "properties": {
+        "binary": {
+          "type": "string",
+          "title": "whisper-cli 可执行文件",
+          "default": "",
+          "description": "例如 whisper-cli.exe 的完整路径；留空或不可用时自动回落到 Windows 系统语音识别（SAPI）"
+        },
+        "model": {
+          "type": "string",
+          "title": "whisper 模型文件",
+          "default": "",
+          "description": "ggml 模型文件路径（如 ggml-base.bin）；配置了 whisper-cli 时必须存在"
+        },
+        "language": {
+          "type": "string",
+          "title": "识别语言",
+          "default": "zh",
+          "description": "语言代码：zh / en / ja 等"
+        },
+        "slice_s": {
+          "type": "number",
+          "title": "采集切片（秒）",
+          "default": 3,
+          "minimum": 2,
+          "maximum": 4
+        },
+        "funasr_bin": {
+          "type": "string",
+          "title": "FunASR SenseVoice 可执行文件",
+          "default": "",
+          "description": "llama-funasr-sensevoice.exe 路径；留空自动探测 PATH / %FUNDASR_HOME% / D:\\FunASR\\bin"
+        },
+        "funasr_model": {
+          "type": "string",
+          "title": "SenseVoice Small 模型（GGUF）",
+          "default": "",
+          "description": "sensevoice-small-q8.gguf 路径；留空在可执行文件同级 models 目录探测"
+        },
+        "funasr_vad": {
+          "type": "string",
+          "title": "FSMN-VAD 模型（可选）",
+          "default": "",
+          "description": "fsmn-vad.gguf 路径；留空自动探测，VAD 负责切分长句"
+        },
+        "nano_bin": {
+          "type": "string",
+          "title": "Fun-ASR-Nano 托底可执行文件",
+          "default": "",
+          "description": "llama-funasr-cli.exe 路径；SenseVoice 失败时自动托底，留空自动探测"
+        },
+        "nano_enc": {
+          "type": "string",
+          "title": "Fun-ASR-Nano 编码器（GGUF）",
+          "default": "",
+          "description": "funasr-encoder-f16.gguf 路径；留空自动探测"
+        },
+        "nano_llm": {
+          "type": "string",
+          "title": "Fun-ASR-Nano 语言模型（GGUF）",
+          "default": "",
+          "description": "qwen3-0.6b-q8_0.gguf 路径；留空自动探测"
+        }
+      }
+    }
+  },
+  "permissions": [
+    "device"
+  ]
+}

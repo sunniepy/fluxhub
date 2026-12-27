@@ -1,0 +1,66 @@
+{
+  "id": "com.acme.translate",
+  "name": "双语翻译",
+  "version": "0.6.0",
+  "category": "translate_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "translate_provider"
+    ],
+    "slots": [
+      "translate_provider"
+    ],
+    "actions": [
+      {
+        "name": "x.acme.translate.toggle",
+        "handler": "com.acme.translate.toggle"
+      }
+    ],
+    "config_schema": {
+      "provider": {
+        "type": "enum",
+        "title": "在线翻译服务",
+        "enum": [
+          "openai",
+          "libre",
+          "none"
+        ],
+        "default": "openai",
+        "description": "openai = OpenAI 兼容 /chat/completions（含本地 Ollama / vLLM）；libre = LibreTranslate；none = 仅离线词典"
+      },
+      "endpoint": {
+        "type": "string",
+        "title": "接口地址",
+        "default": "",
+        "description": "完整 URL，例如 https://api.openai.com/v1/chat/completions 或 http://127.0.0.1:11434/v1/chat/completions；留空 = 只用离线词典"
+      },
+      "api_key": {
+        "type": "string",
+        "title": "API 密钥",
+        "default": "",
+        "description": "仅保存在本机插件配置里；只用于发 Authorization 头，不写日志、不回传"
+      },
+      "model": {
+        "type": "string",
+        "title": "模型名（openai）",
+        "default": "gpt-4o-mini"
+      },
+      "allow_private": {
+        "type": "boolean",
+        "title": "允许本机/内网端点",
+        "default": false,
+        "description": "用本地大模型（127.0.0.1 / 局域网）时打开；默认关闭并做公网地址校验"
+      }
+    }
+  },
+  "permissions": [
+    "network"
+  ]
+}

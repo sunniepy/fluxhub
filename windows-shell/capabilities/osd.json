@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "fluxhub-voice-osd",
+  "description": "Global voice OSD overlay window: only needs core defaults (event listen) + host bridge commands (pull current OSD state).",
+  "windows": ["voice-osd"],
+  "permissions": [
+    "core:default",
+    "host-commands"
+  ],
+  "platforms": ["windows"]
+}

@@ -1,0 +1,106 @@
+[package]
+name = "fluxhub"
+version.workspace = true
+edition = "2021"
+description = "FluxHub kernel + 12 common plugins (O8 first batch, spec v0.6)"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2"
+rusqlite = { version = "0.31", features = ["bundled"] }
+flate2 = "1.1"
+crc32fast = "1.5"
+sha2 = "0.10"
+# 直播源爬取：extractRules / aliasRegex 的正则编译校验与提取（离线缓存已有 1.13.2）。
+regex = "1"
+# GB18030→UTF-8 纯 Rust 解码：Windows 没有 iconv，GBK 播放列表不能因此乱码。
+encoding_rs = "0.8"
+# S3-E：脚本宿主 sandbox（vendored QuickJS，限额/中断都能控）。
+# 跨平台：vendored C 源码由 cc 编译（Windows GNU 工具链用 msys2 gcc），
+# Windows 壳与 Linux 壳共用同一份 QuickJS 实现，不再有 unix-only 降级。
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
+# S2-D：真窗口嵌入（纯 Rust X11 协议实现，不依赖 libxcb）。
+# 可选依赖：Windows/Qt6 壳不需要 X11，关掉 platform-linux 后不会拉进来。
+# `randr`：多显示器下要按「鼠标所在那块屏」摆放播放窗口，不能按整屏（虚拟屏并集）居中。
+x11rb = { version = "0.13", optional = true, features = ["randr"] }
+ed25519-dalek = { version = "2", features = ["std"] }
+# S11-C：崩溃上报的致命信号处理器（sigaction/write/_exit）。
+# 只在 unix 上有意义，Windows 侧走 Tauri2 的 crash handler。
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+cc = "1.0"
+
+[features]
+default = ["platform-linux"]
+# X11 洞窗口 + libmpv 真窗口后端（shell::s2d / shell::webview / 两个 Linux binary）。
+# 关闭后只剩内核 + 插件 + 宿主命令语义（shell::host_api / shell::capi），
+# 这正是 Windows Tauri2 壳与 Qt6 壳链接本库时需要的子集。
+platform-linux = ["dep:x11rb"]
+
+[lib]
+name = "fluxhub"
+path = "src/lib.rs"
+# cdylib：给 Qt6 C++ 壳通过 C ABI 调用（shell::capi）；rlib 供测试与 Tauri2 壳链接。
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "fluxhub"
+path = "src/bin/fluxhub.rs"
+required-features = ["platform-linux"]
+
+[[bin]]
+name = "fluxhub_ui"
+path = "src/bin/fluxhub_ui.rs"
+required-features = ["platform-linux"]
+
+[[bin]]
+# 双宿主等价矩阵的载体：不依赖 platform-linux，Windows / Linux 都能跑，
+# 输出固定 JSON，两边 diff。不加 required-features，`cargo test` 会一并构建
+# （tests/selftest_gate.rs 用 CARGO_BIN_EXE_ 直接跑它）。
+name = "fluxhub_selftest"
+path = "src/bin/fluxhub_selftest.rs"
+
+# 以下集成测试依赖 platform-linux（X11/GL 真窗口或 unix 崩溃钩子）：
+# 关闭 feature 时（Windows/Qt6 壳构建）不再随 --tests 编译，避免缺 x11rb / s2d。
+[[test]]
+name = "attached_gate"
+path = "tests/attached_gate.rs"
+required-features = ["platform-linux"]
+
+[[test]]
+name = "audio_gate"
+path = "tests/audio_gate.rs"
+required-features = ["platform-linux"]
+
+[[test]]
+name = "crash_gate"
+path = "tests/crash_gate.rs"
+required-features = ["platform-linux"]
+
+[[test]]
+name = "crash_hook_gate"
+path = "tests/crash_hook_gate.rs"
+required-features = ["platform-linux"]
+
+[[test]]
+name = "first_frame_gate"
+path = "tests/first_frame_gate.rs"
+required-features = ["platform-linux"]
+
+[[test]]
+name = "render_api_gate"
+path = "tests/render_api_gate.rs"
+required-features = ["platform-linux"]
+
+[[test]]
+name = "s2d_gate"
+path = "tests/s2d_gate.rs"
+required-features = ["platform-linux"]
+
+[[test]]
+name = "s2d_player_gate"
+path = "tests/s2d_player_gate.rs"
+required-features = ["platform-linux"]

@@ -1,0 +1,1 @@
+{"fluxhub-pet":{"identifier":"fluxhub-pet","description":"FluxHub desktop pet window: event listening plus the pet's own window commands.","local":true,"windows":["pet"],"permissions":["core:default","pet-commands"],"platforms":["windows"]}}

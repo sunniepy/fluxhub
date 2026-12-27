@@ -1,0 +1,24 @@
+[[permission]]
+identifier = "pet-commands"
+description = "FluxHub desktop pet shell commands. Keep equal to #[tauri::command] functions in pet-shell/src/main.rs."
+commands.allow = [
+  "pet_init",
+  "pet_set_hit",
+  "pet_begin_drag",
+  "pet_click",
+  "pet_request",
+  "pet_talk_start",
+  "pet_talk_stop",
+  "pet_set_pass_through",
+  "pet_set_autostart",
+  "pet_quit",
+  "pet_set_voice",
+  "pet_set_voice_tone",
+  "pet_set_visible",
+  "pet_set_size",
+  "pet_set_bubble",
+  "pet_set_skin",
+  "pet_set_accessory",
+  "pet_set_walk",
+  "pet_log"
+]

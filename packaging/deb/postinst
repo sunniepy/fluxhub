@@ -1,0 +1,14 @@
+#!/bin/sh
+# 安装后刷新桌面条目与图标缓存；两台机器上没有这些工具也不算失败
+# （麒麟 V10 精简装可能没装 desktop-file-utils）。
+set -e
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications 2>/dev/null || true
+fi
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+fi
+
+exit 0

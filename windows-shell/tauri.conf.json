@@ -1,0 +1,47 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FluxHub",
+  "version": "0.6.96",
+  "identifier": "cn.pyq.fluxhub",
+  "build": {
+    "frontendDist": "../src-tauri/assets"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "FluxHub",
+        "width": 1120,
+        "height": 700,
+        "minWidth": 960,
+        "minHeight": 600,
+        "center": true,
+        "resizable": true,
+        "transparent": false,
+        "decorations": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: http: https:; media-src 'self' http: https: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "msi"
+    ],
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../tools/mpv/mpv.exe": "tools/mpv/mpv.exe",
+      "../tools/mpv/d3dcompiler_43.dll": "tools/mpv/d3dcompiler_43.dll",
+      "../tools/ffmpeg/ffmpeg.exe": "tools/ffmpeg/ffmpeg.exe",
+      "../pet-shell/target/release/fluxhub-pet.exe": "fluxhub-pet.exe"
+    },
+    "windows": {
+      "allowDowngrades": false
+    }
+  }
+}

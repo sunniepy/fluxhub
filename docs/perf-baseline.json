@@ -1,0 +1,79 @@
+{
+  "generated_at": "epoch:1796867360",
+  "kernel": [
+    {
+      "iters": 200,
+      "max": 18.36,
+      "median": 16.62,
+      "min": 16.54,
+      "workload": "chrono_frame"
+    },
+    {
+      "iters": 200,
+      "max": 5.48,
+      "median": 5.32,
+      "min": 5.23,
+      "workload": "chrono_focus_move"
+    },
+    {
+      "iters": 20,
+      "max": 1512.37,
+      "median": 1467.32,
+      "min": 1433.93,
+      "workload": "flux_layout_1000"
+    },
+    {
+      "iters": 20,
+      "max": 1520.91,
+      "median": 1500.21,
+      "min": 1424.74,
+      "workload": "flux_fit_1000_cap5"
+    },
+    {
+      "iters": 20,
+      "max": 1530.33,
+      "median": 1483.41,
+      "min": 1477.21,
+      "workload": "flux_fit_1000_cap9"
+    },
+    {
+      "iters": 100,
+      "max": 4000.47,
+      "median": 3882.88,
+      "min": 3794.26,
+      "workload": "market_validate_300"
+    },
+    {
+      "iters": 200,
+      "max": 105.69,
+      "median": 100.35,
+      "min": 99.67,
+      "workload": "market_browse_300"
+    },
+    {
+      "iters": 500,
+      "max": 6.08,
+      "median": 5.66,
+      "min": 5.41,
+      "workload": "market_decide_each"
+    },
+    {
+      "iters": 2000,
+      "max": 26.19,
+      "median": 25.13,
+      "min": 24.78,
+      "workload": "theme_switch"
+    }
+  ],
+  "machine": {
+    "arch": "aarch64",
+    "cpu": "HUAWEI Kirin 9000C",
+    "drm": "hisi-dpu-drm",
+    "os": "linux",
+    "profile": "debug",
+    "uname": "5.10.97-38-9000c"
+  },
+  "note": "回归护栏口径：判定上限 = 最快一轮 min × 6，用来抓数量级退化，不是对外性能指标。",
+  "profile": "debug",
+  "unit": "us_per_call"
+}

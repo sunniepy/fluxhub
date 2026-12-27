@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["src-tauri"]
+# Windows 壳是独立 crate：它依赖完整 Tauri 依赖树，不能并入内核 workspace，
+# 否则从 windows-shell 目录执行 cargo 会因“package believes it's in a workspace”失败。
+exclude = ["windows-shell", "pet-shell"]
+
+[workspace.package]
+version = "0.6.96"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

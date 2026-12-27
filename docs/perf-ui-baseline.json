@@ -1,0 +1,50 @@
+{
+  "at": 1796828689744,
+  "mode": "raf",
+  "scenarios": [
+    {
+      "frames": 92,
+      "long": 0,
+      "max": 16,
+      "mode": "raf",
+      "name": "idle",
+      "p50": 8,
+      "p95": 14,
+      "window_ms": 702
+    },
+    {
+      "frames": 140,
+      "long": 34,
+      "max": 16,
+      "mode": "raf",
+      "name": "scroll",
+      "p50": 5,
+      "p95": 13,
+      "window_ms": 910
+    },
+    {
+      "frames": 67,
+      "long": 0,
+      "max": 19,
+      "mode": "raf",
+      "name": "theme",
+      "p50": 16,
+      "p95": 18,
+      "window_ms": 903
+    }
+  ],
+  "schema": 1,
+  "viewport": "1120x760@1",
+  "profile": "debug",
+  "machine": {
+    "profile": "debug",
+    "backend": "xvfb-llvmpipe",
+    "uname": "Linux-5.10.97-38-9000c-aarch64-with-glibc2.31",
+    "cpu": "HUAWEI Kirin 9000C",
+    "drm": "hisi-dpu-drm",
+    "python": "3.13.12"
+  },
+  "unit": "ms",
+  "ratio_limit": 1.5,
+  "note": "离屏 Xvfb + llvmpipe 软渲染：p50≈49ms（~20Hz）是本机正常值，跨机不可比；换机器或换渲染后端请用 --update 重立基线。"
+}

@@ -1,0 +1,32 @@
+{
+  "id": "com.acme.xtream",
+  "name": "XTream Codes 源",
+  "version": "0.7.0",
+  "category": "source_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "source_provider"
+    ],
+    "slots": [
+      "source_provider"
+    ],
+    "actions": [],
+    "config_schema": {
+      "base": "string",
+      "username": "string",
+      "password": "string",
+      "live_ext": "string",
+      "vod_ext": "string"
+    }
+  },
+  "permissions": [
+    "network"
+  ]
+}

@@ -1,0 +1,60 @@
+# Windows 侧验收（P3）。给「找不到 Windows 机器」的情况留一条 CI 退路。
+#
+# 只做三件事：编内核（无平台 feature）、跑 selftest 产出 JSON、编 Tauri 壳。
+# 真正的人工项（出窗、点几下、关窗）不在这里——CI 里的窗口没有屏幕，
+# 截图对比在无头会话里不可靠，宁可不做也不做假。
+#
+# 注意：这份 workflow 是本机（无 Actions）写的，没有在真实 runner 上跑过。
+# 第一次跑失败时先看是不是 `windows-latest` 的 WebView2 / MSVC 环境差异。
+name: windows-shell
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "VERSION"
+      - "src-tauri/**"
+      - "windows-shell/**"
+      - "pet-shell/**"
+      - "scripts/sync-version.mjs"
+      - ".github/workflows/windows-shell.yml"
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version single-source check
+        run: node scripts/sync-version.mjs --check
+
+      - name: Toolchain
+        run: |
+          rustc --version
+          cargo --version
+          rustup target list --installed
+
+      - name: Build kernel without platform feature
+        working-directory: src-tauri
+        run: cargo build --release --no-default-features --bin fluxhub_selftest
+
+      - name: Run selftest
+        run: |
+          # 不用 Out-File -Encoding：PS 5.1 的 utf8 带 BOM，7.2 才有无 BOM 选项。
+          # 跨版本都安全的写法是显式 UTF8Encoding($false)。
+          $json = (./target/release/fluxhub_selftest.exe | Out-String)
+          $enc = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText("$PWD/verify-selftest.json", $json, $enc)
+          $json.Substring(0, [Math]::Min(400, $json.Length))
+
+      - name: Build Tauri shell
+        working-directory: windows-shell
+        run: cargo build --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-selftest
+          path: verify-selftest.json

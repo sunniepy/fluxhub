@@ -1,0 +1,62 @@
+/**
+ * 播放上下文（运行时状态，**不**进 manifest）。
+ *
+ * manifest 描述「装配」：哪个插件贡献了播放页、控制条上有哪些动作、排第几。
+ * 这里描述「此刻在播什么」：标题、地址、关播后回哪 —— 这些每次都不同，属于状态。
+ *
+ * 分开的直接好处：播放页组件可以由插槽拉起（不需要宿主传 props），
+ * 而宿主仍然只在一个地方写上下文，不必让每条渲染路径各传一遍。
+ */
+import { writable } from 'svelte/store';
+
+export interface RelayHint {
+  /** 本次播放会话是否请求了中继（起播时开关开启且地址为 http(s)，会话级）。 */
+  requested: boolean;
+  /** 宿主事实：此刻是否真有中继会话存活。 */
+  active: boolean;
+  /** 仅 `player:opened` 提供：本机是否找到 FFmpeg（未请求/已生效时为 undefined）。 */
+  ffmpeg?: boolean;
+  /** 请求了但未生效时宿主回传的失败类别：`no_ffmpeg` / `dir_failed` / `spawn_failed` / `timeout`。 */
+  error?: string;
+}
+
+/** 本次播放是否应进观看记录（vod 设计 §3.4 X1′）：由起播方显式声明，`PlayerView` 只认 `'vod'`。 */
+export type WatchKind = 'vod' | 'none' | 'unknown';
+
+export interface PlayerContext {
+  title: string;
+  url: string;
+  /** 关播回调：由打开播放页的一方决定（通常是回到进来前的视图）。 */
+  onClose: (() => void) | null;
+  /** 中继事实来自宿主 `player:opened` / `player:track` 事件，前端不猜。 */
+  relay?: RelayHint;
+  /** 续播起播位（毫秒，0/缺省 = 从头）；起播方在 `play_open` 前写入，切集/切源复位 0。 */
+  startMs?: number;
+  /** 观看记录声明（X1′）：缺省不猜（等同不写）；直播 `'none'`、点播 `'vod'`、判不出 `'unknown'`。 */
+  watch?: WatchKind;
+  /* 以下为 P2 点播源（vodhub）经上下文带入的归属字段，P1b 仅透传、缺省不写（宿主落 `unknown`/null）。 */
+  source?: string;
+  sourceId?: string;
+  seriesId?: string;
+  episodeId?: string;
+  episodeLabel?: string;
+}
+
+const initial: PlayerContext = {
+  title: 'FluxHub 播放',
+  url: '',
+  onClose: null,
+  relay: undefined,
+  startMs: undefined,
+  watch: undefined,
+};
+
+export const playerContext = writable<PlayerContext>(initial);
+
+export function setPlayerContext(ctx: Partial<PlayerContext>): void {
+  playerContext.update((prev) => ({ ...prev, ...ctx }));
+}
+
+export function clearPlayerContext(): void {
+  playerContext.set(initial);
+}

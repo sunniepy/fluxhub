@@ -1,0 +1,30 @@
+{
+  "id": "com.acme.tvbox",
+  "name": "TVBox BoxJS 薄壳",
+  "version": "0.7.0",
+  "category": "source_provider",
+  "entry": "entry/box.js",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "quickjs",
+  "trust_level": "unsigned",
+  "contributes": {
+    "seams": [
+      "source_provider"
+    ],
+    "slots": [
+      "source_provider"
+    ],
+    "actions": [],
+    "config_schema": {
+      "script": "string",
+      "entry_alias": "string"
+    }
+  },
+  "permissions": [
+    "network"
+  ]
+}

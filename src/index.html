@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <title>FluxHub</title>
+    <!--
+      首帧加载态：原生 WebKit 壳的 load_html 是异步的，窗口 show 出来到 Svelte
+      mount 完成之间原本只有纯白 :root 背景，用户会看到「空白窗」（2026-12-08
+      真机 2s 截图复现）。这里内联一张静态骨架，HTML 一解析即可见；main.ts 在
+      mount 后移除。样式内联以保证早于 bundle 的任何 CSS/JS 生效。
+    -->
+    <style>
+      /* 深色加载屏：与观影纯黑一致，一眼区别于「空白窗」白屏。正文对比度沿用规格 #E8EDF4/#0F141C ≈14:1 */
+      html, body { margin: 0; background: #0F141C; }
+      #boot-splash {
+        /* 自己铺满深色，不依赖 html/body：bundle 里 App 的 :root 浅色会覆盖全局 */
+        position: fixed; inset: 0; z-index: 9999; background: #0F141C;
+        min-height: 100vh; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 13px;
+        font-family: Inter, 'Noto Sans SC', system-ui, sans-serif; color: #E8EDF4;
+      }
+      #boot-splash .boot-mark {
+        display: grid; place-items: center; width: 52px; height: 52px;
+        border-radius: 14px; background: #2f6fe0; color: #fff; font-size: 22px;
+      }
+      #boot-splash .boot-title { font-size: 19px; font-weight: 700; letter-spacing: -.4px; }
+      #boot-splash .boot-sub { font-size: 12px; color: #9AA7B8; }
+      #boot-splash .boot-bar { width: 168px; height: 4px; border-radius: 4px; background: #232F3E; overflow: hidden; }
+      #boot-splash .boot-bar i {
+        display: block; width: 40%; height: 100%; border-radius: 4px; background: #4B8DFF;
+        animation: boot-slide 1.1s ease-in-out infinite;
+      }
+      @keyframes boot-slide { from { transform: translateX(-100%); } to { transform: translateX(350%); } }
+      /* 无障碍八项：尊重系统「减少动效」，关闭位移，仅保留静态轨道 */
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash .boot-bar i { animation: none; width: 100%; opacity: .5; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="boot-splash">
+        <div class="boot-mark">&#9654;</div>
+        <div class="boot-title">FluxHub</div>
+        <div class="boot-sub">正在加载界面…</div>
+        <div class="boot-bar"><i></i></div>
+      </div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "id": "com.acme.fluxdown",
+  "name": "FluxDown HLS/图集下载",
+  "version": "0.7.0",
+  "category": "download_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "download_provider"
+    ],
+    "slots": [
+      "download_provider"
+    ],
+    "actions": [],
+    "config_schema": {
+      "properties": {
+        "binary": {
+          "type": "string",
+          "title": "外部 fluxdown 可执行文件",
+          "default": "",
+          "description": "留空则使用 FFmpeg（FLUXHUB_FFMPEG / PATH / 打包版）；填写后优先调用该程序"
+        },
+        "prefer_hls": {
+          "type": "boolean",
+          "title": "HLS 分片优先归一化成 MP4",
+          "default": true,
+          "description": "把 m3u8 / TS 分片用 -c copy 封装成单个 mp4（不重编码）"
+        }
+      }
+    }
+  },
+  "permissions": [
+    "network",
+    "local_file"
+  ]
+}

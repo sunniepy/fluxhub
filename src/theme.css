@@ -1,0 +1,121 @@
+/* 三主题令牌（规格 v0.6 §7A.13）——与 shell/theme.rs 内核同构，theme_gate 逐字锁定。
+   切主题只改变量与 alpha：字色 0ms / 面板 alpha 160ms / 洞几何 0px 不重排。*/
+:root, [data-theme="A"] {
+  --bg-base: #0B0F15;
+  --bg-app: #0F141C;
+  --surface-1: #131923;
+  --surface-2: #1E2734;
+  --surface-3: #27334A;
+  --accent: #4285F4;
+  --accent-weak: #8FB6FF;
+  --accent-hover: #699EF6;
+  --success: #5CE09A;
+  --warning: #E0B45C;
+  --danger: #FF5C5C;
+  --text-1: #E8EDF4;
+  --text-2: #A5B0BE;
+  --text-3: #848F9D;
+  --disabled-text: #3C4654;
+  --text-on-accent: #0B0F15;
+  --subtitle-scrim-bright: rgba(0,0,0,.88);
+  --subtitle-scrim-dark: rgba(0,0,0,.64);
+  --subtitle-scrim-c: rgba(0,0,0,.86);
+  --subtitle-fg-bright: #FFFFFF;
+  --subtitle-fg-dark: #E8EDF4;
+  --subtitle-fg-c: #8FB6FF;
+  --overlay-alpha: .88;
+  --island-bg-alpha-default: .72;
+  --island-bg-alpha-focus: .88;
+  --focus-pad: 3px;
+  --focus-ring: #4285F4;
+  --focus-pad-color: rgba(11,15,21,.9);
+  --font-size-base: 16px;
+  --radius-md: 12px;
+  --spacing-md: 12px;
+  --icon-stroke: 1.5px;
+}
+[data-theme="B"] {
+  --bg-base: #14110E;
+  --bg-app: #17130F;
+  --surface-1: #1A1611;
+  --surface-2: #241D15;
+  --surface-3: #2E2418;
+  --accent: #E0A458;
+  --accent-weak: #EBC98F;
+  --accent-hover: #EDBB7E;
+  --success: #86C77A;
+  --warning: #D98F3E;
+  --danger: #E86A5A;
+  --text-1: #F2E9DC;
+  --text-2: #C2B6A6;
+  --text-3: #908475;
+  --disabled-text: #4A4038;
+  --text-on-accent: #1A1206;
+  --subtitle-scrim-bright: rgba(20,17,14,.90);
+  --subtitle-scrim-dark: rgba(20,17,14,.72);
+  --subtitle-scrim-c: rgba(20,17,14,.88);
+  --subtitle-fg-bright: #FFF6E8;
+  --subtitle-fg-dark: #F2E9DC;
+  --subtitle-fg-c: #EBC98F;
+  --overlay-alpha: .92;
+  --island-bg-alpha-default: .72;
+  --island-bg-alpha-focus: .88;
+  --focus-pad: 3px;
+  --focus-ring: #E0A458;
+  --focus-pad-color: rgba(11,15,21,.9);
+  --font-size-base: 16px;
+  --radius-md: 12px;
+  --spacing-md: 12px;
+  --icon-stroke: 1.5px;
+}
+[data-theme="C"] {
+  --bg-base: #F7F9FC;
+  --bg-app: #FFFFFF;
+  --surface-1: #EDF2F8;
+  --surface-2: #E2E9F2;
+  --surface-3: #D3DDEA;
+  --accent: #2563EB;
+  --accent-weak: #2E6DD9;
+  --accent-hover: #2B63CC;
+  --success: #1B9E63;
+  --warning: #B37A18;
+  --danger: #D93A3A;
+  --text-1: #0B1220;
+  --text-2: #4A586B;
+  --text-3: #5D697B;
+  --disabled-text: #B7C0CC;
+  --text-on-accent: #FFFFFF;
+  --subtitle-scrim-bright: rgba(0,0,0,.88);
+  --subtitle-scrim-dark: rgba(0,0,0,.70);
+  --subtitle-scrim-c: rgba(0,0,0,.86);
+  --subtitle-fg-bright: #FFFFFF;
+  --subtitle-fg-dark: #FFFFFF;
+  --subtitle-fg-c: #2F6FE0;
+  --overlay-alpha: .96;
+  --island-bg-alpha-default: .72;
+  --island-bg-alpha-focus: .88;
+  --focus-pad: 3px;
+  --focus-ring: #2563EB;
+  --focus-pad-color: rgba(11,15,21,.9);
+  --font-size-base: 16px;
+  --radius-md: 12px;
+  --spacing-md: 12px;
+  --icon-stroke: 1.5px;
+}
+
+/* 主题无关令牌组（三主题同值；洞几何/栅格/圆角/像素尺寸不随主题变）*/
+:root {
+  --focus-corner: 8px;
+  --track-h: 6px;
+  --handle: 13px;
+  --radius-sm: 6px;
+  --radius-lg: 18px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --dur-h: 120ms; --dur-f: 160ms; --dur-p: 220ms; --dur-x: 300ms;
+  --ease: cubic-bezier(.2,.8,.2,1);
+}
+
+/* 切换过渡：字色 0ms、面板 alpha 160ms（面板用 background-color 过渡）*/
+[data-theme] .panel-overlay { transition: background-color 160ms cubic-bezier(.2,.8,.2,1); }
+[data-theme] .text-layer { transition: none; } /* 字色 0ms */
+

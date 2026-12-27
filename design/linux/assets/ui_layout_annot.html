@@ -1,0 +1,107 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:"Noto Sans CJK SC",sans-serif}
+body{width:1640px;height:900px;background:#f2f5f9;color:#1a2230;overflow:hidden;padding:18px 20px}
+.head{font-size:20px;font-weight:700;color:#16324f}
+.head em{font-style:normal;color:#4285f4}
+.sub{font-size:11px;color:#67788c;margin:3px 0 12px}
+.wrap{display:flex;gap:16px}
+.frame{width:1200px;height:772px;position:relative;background:#0f141c;overflow:hidden;border:1px solid #b8c4d2;border-radius:4px}
+.top{position:absolute;top:0;left:0;right:0;height:56px;display:flex;align-items:center;gap:14px;padding:0 18px;background:#0f141c;border-bottom:1px solid #1d2531}
+.logo{font-weight:700;font-size:17px;letter-spacing:1px;color:#e8edf4}.logo span{color:#4285f4}
+.search{flex:1;max-width:380px;margin:0 auto;height:34px;background:#1e2734;border-radius:8px;display:flex;align-items:center;padding:0 12px;color:#6f7b8b;font-size:12px;gap:8px}
+.ibtn{width:34px;height:34px;border-radius:8px;background:#1e2734;display:flex;align-items:center;justify-content:center;color:#9aa5b3}
+.rail{position:absolute;left:0;top:56px;bottom:0;width:150px;background:#131923;padding:12px 10px;display:flex;flex-direction:column;gap:4px;border-right:1px solid #1d2531}
+.ri{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;font-size:13px;color:#a5b0be}
+.ri.act{background:#27334a;color:#fff}
+.ri .d{width:6px;height:6px;border-radius:3px;background:#4285f4}
+.video{position:absolute;left:150px;right:0;top:56px;bottom:76px;background:radial-gradient(circle at 50% 40%,#26303f,#12161d)}
+.src{position:absolute;top:14px;right:18px;font-size:11px;color:#a5b0be;background:#00000099;padding:4px 10px;border-radius:6px}
+.tri{position:absolute;left:50%;top:41%;transform:translate(-50%,-50%);width:66px;height:66px;border-radius:33px;background:#4285f440;display:flex;align-items:center;justify-content:center;color:#fff}
+.ov{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);text-align:center;width:76%}
+.ov .o{font-size:17px;color:#fff;background:#000000b3;display:inline-block;padding:4px 10px;border-radius:4px}
+.ov .t{font-size:14px;color:#8fb6ff;margin-top:6px;background:#000000b3;display:inline-block;padding:3px 10px;border-radius:4px}
+.ctl{position:absolute;left:150px;right:0;bottom:0;height:76px;background:linear-gradient(transparent,#000000d9);display:flex;align-items:center;gap:16px;padding:0 22px}
+.ab{width:36px;height:36px;border-radius:8px;background:#1e2734;display:flex;align-items:center;justify-content:center;color:#cfd6df}
+.prog{flex:1;height:6px;background:#2a3340;border-radius:3px;position:relative}
+.prog i{display:block;width:38%;height:100%;background:#4285f4;border-radius:3px}
+.prog b{position:absolute;left:38%;top:50%;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:7px;background:#fff}
+.time{font-size:11px;color:#a5b0be;font-variant-numeric:tabular-nums}
+.tick{position:absolute;background:#ff5c5c;color:#fff;font-size:11px;font-weight:700;width:22px;height:22px;border-radius:11px;display:flex;align-items:center;justify-content:center;z-index:9;box-shadow:0 2px 6px #0006}
+.dim{position:absolute;font-size:10px;color:#ffd166;background:#000000b3;padding:2px 6px;border-radius:3px;z-index:8}
+.vline{position:absolute;border-left:1px dashed #ffd166aa;z-index:7}
+.hline{position:absolute;border-top:1px dashed #ffd166aa;z-index:7}
+.panel{width:400px;height:772px;background:#fff;border:1px solid #cfd9e4;border-radius:6px;padding:12px 14px;overflow:hidden}
+.lt{font-size:13px;font-weight:700;color:#16324f;margin-bottom:8px;padding-bottom:6px;border-bottom:2px solid #4285f4}
+.lrow{display:flex;gap:7px;padding:5px 0;border-bottom:1px dashed #e2e8f0;font-size:10px;line-height:1.45}
+.num{width:18px;height:18px;border-radius:9px;background:#ff5c5c;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 18px;margin-top:1px}
+.lrow .c{color:#445566}
+.lrow .n{color:#16324f;font-weight:700}
+</style></head><body>
+<div class="head">Flux<span>Hub</span> · 桌面主界面布局标注（1280×720 @1x，对应 1080p 全屏）</div>
+<div class="sub">红点为区域编号，黄色虚线为像素尺寸标注；右侧面板逐项给出图标、文案、字号与样式</div>
+<div class="wrap">
+<div class="frame">
+  <div class="top">
+    <div class="logo">Flux<span>Hub</span></div>
+    <div class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>搜索频道、文件、书籍…</div>
+    <div class="ibtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div>
+    <div class="ibtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9h17M3.5 15h17"/></svg></div>
+    <div class="ibtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></div>
+  </div>
+  <div class="rail">
+    <div class="ri act"><span class="d"></span>频道</div>
+    <div class="ri"><span class="d"></span>本地文件</div>
+    <div class="ri"><span class="d"></span>收藏</div>
+    <div class="ri"><span class="d"></span>历史</div>
+    <div class="ri"><span class="d"></span>书籍</div>
+  </div>
+  <div class="video">
+    <div class="src">XTream · 高清频道</div>
+    <div class="tri"><svg width="26" height="26" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></div>
+    <div class="ov"><div class="o">Welcome to the FluxHub immersive player.</div><div><span class="t">欢迎使用 FluxHub 沉浸式播放器。</span></div></div>
+  </div>
+  <div class="ctl">
+    <div class="ab"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4h2v16H7zM19 5v14L10 12z"/></svg></div>
+    <div class="ab"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5h3v14H8zM13 5h3v14h-3z"/></svg></div>
+    <div class="ab"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M15 4h2v16h-2zM5 5l9 7-9 7z"/></svg></div>
+    <div class="prog"><i></i><b></b></div>
+    <div class="time">12:04 / 45:30</div>
+    <div class="ab"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h4l5-4v14l-5-4H4z"/></svg></div>
+    <div class="ab" style="font-size:11px">1.0×</div>
+    <div class="ab" style="font-size:11px">CC</div>
+    <div class="ab"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="6" width="14" height="10" rx="2"/><path d="M3 10c0 0 0 0 0 0"/><path d="M20 9c1.5 1 1.5 5 0 6"/></svg></div>
+  </div>
+
+  <div class="dim" style="left:6px;bottom:108px">rail 150px</div>
+  <div class="dim" style="left:160px;top:58px">top bar 56px</div>
+  <div class="dim" style="right:20px;bottom:58px">control bar 76px</div>
+  <div class="vline" style="left:150px;top:56px;bottom:0"></div>
+  <div class="hline" style="left:0;right:0;top:56px"></div>
+  <div class="tick" style="left:96px;top:16px">1</div>
+  <div class="tick" style="left:390px;top:16px">2</div>
+  <div class="tick" style="left:1010px;top:16px">3</div>
+  <div class="tick" style="left:112px;top:100px">4</div>
+  <div class="tick" style="left:1030px;top:92px">5</div>
+  <div class="tick" style="left:500px;top:330px">6</div>
+  <div class="tick" style="left:330px;top:600px">7</div>
+  <div class="tick" style="left:168px;top:722px">8</div>
+  <div class="tick" style="left:596px;top:722px">9</div>
+  <div class="tick" style="left:936px;top:722px">10</div>
+</div>
+
+<div class="panel">
+  <div class="lt">区域 / 图标 / 文案 / 样式</div>
+  <div class="lrow"><div class="num">1</div><div><div class="n">品牌标识</div><div class="c">文字 logo「FluxHub」，Flux 白 + Hub 强调蓝 #4285F4；17px / 700 / letter-spacing 1px。不用图形 logo，省一次图片解码。</div></div></div>
+  <div class="lrow"><div class="num">2</div><div><div class="n">全局搜索框</div><div class="c">图标：放大镜，描边 1.5px；占位「搜索频道、文件、书籍…」；12px / #6F7B8B；surface-2 #1E2734，圆角 8px，高 34px，最大宽 380px 居中。</div></div></div>
+  <div class="lrow"><div class="num">3</div><div><div class="n">顶部动作组</div><div class="c">三枚线性图标：麦克风（语音）/ 地球（翻译）/ 齿轮（设置）；34×34，圆角 8px，图标 15px 描边 1.8px；hover 底 #27334A，按下 scale 0.96。</div></div></div>
+  <div class="lrow"><div class="num">4</div><div><div class="n">左侧导航 Rail</div><div class="c">宽 150px；五项：频道 / 本地文件 / 收藏 / 历史 / 书籍；6px 蓝点 + 13px 文字，项高 38px；选中态底 #27334A、文字纯白、左侧 2px 蓝条。C 键呼出。</div></div></div>
+  <div class="lrow"><div class="num">5</div><div><div class="n">来源角标</div><div class="c">文案「{源类型} · {清晰度}」；11px / #A5B0BE；黑 60% 底，圆角 6px，右上 18px；不可点击、不参与焦点。</div></div></div>
+  <div class="lrow"><div class="num">6</div><div><div class="n">空态播放标识</div><div class="c">66px 圆形，accent 25% 底 + 白色实心三角；仅无画面时出现；有画面即完全隐藏，不叠加水印。</div></div></div>
+  <div class="lrow"><div class="num">7</div><div><div class="n">双语字幕区</div><div class="c">原文 17px 白 + 译文 14px #8FB6FF，分两行；各自黑 70% 圆角 4px 衬底；距底 84px；宽上限 76%，单行超长自动换行，最多 2 行。</div></div></div>
+  <div class="lrow"><div class="num">8</div><div><div class="n">播放控制按钮</div><div class="c">36×36 圆角 8px；图标：上一段 / 播放暂停 / 下一段，实心填充；顺序固定，不随端变化；遥控焦点加 2px #4285F4 环 + 3px offset。</div></div></div>
+  <div class="lrow"><div class="num">9</div><div><div class="n">进度条</div><div class="c">轨道 6px #2A3340；已播段 accent 圆角 3px；手柄 13px 白圆；右侧时间「12:04 / 45:30」11px 等宽数字（tabular-nums），防跳动。</div></div></div>
+  <div class="lrow"><div class="num">10</div><div><div class="n">次级控制</div><div class="c">音量 / 倍速 / 字幕 / 投屏四枚；倍速与字幕用文字（1.0×、CC）而非图标，大屏远距离更易读；投屏为线性屏幕+信号弧。</div></div></div>
+  <div class="lrow" style="border:none;background:#f4f7fa;margin-top:6px;border-radius:6px"><div class="num" style="background:#4285f4">●</div><div><div class="n">全局栅格</div><div class="c">基准 4px；间距阶梯 4/8/12/16/20/24/32；安全边距 18–20px；鼠标可点区 ≥ 34px，遥控目标 ≥ 44px。</div></div></div>
+</div>
+</div>
+</body></html>

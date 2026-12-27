@@ -1,0 +1,34 @@
+{
+  "id": "com.acme.tts",
+  "name": "语音朗读",
+  "version": "0.6.0",
+  "category": "tts_provider",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "tts_provider"
+    ],
+    "slots": [
+      "tts_provider"
+    ],
+    "actions": [
+      {
+        "name": "x.acme.tts.speak",
+        "handler": "com.acme.tts.speak"
+      },
+      {
+        "name": "x.acme.tts.stop",
+        "handler": "com.acme.tts.stop"
+      }
+    ]
+  },
+  "permissions": [
+    "system"
+  ]
+}

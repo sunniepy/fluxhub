@@ -1,0 +1,30 @@
+{
+  "id": "com.acme.subtitle-parser",
+  "name": "字幕解析器",
+  "version": "0.6.0",
+  "category": "ui_extension",
+  "lifecycle": {
+    "on_load": "init",
+    "on_suspend": "suspend",
+    "on_unload": "dispose"
+  },
+  "runtime": "builtin",
+  "trust_level": "signed",
+  "contributes": {
+    "seams": [
+      "seam:subtitle"
+    ],
+    "slots": [
+      "seam:subtitle"
+    ],
+    "actions": [
+      {
+        "name": "x.acme.subtitle.toggle",
+        "handler": "com.acme.subtitle-parser.toggle"
+      }
+    ]
+  },
+  "permissions": [
+    "local_file"
+  ]
+}

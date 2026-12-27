@@ -1,0 +1,22 @@
+Package: fluxhub
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Installed-Size: @INSTALLED_SIZE@
+Depends: @DEPENDS@
+Recommends: pipewire | pulseaudio | libasound2
+Section: video
+Priority: optional
+Homepage: https://github.com/fluxhub/fluxhub
+Description: Plugin-based IPTV / M3U player with native video surface
+ FluxHub is a keyboard-first IPTV / M3U player. The kernel only keeps the
+ seven non-pluggable capabilities; sources, engines, themes, views, input
+ devices and AI providers are all plugins loaded through a manifest + slot
+ contract.
+ .
+ Video is rendered through mpv's render API into an independent native
+ surface (not a WebView overlay), so the UI layer stays a pure overlay and
+ does not tear or flicker while playing.
+ .
+ This package ships the desktop entry (fluxhub_ui) and the headless player
+ binary (fluxhub) used for diagnostics and GPU acceptance runs.
