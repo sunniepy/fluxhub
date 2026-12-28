@@ -1473,8 +1473,40 @@
   .menu button:hover { background: rgba(127, 127, 127, 0.16); }
   .menu button.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .menu-key { font: inherit; font-size: 10px; font-weight: 400; opacity: 0.55; letter-spacing: 0.2px; }
+
+  /* 视觉打磨层：气泡 / 菜单浮层的入场、悬停与焦点反馈（只改样式，不动结构与逻辑）。 */
+  .bubble {
+    box-shadow: 0 8px 22px rgba(10, 20, 30, 0.2), 0 1px 2px rgba(10, 20, 30, 0.14);
+    animation: petBubbleIn 150ms ease-out;
+  }
+  .bubble.critical {
+    box-shadow: 0 8px 22px rgba(214, 69, 69, 0.26), 0 1px 2px rgba(10, 20, 30, 0.14);
+  }
+  .bubble-x {
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 140ms ease-out, color 140ms ease-out;
+  }
+  .bubble-x:hover { background: rgba(127, 127, 127, 0.16); color: var(--bubble-fg); }
+  .bubble-x:focus-visible { outline: 2px solid var(--pet); outline-offset: 1px; }
+  @keyframes petBubbleIn {
+    from { opacity: 0; transform: translate(-50%, 6px) scale(0.96); }
+    to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  }
+  .menu {
+    box-shadow: 0 12px 30px rgba(10, 20, 30, 0.24), 0 1px 2px rgba(10, 20, 30, 0.14);
+    animation: petMenuIn 140ms ease-out;
+  }
+  @keyframes petMenuIn {
+    from { opacity: 0; transform: translate(-50%, 5px) scale(0.97); }
+    to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  }
+  .menu button {
+    transition: background 140ms ease-out, color 140ms ease-out;
+  }
+  .menu button:hover { background: rgba(127, 127, 127, 0.18); }
+  .menu button:focus-visible { outline: 2px solid var(--pet); outline-offset: -2px; }
   @media (prefers-reduced-motion: reduce) {
-    .pet svg, .pet.walking svg, .antenna, .antenna .wave, .antenna .halo, .eyes, .eye-star, .mouth-speak, .zzz, .sweat, .spark, .sound path, .task-ring .ring-fill, .acc-bow, .acc-crown, .crown-gem, .scarf-tail, .cape-side, .hand, .pet.walking .acc-bow, .pet.walking .acc-crown, .pet.walking .scarf-tail, .pet.walking .cape-side, .pet.walking .hand, .state-happy .hand { animation: none; }
+    .pet svg, .pet.walking svg, .antenna, .antenna .wave, .antenna .halo, .eyes, .eye-star, .mouth-speak, .zzz, .sweat, .spark, .sound path, .task-ring .ring-fill, .acc-bow, .acc-crown, .crown-gem, .scarf-tail, .cape-side, .hand, .pet.walking .acc-bow, .pet.walking .acc-crown, .pet.walking .scarf-tail, .pet.walking .cape-side, .pet.walking .hand, .state-happy .hand, .bubble, .menu { animation: none; }
     .rig { transition: none; }
     .sound path { opacity: 0.85; }
     .zzz { opacity: 0.6; }

@@ -218,4 +218,9 @@
   @media (max-width: 767px) {
     .osd.over-player { max-width: min(320px, 56vw); }
   }
+
+  /* ── 视觉打磨层：悬停抬升浮层（保留左侧等级色条） ── */
+  .osd { transition: box-shadow 140ms var(--ease); }
+  .osd:hover { box-shadow: 0 14px 34px rgba(0, 0, 0, .46); }
+  .osd strong { letter-spacing: .01em; }
 </style>

@@ -1772,4 +1772,74 @@
     background: var(--surface-1);
     box-shadow: 0 1px 0 var(--card-border-strong);
   }
+
+  /* ── 视觉打磨层（二）：视图入场、抽屉动效与调试台反馈 ── */
+  @keyframes fh-view-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fh-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes fh-sheet-up {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fh-drawer-left {
+    from { opacity: 0; transform: translateX(-18px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fh-drawer-right {
+    from { opacity: 0; transform: translateX(18px); }
+    to { opacity: 1; transform: none; }
+  }
+  .work main > :global(*) { animation: fh-view-in 160ms var(--ease); }
+  .sheet-scrim, .drawer-scrim { animation: fh-fade-in 140ms var(--ease); }
+  .sheet { animation: fh-sheet-up 200ms var(--ease); }
+  .nav-drawer { animation: fh-drawer-left 180ms var(--ease); }
+  .info-drawer { animation: fh-drawer-right 180ms var(--ease); }
+  .sheet-grab { box-shadow: inset 0 0 0 1px var(--card-border); }
+  .sheet-row.active, .drawer-row.active {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 72%);
+    box-shadow: inset 0 0 0 1px var(--card-border);
+  }
+  .sheet-row.active:hover, .drawer-row.active:hover {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 72%);
+  }
+
+  .debug .card {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .debug .card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .debug .card:hover { box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+  :global([data-theme="C"]) .debug .card:hover { box-shadow: 0 4px 12px rgba(11, 18, 32, .08); }
+  .card-icon {
+    box-shadow: inset 0 0 0 1px var(--card-border);
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .pill { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+  .console {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .console { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .console:focus-within {
+    border-color: var(--accent-edge);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .c-cmd, .c-args { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .c-cmd:hover, .c-args:hover { border-color: var(--card-border-strong); }
+  .c-cmd:focus, .c-args:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .log {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .log { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .log code {
+    border-radius: 6px;
+    transition: background-color 140ms var(--ease);
+  }
+  .log code:hover { background: var(--surface-1); }
 </style>

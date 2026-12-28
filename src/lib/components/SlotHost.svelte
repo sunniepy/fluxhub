@@ -47,4 +47,11 @@
     padding: 1px 5px;
     border-radius: 4px;
   }
+
+  /* ── 视觉打磨层：占位块层次与代码标记 ── */
+  .missing {
+    border-left: 3px solid var(--err-fg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+  }
+  .missing code { border: 1px solid var(--card-border); }
 </style>

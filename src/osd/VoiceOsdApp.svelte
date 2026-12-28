@@ -147,6 +147,24 @@
     border-left-color: var(--danger);
   }
 
+  /* 视觉打磨层：三主题下的层次、聆听/告警态反馈（只改样式）。 */
+  .pill.sticky:not(.critical) {
+    border-color: var(--accent-edge);
+    border-left-color: var(--accent);
+  }
+  .pill.sticky:not(.critical) .dot {
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .pill.critical {
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 92, 92, 0.18);
+  }
+  :global([data-theme="C"]) .pill {
+    box-shadow: 0 10px 28px rgba(11, 18, 32, 0.16), 0 1px 2px rgba(11, 18, 32, 0.05);
+  }
+  :global([data-theme="C"]) .pill.critical {
+    box-shadow: 0 10px 28px rgba(217, 58, 58, 0.16), 0 1px 2px rgba(11, 18, 32, 0.05);
+  }
+
   .txt {
     display: flex;
     flex-direction: column;

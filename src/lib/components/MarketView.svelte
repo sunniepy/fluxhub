@@ -2046,4 +2046,22 @@
   .primary { box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
   :global([data-theme="C"]) .primary { box-shadow: 0 1px 4px rgba(11, 18, 32, .10); }
   .primary:hover:not(:disabled) { box-shadow: 0 3px 10px rgba(0, 0, 0, .24); }
+
+  /* ── 视觉打磨层（二）：详情抽屉、配置表单与分类反馈 ── */
+  :global([data-theme="C"]) .detail { box-shadow: -12px 0 32px rgba(11, 18, 32, .12); }
+  .x {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .x:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .cat, .detail-btn { transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease); }
+  .fld-in { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .fld-in:hover { border-color: var(--card-border-strong); }
+  .fld-in:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .fld .switch { transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .fld .switch.on { box-shadow: 0 0 0 2px var(--accent-soft); }
+  .d-disclosure { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .d-disclosure summary { transition: color 140ms var(--ease); }
+  .d-disclosure summary:hover { color: var(--accent); }
+  .perm-full li, .refs li { transition: border-color 140ms var(--ease), background-color 140ms var(--ease); }
+  .cfg-msg { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 </style>

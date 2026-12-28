@@ -2452,4 +2452,32 @@
     transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
   }
   .ghost:hover:not(:disabled), .help-x:hover { background: var(--surface-2); }
+
+  /* ── 视觉打磨层（二）：表单焦点、编辑器层次与开关反馈 ── */
+  .editor {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .editor { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .editor-row input, .editor-row textarea, select {
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .editor-row input:hover, .editor-row textarea:hover, select:hover { border-color: var(--card-border-strong); }
+  .editor-row input:focus, .editor-row textarea:focus, select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .switch {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .switch.on { box-shadow: 0 0 0 2px var(--accent-soft); }
+  .qclear { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+  .badge { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+  .link-btn { transition: color 140ms var(--ease); }
+  .json summary { transition: color 140ms var(--ease); }
+  .json summary:hover { color: var(--accent); }
+  .foot .danger { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .foot .danger:hover { box-shadow: 0 0 0 3px var(--err-soft); }
+  .op-note { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 </style>
