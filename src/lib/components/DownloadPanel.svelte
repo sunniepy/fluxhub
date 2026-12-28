@@ -480,4 +480,34 @@
     .dl-item { flex-direction: column; align-items: stretch; }
     .dl-acts { justify-content: flex-end; }
   }
+
+  /* ── 视觉打磨层：面板层次、输入焦点与任务行反馈 ── */
+  .dl {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .dl { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .dl-url {
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .dl-url:focus {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .dl-item {
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
+  }
+  .dl-item:hover { box-shadow: 0 2px 6px rgba(0, 0, 0, .16); }
+  :global([data-theme="C"]) .dl-item:hover { box-shadow: 0 2px 6px rgba(11, 18, 32, .08); }
+  .dl-badge, .dl-eng {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .dl-more summary { transition: color 140ms var(--ease); }
+  .dl-more summary:hover { color: var(--accent); }
+  .dl-x {
+    border-radius: 6px;
+    transition: opacity 140ms var(--ease), background-color 140ms var(--ease);
+  }
+  .dl-x:hover { background: var(--surface-2); }
+  .banner.err { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 </style>

@@ -136,4 +136,13 @@
     cursor: pointer;
   }
   .close:hover { background: var(--chip-bg); }
+
+  /* ── 视觉打磨层：横幅层次与关闭按钮反馈 ── */
+  .crash { box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+  .mark { box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+  .tag { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+  .close {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .close:hover { box-shadow: 0 0 0 3px var(--warn-soft); }
 </style>

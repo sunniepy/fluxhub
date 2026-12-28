@@ -221,4 +221,24 @@
     .sc-body { grid-template-columns: minmax(0, 1fr); }
     .sc-pet { grid-template-columns: minmax(0, 1fr); }
   }
+
+  /* ── 视觉打磨层：对话框层次、卡片与键帽反馈 ── */
+  :global([data-theme="C"]) .sc-dialog { box-shadow: 0 24px 56px rgba(11, 18, 32, .18); }
+  .sc-card {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .sc-card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .sc-card:hover { border-color: var(--card-border-strong); }
+  .sc-close {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .sc-close:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .sc-list li { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .sc-list li:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
+  kbd { box-shadow: 0 1px 0 var(--card-border-strong); }
+  .sc-view-key { box-shadow: 0 0 0 2px var(--accent-soft), 0 1px 0 var(--card-border-strong); }
 </style>

@@ -554,4 +554,20 @@
     .card-head { flex-wrap: wrap; }
     .card-head code { margin-left: 0; flex-basis: 100%; }
   }
+
+  /* ── 视觉打磨层：卡片层次、控件与列表反馈 ── */
+  .card {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .card:hover { border-color: var(--card-border-strong); }
+  .card-head .tag { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+  .chg { transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
+  .ctl > .v-select { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .ctl > .v-select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .check-list li { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .check-list li:hover { box-shadow: inset 0 0 0 1px var(--card-border-strong); }
+  .report { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  .actions kbd { transition: border-color 140ms var(--ease); }
 </style>

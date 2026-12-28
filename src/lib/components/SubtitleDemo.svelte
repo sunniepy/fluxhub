@@ -381,4 +381,31 @@
     .import-panel { flex-direction: column; }
     .import-actions { flex-direction: row; }
   }
+
+  /* ── 视觉打磨层：画面/侧栏层次、字幕句与导入面板反馈 ── */
+  .frame { box-shadow: 0 10px 30px rgba(0, 0, 0, .34); }
+  .side {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .side { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .import-panel {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .import-panel { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .import-panel textarea { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .import-panel textarea:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .cue {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .cue:hover { box-shadow: 0 2px 6px rgba(0, 0, 0, .14); }
+  :global([data-theme="C"]) .cue:hover { box-shadow: 0 2px 6px rgba(11, 18, 32, .08); }
+  .cue.active { background: linear-gradient(90deg, var(--accent-soft) 0%, var(--chip-bg) 72%); }
+  .cue.playing { box-shadow: inset 2px 0 0 var(--accent), 0 2px 6px rgba(0, 0, 0, .14); }
+  :global([data-theme="C"]) .cue.playing { box-shadow: inset 2px 0 0 var(--accent), 0 2px 6px rgba(11, 18, 32, .08); }
+  .play-dot { transition: background-color 140ms var(--ease); }
+  .bar-track i { transition: width 120ms linear; }
+  .pill { box-shadow: 0 2px 10px rgba(0, 0, 0, .34); }
+  .tag { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
 </style>

@@ -423,4 +423,28 @@
     .swatches { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .row .hint { display: none; }
   }
+
+  /* ── 视觉打磨层：展示面板层次、令牌行与控件反馈 ── */
+  .surface { box-shadow: 0 10px 30px rgba(0, 0, 0, .28); }
+  :global([data-theme="C"]) .surface { box-shadow: 0 10px 30px rgba(11, 18, 32, .08); }
+  .panel-overlay { box-shadow: inset 0 0 0 1px var(--divider); }
+  .inspector {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .inspector { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .inspector:hover { border-color: var(--card-border-strong); }
+  .swatch { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .swatch:hover { box-shadow: inset 0 0 0 1px var(--card-border-strong); }
+  .row {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .row:not(.primary):not(.focus-row):not(.disabled):hover { border-color: var(--card-border-strong); }
+  .progress .track i { transition: width 200ms var(--ease); }
+  .delta { transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease); }
+  .tok-list li { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .tok-list li:hover { background: var(--row-hover); }
+  .tok-list li.chg:hover { background: var(--accent-soft); }
+  .io-note { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  .ctl-group kbd { transition: border-color 140ms var(--ease), color 140ms var(--ease); }
 </style>

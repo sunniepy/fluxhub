@@ -57,4 +57,13 @@
   }
   .go:hover { background: var(--accent-soft, var(--chip-bg)); }
   .close { padding: 6px 9px; border-color: var(--card-border-strong); color: var(--fg-2); }
+
+  /* ── 视觉打磨层：提示条层次与按钮反馈 ── */
+  .denied { box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+  .mark { box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+  .go, .close {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .go:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .close:hover { background: var(--chip-bg); border-color: var(--accent); color: var(--text-1); }
 </style>
