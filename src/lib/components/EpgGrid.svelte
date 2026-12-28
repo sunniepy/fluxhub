@@ -833,4 +833,42 @@
     .qclear { position: relative; }
     .qclear::after { content: ''; position: absolute; left: 50%; top: 50%; width: var(--ctl-h); height: var(--ctl-h); transform: translate(-50%, -50%); }
   }
+
+  /* ── 视觉打磨层：节目单容器深度、频道选中态与表单反馈 ── */
+  .epg-body, .import-panel, .detail, .empty {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+  }
+  :global([data-theme="C"]) .epg-body,
+  :global([data-theme="C"]) .import-panel,
+  :global([data-theme="C"]) .detail,
+  :global([data-theme="C"]) .empty { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .search-box, .url-input, .import-panel textarea {
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .search-box:hover, .url-input:hover, .import-panel textarea:hover { border-color: var(--card-border-strong); }
+  .search-box:focus-within, .url-input:focus, .import-panel textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .channel {
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .channel.active {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 72%);
+  }
+  .channel.active:hover {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 72%);
+  }
+  .qclear, .import-panel .v-btn, .detail .v-btn {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .programme {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .programme:hover { box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+  .programme.focused { box-shadow: 0 0 0 4px var(--accent-soft); }
+  .programme.current.focused { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 4px var(--accent-soft); }
+  :global([data-theme="C"]) .programme:hover { box-shadow: 0 2px 6px rgba(11, 18, 32, .10); }
+  .now-dot { box-shadow: 0 0 0 2px var(--accent-soft); }
+  .d-progress .bar i { transition: width 200ms var(--ease); }
 </style>

@@ -671,4 +671,36 @@
   @media (max-width: 1279px) {
     .help-x { width: var(--ctl-h); height: var(--ctl-h); }
   }
+
+  /* ── 视觉打磨层：源卡片层次、列表反馈与表单焦点 ── */
+  .src-help-panel { box-shadow: 0 14px 36px rgba(0, 0, 0, .42); }
+  :global([data-theme="C"]) .src-help-panel { box-shadow: 0 14px 36px rgba(11, 18, 32, .16); }
+  .panel, .report {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .panel,
+  :global([data-theme="C"]) .report { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .panel:hover { border-color: var(--card-border-strong); }
+  .addrow select, .addrow input, .field input {
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .addrow select:hover, .addrow input:hover, .field input:hover { border-color: var(--card-border-strong); }
+  .addrow select:focus, .addrow input:focus, .field input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .rows li { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .rows li:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
+  .btn, .help-x, .badge {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .btn:not(.primary):not(.danger):hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: var(--accent);
+  }
+  .btn.primary:hover:not(:disabled), .help-x:hover, .badge:hover {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
 </style>

@@ -602,4 +602,33 @@
     .layout { grid-template-columns: 1fr; }
     .content { padding: 18px 18px 22px; }
   }
+
+  /* ── 视觉打磨层：纸面层次、章节目录与纸面控件反馈 ── */
+  .catalog, .side, .content, .bottom {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .16);
+  }
+  .reader.night .catalog,
+  .reader.night .side,
+  .reader.night .content,
+  .reader.night .bottom {
+    box-shadow: 0 2px 12px rgba(0, 0, 0, .32);
+  }
+  .cover { box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+  .chapter, .navch, .content button, .side button {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .chapter:hover { box-shadow: inset 0 0 0 1px var(--line); }
+  .chapter.active { box-shadow: inset 2px 0 0 var(--accent); }
+  .content button:hover:not(:disabled), .side button:hover:not(:disabled) {
+    border-color: var(--accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+  }
+  .card {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .07);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .card:hover { border-color: var(--accent); }
+  .chapter-title { letter-spacing: .02em; }
+  .body .head { letter-spacing: .02em; }
+  .para { letter-spacing: .01em; }
 </style>

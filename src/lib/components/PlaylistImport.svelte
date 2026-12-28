@@ -1825,4 +1825,33 @@
   @media (max-width: 1279px) {
     .help-x { width: var(--ctl-h); height: var(--ctl-h); }
   }
+
+  /* ── 视觉打磨层：工作台层级、分组选中态与列表/搜索反馈 ── */
+  .playlist-help-panel { box-shadow: 0 14px 36px rgba(0, 0, 0, .42); }
+  :global([data-theme="C"]) .playlist-help-panel { box-shadow: 0 14px 36px rgba(11, 18, 32, .16); }
+  .import-card, .bench, .skeleton {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+  }
+  :global([data-theme="C"]) .import-card,
+  :global([data-theme="C"]) .bench,
+  :global([data-theme="C"]) .skeleton { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .import-card, .bench { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .import-card:hover, .bench:hover { border-color: var(--card-border-strong); }
+  .path, .sbox { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .sbox:focus-within, .path:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .drop { transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+  .drop:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .grp {
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .grp.on, .grp.on:hover {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 72%);
+  }
+  .ritem-row, .mi, .row, .fav-btn, .recent-clear {
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .row.on, .row.on:hover {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 45%);
+  }
+  .detail { transition: border-color 140ms var(--ease); }
 </style>

@@ -461,4 +461,21 @@
   @media (max-width: 860px) {
     .hint { margin-left: 0; flex-basis: 100%; }
   }
+
+  /* ── 视觉打磨层：画布层次、节点悬停与无 GPU 列表反馈 ── */
+  .canvas { box-shadow: 0 10px 30px rgba(0, 0, 0, .32); }
+  .node, .list-card, .main-card button, .detail-actions button, .nav-group, .pager {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .node:hover { box-shadow: 0 0 0 3px rgba(75, 141, 255, .18); }
+  .node.folded:hover { box-shadow: none; }
+  .main-card button:hover, .detail-actions button:hover {
+    background: var(--fx-btn-edge);
+  }
+  .list-card { box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+  :global([data-theme="C"]) .list-card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .list-card:hover { box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+  :global([data-theme="C"]) .list-card:hover { box-shadow: 0 4px 12px rgba(11, 18, 32, .08); }
+  .list-card.focused,
+  .list-card.focused:hover { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--bg-base); }
 </style>
