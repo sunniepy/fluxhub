@@ -1308,4 +1308,44 @@
   @media (prefers-reduced-motion: reduce) {
     .home-entry { transition: none; }
   }
+
+  /* ── 视觉打磨层：时间轴面板深度、卡片反馈与空态层次 ── */
+  .quick-panel, .chrono-help-panel { box-shadow: 0 14px 36px rgba(0, 0, 0, .42); }
+  :global([data-theme="C"]) .quick-panel,
+  :global([data-theme="C"]) .chrono-help-panel { box-shadow: 0 14px 36px rgba(11, 18, 32, .16); }
+  .rail-wrap {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .rail-wrap { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .rail-wrap:hover { border-color: var(--card-border-strong); }
+
+  .nav-btn, .seg, .detail-toggle, .i-main, .i-del, .i-act-btn {
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .ch-field, .filter-search {
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .ch-field:hover, .filter-search:hover { border-color: var(--card-border-strong); }
+  .filter-search:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .card {
+    transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .card:hover:not(.focused) { box-shadow: inset 0 0 0 1px var(--card-border); }
+  .card.focused { box-shadow: 0 0 0 4px var(--accent-soft); }
+  .now-pill { box-shadow: 0 2px 6px rgba(0, 0, 0, .28); }
+  :global([data-theme="C"]) .now-pill { box-shadow: 0 2px 6px rgba(11, 18, 32, .16); }
+  .d-actions .v-btn { transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease); }
+
+  .intent-row { transition: background-color 140ms var(--ease); }
+  .intent-empty {
+    margin: 12px;
+    border: 1px dashed var(--card-border);
+    border-radius: 10px;
+    background: var(--card-bg-soft);
+  }
 </style>

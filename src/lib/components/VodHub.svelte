@@ -1535,4 +1535,27 @@
     .vod { padding: 0; }
     .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
   }
+
+  /* ── 视觉打磨层：点播卡片层次、剧集行与搜索反馈 ── */
+  .card {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, .22);
+  }
+  :global([data-theme="C"]) .card:hover { box-shadow: 0 6px 16px rgba(11, 18, 32, .08); }
+  .poster .ph { letter-spacing: .04em; }
+  .ep, .hist-row, .btn, .chip, .seg-btn {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .ep:hover { border-color: var(--accent); background: var(--row-hover); }
+  .hist-row:hover { border-color: var(--card-border-strong); background: var(--row-hover); }
+  .search-row input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
 </style>
