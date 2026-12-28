@@ -490,3 +490,8 @@ small { font-size: var(--fs-11); }
 .v-select:hover { border-color: var(--card-border-strong); }
 .v-pill { transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease); }
 .v-banner { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.v-banner { transition: border-color 140ms var(--ease), background-color 140ms var(--ease); }
+.v-select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--card-border-strong); }
+[data-theme="C"] .v-banner { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+[data-theme="C"] .fh-tip { box-shadow: 0 8px 22px rgba(11, 18, 32, .16); }

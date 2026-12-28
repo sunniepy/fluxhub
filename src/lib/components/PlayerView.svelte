@@ -3274,4 +3274,127 @@
   .seek:hover .seek-fill { background: var(--accent-hover); }
   .seek-thumb { box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
   .vol:hover::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  /* ── 视觉打磨层（二）：媒体抽屉、底部弹层与空态反馈 ── */
+  @media (min-width: 768px) {
+    .media-drawer {
+      background: linear-gradient(180deg, var(--bg-base) 0%, var(--bg-app) 100%);
+    }
+    .md-tabs { background: var(--bg-app); }
+  }
+  @media (max-width: 767px) {
+    .media-drawer { animation: fh-pv-sheet 180ms var(--ease); }
+    :global([data-theme="C"]) .media-drawer { box-shadow: 0 -10px 28px rgba(11, 18, 32, .16); }
+  }
+  .md-tab {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .md-tab:hover { background: var(--surface-2); }
+  .md-tab.on { box-shadow: 0 1px 3px rgba(0, 0, 0, .22); }
+  :global([data-theme="C"]) .md-tab.on { box-shadow: 0 1px 3px rgba(11, 18, 32, .12); }
+  .md-grp, .md-row, .md-x {
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .md-grp:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
+  .md-row:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
+  .md-row.on, .md-row.on:hover {
+    background: var(--row-hover);
+    box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--card-border);
+  }
+  .md-tab:focus-visible, .md-grp:focus-visible, .md-row:focus-visible, .md-x:focus-visible,
+  .md-go:focus-visible, .vsheet-btn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .md-input, .asr-input {
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), background-color 140ms var(--ease);
+  }
+  .md-input:hover, .asr-input:hover { border-color: var(--card-border-strong); }
+  .md-input:focus, .asr-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .md-go, .vsheet-btn {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+  }
+  .md-go:hover:not(:disabled), .vsheet-btn:hover:not(:disabled) {
+    background: var(--accent-hover);
+    box-shadow: 0 3px 8px rgba(0, 0, 0, .22);
+  }
+  :global([data-theme="C"]) .md-go, :global([data-theme="C"]) .vsheet-btn { box-shadow: 0 1px 3px rgba(11, 18, 32, .10); }
+  .asr-close {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .asr-close:hover { background: var(--surface-3); }
+  .asr-seg {
+    background: var(--card-bg-soft);
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+  }
+  .asr-seg:hover { border-color: var(--card-border-strong); }
+  .vscrim { animation: fh-pv-fade 140ms var(--ease); }
+  .vsheet {
+    animation: fh-pv-sheet 180ms var(--ease);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .42);
+  }
+  :global([data-theme="C"]) .vsheet { box-shadow: 0 14px 36px rgba(11, 18, 32, .16); }
+  .spin { box-shadow: 0 0 0 3px var(--accent-soft); }
+  @keyframes fh-pv-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fh-pv-sheet { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .vscrim, .vsheet, .media-drawer { animation: none; }
+  }
+
+  /* ── 视觉打磨层（三）：调台横幅、画中画顶条与移动信息面板 ── */
+  .banner-slot .banner.ch-osd {
+    animation: fh-pv-rise 160ms var(--ease);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, .42);
+  }
+  :global([data-theme="C"]) .banner-slot .banner.ch-osd { box-shadow: 0 10px 26px rgba(11, 18, 32, .16); }
+  .ch-num { font-variant-numeric: tabular-nums; }
+  .placeholder { animation: fh-pv-fade 180ms var(--ease); }
+  .player.pip .pip-bar { box-shadow: 0 1px 0 rgba(0, 0, 0, .18); }
+  .player.pip .pip-restore {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .player.pip .pip-restore:hover {
+    background: var(--surface-2);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .player.pip .pip-restore:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  @media (max-width: 767px) {
+    .pinfo { animation: fh-pv-up 180ms var(--ease); }
+    .vfab {
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
+    }
+    :global([data-theme="C"]) .vfab { box-shadow: 0 2px 8px rgba(11, 18, 32, .14); }
+    .vfab:hover { border-color: var(--accent); }
+    .vfab:active { background: var(--surface-2); }
+    .pi-more summary { transition: color 140ms var(--ease); }
+    .pi-more summary:hover { color: var(--text-1); }
+    .pi-stats div {
+      border: 1px solid var(--divider);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+    }
+    :global([data-theme="C"]) .pi-stats div { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+    .pi-gesture { border: 1px solid var(--divider); }
+  }
+  @keyframes fh-pv-rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fh-pv-up {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .banner-slot .banner.ch-osd, .placeholder, .pinfo { animation: none; }
+  }
 </style>
