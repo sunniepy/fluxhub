@@ -478,3 +478,9 @@ small { font-size: var(--fs-11); }
   white-space: nowrap;
 }
 .fh-tip-key[hidden] { display: none; }
+
+/* ── 9. 视觉打磨层（仅交互反馈，不改主题令牌与几何） ─────────────────────── */
+::selection { background: var(--accent-soft); color: var(--text-1); }
+.v-btn.primary { box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+[data-theme="C"] .v-btn.primary { box-shadow: 0 1px 3px rgba(11, 18, 32, .10); }
+.v-btn.primary:hover:not(:disabled) { box-shadow: 0 3px 8px rgba(0, 0, 0, .22); }

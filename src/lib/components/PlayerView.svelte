@@ -3236,4 +3236,42 @@
     }
     .pi-note { margin: 0; color: var(--text-3); font-size: var(--fs-11); line-height: 1.6; }
   }
+
+  /* ── 视觉打磨层：页头、控制条、进度条与按键反馈 ── */
+  .pbar {
+    background: linear-gradient(180deg, var(--bg-base) 0%, var(--bg-app) 100%);
+  }
+  .pback, .icon, .ct-btn, .bi-btn, .md-tab {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .pback:hover, .icon:hover {
+    background: var(--surface-2);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .ct-btn:hover { background: var(--surface-2); }
+  .ct-btn.on:hover { background: var(--accent-hover); }
+
+  .controls {
+    background: linear-gradient(180deg, var(--bg-app) 0%, var(--bg-base) 100%);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, .16);
+  }
+  :global([data-theme="C"]) .controls { box-shadow: 0 -8px 20px rgba(11, 18, 32, .06); }
+  .play {
+    transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
+  }
+  .play:hover {
+    box-shadow: 0 2px 12px rgba(0, 0, 0, .28), 0 0 0 3px var(--accent-soft);
+  }
+  .side .play:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
+  :global([data-theme="C"]) .play { box-shadow: 0 2px 8px rgba(11, 18, 32, .16); }
+
+  .seek-track {
+    transition: transform 140ms var(--ease), background-color 140ms var(--ease);
+    transform-origin: center;
+  }
+  .seek:hover .seek-track, .seek:focus-visible .seek-track { transform: scaleY(1.5); }
+  .seek:hover .seek-fill { background: var(--accent-hover); }
+  .seek-thumb { box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+  .vol:hover::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent-soft); }
 </style>

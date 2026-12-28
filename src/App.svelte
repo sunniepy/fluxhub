@@ -1705,4 +1705,71 @@
     main { padding: 12px 12px 16px; }
     .statusbar { display: none; }
   }
+
+  /* ── 视觉打磨层：只改层次、反馈与动效，不动既有尺寸与主题令牌 ── */
+  .topbar {
+    background: linear-gradient(180deg, var(--bg-base) 0%, var(--bg-app) 100%);
+  }
+  .brand { transition: background-color 140ms var(--ease); }
+  .mark {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .22);
+    transition: box-shadow 140ms var(--ease);
+  }
+  .brand:hover .mark { box-shadow: 0 2px 8px rgba(0, 0, 0, .28); }
+  .search {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .search:hover { border-color: var(--card-border-strong); }
+  .search:focus-within {
+    border-color: var(--accent);
+    background: var(--surface-2);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .icon-btn {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .icon-btn:hover { border-color: var(--card-border-strong); }
+  .icon-btn:active { background: var(--surface-2); }
+  .badge { transition: border-color 140ms var(--ease); }
+  .badge.ok .dot { box-shadow: 0 0 0 2px var(--ok-soft); }
+
+  .rail {
+    background: linear-gradient(180deg, var(--bg-base) 0%, var(--bg-app) 100%);
+  }
+  .rail-group {
+    margin: 12px 0 4px;
+    padding-top: 10px;
+    border-top: 1px solid var(--divider);
+    letter-spacing: 1px;
+  }
+  .rail-group:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .rail-item {
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .rail-item:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
+  .rail-item.active {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 72%);
+    box-shadow: inset 0 0 0 1px var(--card-border);
+  }
+  .rail-item.active:hover {
+    background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 72%);
+  }
+  .rail-foot { padding-top: 11px; font-variant-numeric: tabular-nums; }
+
+  .drawer-row, .sheet-row, .tab {
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .tab.active { background: linear-gradient(180deg, transparent 0%, var(--accent-soft) 100%); }
+
+  .statusbar { font-variant-numeric: tabular-nums; }
+  .sb-theme {
+    padding: 2px 8px;
+    border: 1px solid var(--card-border);
+    border-radius: 999px;
+    background: var(--surface-1);
+  }
+  kbd {
+    background: var(--surface-1);
+    box-shadow: 0 1px 0 var(--card-border-strong);
+  }
 </style>

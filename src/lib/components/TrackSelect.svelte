@@ -518,4 +518,14 @@
     font-size: var(--fs-11);
     color: var(--text-2);
   }
+
+  /* ── 视觉打磨层：触发器悬停环与选项过渡 ── */
+  .trigger {
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .trigger:hover:not(.disabled), .trigger.open {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .trigger:active:not(.disabled) { background: var(--surface-2); }
+  .opt { transition: background-color 120ms var(--ease), color 120ms var(--ease); }
 </style>

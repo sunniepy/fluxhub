@@ -2017,4 +2017,33 @@
     .switch span { width: 22px; height: 22px; }
     .switch.on span { transform: translateX(20px); }
   }
+
+  /* ── 视觉打磨层：卡片层次、搜索框与按钮反馈 ── */
+  .search-box {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .search-box:hover { border-color: var(--card-border-strong); }
+  .search-box:focus-within { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .card {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+  }
+  :global([data-theme="C"]) .card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  article.card:hover {
+    border-color: var(--accent-edge);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
+  }
+  :global([data-theme="C"]) article.card:hover {
+    box-shadow: 0 6px 18px rgba(11, 18, 32, .08);
+  }
+  article.card.enabled:hover {
+    box-shadow: inset 3px 0 0 var(--accent), 0 6px 18px rgba(0, 0, 0, .22);
+  }
+  :global([data-theme="C"]) article.card.enabled:hover {
+    box-shadow: inset 3px 0 0 var(--accent), 0 6px 18px rgba(11, 18, 32, .08);
+  }
+  .switch:hover:not(:disabled) { border-color: var(--accent-edge); }
+  .primary { box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+  :global([data-theme="C"]) .primary { box-shadow: 0 1px 4px rgba(11, 18, 32, .10); }
+  .primary:hover:not(:disabled) { box-shadow: 0 3px 10px rgba(0, 0, 0, .24); }
 </style>

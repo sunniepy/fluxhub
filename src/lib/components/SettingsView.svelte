@@ -2428,4 +2428,28 @@
     .qclear::after { content: ''; position: absolute; left: 50%; top: 50%; width: var(--ctl-h); height: var(--ctl-h); transform: translate(-50%, -50%); }
     .switch i { width: 22px; height: 22px; }
   }
+
+  /* ── 视觉打磨层：卡片层次、搜索框与控件反馈 ── */
+  .card {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .card:hover { border-color: var(--card-border-strong); }
+  .search-box {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .search-box:hover { border-color: var(--card-border-strong); }
+  .search-box:focus-within {
+    border-color: var(--accent);
+    background: var(--card-bg);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .settings-info { box-shadow: 0 16px 40px rgba(0, 0, 0, .35); }
+  :global([data-theme="C"]) .settings-info { box-shadow: 0 16px 40px rgba(11, 18, 32, .14); }
+  .switch:hover:not(:disabled) { border-color: var(--accent-edge); }
+  .ghost, .help-x {
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .ghost:hover:not(:disabled), .help-x:hover { background: var(--surface-2); }
 </style>
