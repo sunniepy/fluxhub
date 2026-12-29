@@ -439,6 +439,11 @@ fn infer_via<B: backend_router::Backend>(
     let reply = match routed {
         Ok(r) => r,
         Err(f) => {
+            fluxhub::elog!(
+                "[ai_derived] aux failed task={task} kind={:?} attempts={:?}",
+                f.kind,
+                f.attempts
+            );
             // 计数口径 = **真发包**（`AuxFail.attempted`）：在线失败兜底本地只计一次，不双算；
             // 策略拒绝（出网前拦下）、Busy（在途饱和没发包）、候选全被熔断跳过 → 一个包
             // 都没发，INFERENCES / FAILURES 都不许 +1。
@@ -453,6 +458,13 @@ fn infer_via<B: backend_router::Backend>(
             };
         }
     };
+    if reply.attempts.len() > 1 {
+        fluxhub::elog!(
+            "[ai_derived] aux fallback task={task} backend={} attempts={:?}",
+            reply.backend,
+            reply.attempts
+        );
+    }
     record_latency(started.elapsed().as_millis() as u64);
     INFERENCES.fetch_add(1, Ordering::SeqCst);
     set_last_backend(&reply.backend);

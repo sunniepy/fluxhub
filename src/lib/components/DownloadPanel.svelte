@@ -76,6 +76,8 @@
   let unsupported = $state(false);
   let alive = true;
   let timer: ReturnType<typeof setInterval> | null = null;
+  /** 列表轮询请求序号：慢响应只让最新一次刷新写状态，防止旧列表回写造成进度倒退/任务闪没。 */
+  let refreshSeq = 0;
 
   const STATE_LABEL: Record<DlTask['state'], string> = {
     queued: '排队中',
@@ -124,14 +126,14 @@
     return 'direct';
   }
 
-  async function fetchList(cmd: string): Promise<DlTask[]> {
+  async function fetchList(cmd: string, seq: number): Promise<DlTask[]> {
     try {
       const r = await bridge.sendCommand<DlList>(cmd, {});
-      if (cmd === 'download_list' && typeof r?.dir === 'string' && r.dir) dir = r.dir;
+      if (seq === refreshSeq && cmd === 'download_list' && typeof r?.dir === 'string' && r.dir) dir = r.dir;
       return Array.isArray(r?.tasks) ? r.tasks : [];
     } catch (e) {
       const msg = reasonOf(e);
-      if (cmd === 'download_list') {
+      if (seq === refreshSeq && cmd === 'download_list') {
         if (isUnsupported(msg)) unsupported = true;
         else err = msg;
       }
@@ -142,12 +144,13 @@
 
   async function refresh(): Promise<void> {
     if (unsupported) return;
+    const seq = ++refreshSeq;
     const [direct, flux, gallery] = await Promise.all([
-      fetchList('download_list'),
-      fetchList('fluxdown_list'),
-      fetchList('gallerydl_list'),
+      fetchList('download_list', seq),
+      fetchList('fluxdown_list', seq),
+      fetchList('gallerydl_list', seq),
     ]);
-    if (!alive) return;
+    if (!alive || seq !== refreshSeq) return;
     const merged = [...direct, ...flux, ...gallery];
     merged.sort((a, b) => (b.createdMs ?? 0) - (a.createdMs ?? 0));
     tasks = merged;

@@ -6,11 +6,14 @@
 //! - 只看目录第一层的 `.fxp`（不递归），最多 [`MAX_LOCAL_FILES`] 个文件，每个都不超过
 //!   [`crate::shell::market::MAX_PACKAGE_BYTES`]；
 //! - 同一 id 有多个包取 semver 最高版本（同版本按文件名排序先到先得，结果确定）；
-//! - `excluded` 里的 id（本地仓库已上架的 10 个 / 随宿主发行的内置插件）一律跳过：
+//! - `excluded` 里的 id（本地仓库已上架的 13 个 / 随宿主发行的内置插件）一律跳过：
 //!   前者以编译期仓库为准，后者版本跟宿主走、不从本机目录更新；
-//! - 这里只解析清单 + 现算真实字节摘要，验签/完整性仍在内核九步 ①–⑥ 的 `inspect` 里做。
+//! - 只解析清单 + 现算真实字节摘要，验签/完整性仍在内核九步 ①–⑥ 的 `inspect` 里做；
+//! - 生产路径按目录内 `.fxp` 文件名/体积/mtime 指纹缓存扫描结果（市场每次打开/安装后刷新都列一次，
+//!   文件没变就不重复读包算摘要）；指纹变化自动重扫。
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use crate::shell::market::Semver;
 use crate::shell::market_repo::{parse_manifest, trust_str};
@@ -52,11 +55,76 @@ pub fn dir() -> Option<PathBuf> {
     Some(path)
 }
 
+/// 本机目录源扫描缓存：目录 + 第一层 `.fxp` 文件名/体积/mtime 指纹未变时复用上次解析与摘要。
+struct ScanCache {
+    dir: PathBuf,
+    files: Vec<FileSig>,
+    packages: Vec<LocalPackage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FileSig {
+    path: PathBuf,
+    len: u64,
+    modified_nanos: u128,
+}
+
+static SCAN_CACHE: OnceLock<Mutex<Option<ScanCache>>> = OnceLock::new();
+
+fn scan_cache() -> &'static Mutex<Option<ScanCache>> {
+    SCAN_CACHE.get_or_init(|| Mutex::new(None))
+}
+
 /// 列出当前本机目录源（排除 `excluded` 里的 id）。未启用返回空。
 pub fn list(excluded: &[String]) -> Vec<LocalPackage> {
     match dir() {
-        Some(d) => list_in(&d, excluded),
+        Some(d) => list_cached(&d, excluded),
         None => Vec::new(),
+    }
+}
+
+/// 生产扫描入口：按文件指纹复用上次结果；文件增删改/换包才重读重算，避免每次开市场都全量解包算摘要。
+fn list_cached(dir: &Path, excluded: &[String]) -> Vec<LocalPackage> {
+    let files = collect_fxp_files(dir);
+    let sigs: Vec<FileSig> = files.iter().map(|p| file_sig(p)).collect();
+    let mut guard = scan_cache().lock().unwrap_or_else(|e| e.into_inner());
+    let packages = match guard.as_ref() {
+        Some(c) if c.dir.as_path() == dir && c.files == sigs => c.packages.clone(),
+        _ => {
+            // 缓存保留不排除任何 id 的全量结果，命中后再按当前 excluded 过滤：
+            // 列表与按 id 取包传同一份名单，但不同调用方/测试传不同名单也不会互相污染缓存。
+            let scanned = scan_files(&files, &[]);
+            *guard = Some(ScanCache {
+                dir: dir.to_path_buf(),
+                files: sigs,
+                packages: scanned.clone(),
+            });
+            scanned
+        }
+    };
+    drop(guard);
+    packages
+        .into_iter()
+        .filter(|p| !excluded.iter().any(|x| x == &p.id))
+        .collect()
+}
+
+fn file_sig(path: &Path) -> FileSig {
+    let (len, modified_nanos) = std::fs::metadata(path)
+        .map(|m| {
+            let modified = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            (m.len(), modified)
+        })
+        .unwrap_or((0, 0));
+    FileSig {
+        path: path.to_path_buf(),
+        len,
+        modified_nanos,
     }
 }
 
@@ -70,6 +138,12 @@ pub fn find(id: &str, excluded: &[String]) -> Option<LocalPackage> {
 
 /// 纯函数版扫描：直接给目录（测试用临时目录，不碰进程环境变量）。
 pub fn list_in(dir: &Path, excluded: &[String]) -> Vec<LocalPackage> {
+    let files = collect_fxp_files(dir);
+    scan_files(&files, excluded)
+}
+
+/// 只做目录第一层的 `.fxp` 收集与排序/截断（不读包内容）。
+fn collect_fxp_files(dir: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         crate::elog!("[local_repo] 读不了目录 {}，按空处理", dir.display());
         return Vec::new();
@@ -87,12 +161,16 @@ pub fn list_in(dir: &Path, excluded: &[String]) -> Vec<LocalPackage> {
         );
         files.truncate(MAX_LOCAL_FILES);
     }
+    files
+}
 
+/// 逐个包解析清单 / 现算摘要并按 id 取最高版本；`files` 为空或全部坏包时返回空。
+fn scan_files(files: &[PathBuf], excluded: &[String]) -> Vec<LocalPackage> {
     // id → (版本, 记录)：同一 id 只留最高版本；BTreeMap 让输出按 id 稳定排序。
     let mut best: BTreeMap<String, (Semver, LocalPackage)> = BTreeMap::new();
     for path in files {
         let shown = path.display().to_string();
-        let meta = match std::fs::metadata(&path) {
+        let meta = match std::fs::metadata(path) {
             Ok(m) => m,
             Err(e) => {
                 crate::elog!("[local_repo] 跳过 {shown}：{e}");
@@ -107,7 +185,7 @@ pub fn list_in(dir: &Path, excluded: &[String]) -> Vec<LocalPackage> {
             );
             continue;
         }
-        let bytes = match std::fs::read(&path) {
+        let bytes = match std::fs::read(path) {
             Ok(b) => b,
             Err(e) => {
                 crate::elog!("[local_repo] 跳过 {shown}：{e}");
@@ -250,6 +328,70 @@ mod tests {
 
         // 目录不存在 → 空（启用失败时不报错、不拖垮 plugin_repo_list）。
         assert!(list_in(&dir.join("no-such-subdir"), &[]).is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// 生产缓存路径：文件未变复用扫描结果；排除名单在缓存命中后过滤且不污染缓存；
+    /// 换包（体积变化触发指纹失效）与新增文件都会重扫。
+    #[test]
+    fn cached_list_reuses_scan_and_invalidates_on_file_change() {
+        let dir = tmp_dir("cache");
+        let a1 = crate::kernel::installer::pack_fxp(
+            &manifest("com.test.cached", "缓存测试", "1.0.0"),
+            "<svg/>",
+        );
+        let b = crate::kernel::installer::pack_fxp(
+            &manifest("com.test.cached2", "缓存测试2", "1.0.0"),
+            "<svg/>",
+        );
+        std::fs::write(dir.join("a.fxp"), &a1).unwrap();
+        std::fs::write(dir.join("b.fxp"), &b).unwrap();
+
+        let first = list_cached(&dir, &[]);
+        assert_eq!(first.len(), 2, "首次扫描列出两个包");
+        assert_eq!(first[0].version, "1.0.0");
+        let hit = list_cached(&dir, &[]);
+        assert_eq!(hit, first, "文件未变时复用缓存结果");
+
+        // 排除名单在缓存命中后过滤，不污染共享缓存内容（下一次不排除仍能看到）。
+        let filtered = list_cached(&dir, &["com.test.cached".to_string()]);
+        assert_eq!(
+            filtered.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            vec!["com.test.cached2"],
+            "命中缓存后仍按当前排除名单过滤"
+        );
+        assert_eq!(
+            list_cached(&dir, &[]).len(),
+            2,
+            "带排除名单的调用不污染共享缓存"
+        );
+
+        // 换包（包体积变化确保文件指纹必然失效）+ 新增文件 → 缓存重扫并反映新版本/新条目。
+        let long_name = format!("缓存测试{}", "改".repeat(200));
+        let a2 = crate::kernel::installer::pack_fxp(
+            &manifest("com.test.cached", &long_name, "2.0.0"),
+            "<svg/>",
+        );
+        assert_ne!(a2.len(), a1.len(), "测试包体积必须变化以触发指纹失效");
+        std::fs::write(dir.join("a.fxp"), &a2).unwrap();
+        let c = crate::kernel::installer::pack_fxp(
+            &manifest("com.test.cached3", "缓存测试3", "0.1.0"),
+            "<svg/>",
+        );
+        std::fs::write(dir.join("c.fxp"), &c).unwrap();
+        let changed = list_cached(&dir, &[]);
+        let ids: Vec<&str> = changed.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["com.test.cached", "com.test.cached2", "com.test.cached3"],
+            "换包与新增文件后自动重扫"
+        );
+        let updated = changed
+            .iter()
+            .find(|p| p.id == "com.test.cached")
+            .expect("com.test.cached");
+        assert_eq!(updated.version, "2.0.0", "重扫后版本更新");
+        assert_eq!(updated.sha256, crate::shell::market::sha256_hex(&a2));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -31,7 +31,8 @@
   import { playerContext } from '../stores/playerContext';
   import { playQueue, stepQueueIndex, setQueueIndex } from '../stores/playQueue';
   import { reportWatchProgress, watchKindForUrl, watchHistory, loadWatchHistory, resumeMs, removeWatchItem, clearWatchHistory, type WatchProgressInput } from '../stores/watchStore';
-  import { favorites, toggleFavorite, removeFavorite } from '../stores/favoritesStore';
+  import { favorites, toggleFavorite, removeFavorite, clearFavorites } from '../stores/favoritesStore';
+  import FavoritesBackupTools from './FavoritesBackupTools.svelte';
   import { playlistSession, setLastPlayed } from '../stores/playlistSession';
   import { setPlayerContext } from '../stores/playerContext';
   import {
@@ -372,6 +373,8 @@
   /** 悬停左缘打开（鼠标离开面板即收起）；按钮 / F1 打开视为固定，直到再按/返回才收起。 */
   let drawerByHover = $state(false);
   let drawerEl = $state<HTMLElement | null>(null);
+  let drawerBtnEl = $state<HTMLButtonElement | null>(null);
+  let drawerReturnFocus: HTMLElement | null = null;
   /** 遥控器焦点区（电视盒子式三段）：顶部分类标签 / 频道分组列 / 条目列表。 */
   type PanelZone = 'tabs' | 'groups' | 'list';
   let panelZone = $state<PanelZone>('list');
@@ -397,6 +400,37 @@
     }
     clearRecentArmed = false;
     await clearWatchHistory();
+  }
+  /** 收藏筛选词与清空收藏二次确认（3 秒未确认自动复位）。 */
+  let favQuery = $state('');
+  let clearFavArmed = $state(false);
+  let clearFavTimer: ReturnType<typeof setTimeout> | null = null;
+  async function onClearFavorites(): Promise<void> {
+    if (favItems.length === 0) return;
+    if (!clearFavArmed) {
+      clearFavArmed = true;
+      if (clearFavTimer) clearTimeout(clearFavTimer);
+      clearFavTimer = setTimeout(() => {
+        clearFavArmed = false;
+        clearFavTimer = null;
+      }, 3000);
+      return;
+    }
+    if (clearFavTimer) {
+      clearTimeout(clearFavTimer);
+      clearFavTimer = null;
+    }
+    clearFavArmed = false;
+    favQuery = '';
+    listIdx = 0;
+    clearFavorites();
+  }
+  /** 收藏/取消收藏当前播放（F2 与收藏面板顶部按钮共用，带 OSD 文案反馈）。 */
+  function toggleCurrentFavorite(): void {
+    if (!activeUrl) return;
+    const wasFav = isFavNow;
+    toggleFavorite(activeUrl, title);
+    feedback('favorite', true, wasFav ? '已取消收藏' : '已收藏');
   }
   let localBusy = $state(false);
   let localErr = $state('');
@@ -527,6 +561,12 @@
   const groupIdx = $derived(Math.max(0, groupList.findIndex((g) => g.name === drawerGroup)));
   const drawerChannels = $derived(drawerGroup === null ? channelItems : channelItems.filter((it) => channelGroupName(it) === drawerGroup));
   const favItems = $derived($favorites);
+  /** 收藏面板的搜索过滤：标题或地址包含关键词（大小写不敏感）；列表与遥控器焦点都用这份。 */
+  const favShown = $derived.by(() => {
+    const q = favQuery.trim().toLowerCase();
+    if (!q) return favItems;
+    return favItems.filter((f) => `${f.title} ${f.url}`.toLowerCase().includes(q));
+  });
   const watchItems = $derived($watchHistory);
   const isFavNow = $derived(favItems.some((f) => f.url === activeUrl));
   /** banner 槽内有内容才占高度（无提示时塌为 0，把高度让给画面）；OSD 出现时靠 :has(.osd) 自动让位。 */
@@ -667,6 +707,8 @@
   /** 打开左栏面板：焦点进入「列表」，定位到当前播放频道（找不到落第一行）。 */
   function openDrawer(byHover = false) {
     if (drawerOpen) return;
+    const active = document.activeElement;
+    drawerReturnFocus = active instanceof HTMLElement && active !== document.body ? active : null;
     drawerByHover = byHover;
     drawerOpen = true;
     panelZone = 'list';
@@ -688,9 +730,20 @@
   }
   function closeDrawer() {
     if (!drawerOpen) return;
+    const active = document.activeElement;
+    const wasInside = !!drawerEl?.contains(active);
+    const wasHover = drawerByHover;
     drawerOpen = false;
     drawerByHover = false;
     wakeChrome();
+    // 键盘/遥控关闭后焦点回到打开前控件（或「媒体库」按钮），不落到 body。
+    if (wasInside || (!wasHover && (!active || active === document.body))) {
+      const back = drawerReturnFocus?.isConnected ? drawerReturnFocus : drawerBtnEl;
+      drawerReturnFocus = null;
+      requestAnimationFrame(() => back?.focus());
+    } else {
+      drawerReturnFocus = null;
+    }
   }
   function toggleDrawer() {
     if (drawerOpen) closeDrawer();
@@ -700,6 +753,8 @@
     drawerTab = tab;
     listIdx = 0;
     clearRecentArmed = false;
+    clearFavArmed = false;
+    if (tab !== 'favorites') favQuery = '';
     writeStorage(DRAWER_TAB_KEY, tab);
     if (tab === 'recent') void loadWatchHistory(50);
     maybeAutoScanLocal();
@@ -718,7 +773,7 @@
   function panelListLength(): number {
     if (drawerTab === 'channels') return drawerChannels.length;
     if (drawerTab === 'local') return localShown.length;
-    if (drawerTab === 'favorites') return favItems.length;
+    if (drawerTab === 'favorites') return favShown.length;
     return watchItems.length;
   }
   function activatePanelRow(): void {
@@ -729,7 +784,7 @@
       const it = localShown[listIdx];
       if (it) void playFromDrawer(it);
     } else if (drawerTab === 'favorites') {
-      const f = favItems[listIdx];
+      const f = favShown[listIdx];
       if (f) void playFromDrawer({ url: f.url, title: f.title });
     } else {
       const w = watchItems[listIdx];
@@ -1534,6 +1589,10 @@
         }
         return;
       }
+      // 焦点在抽屉里的按钮/链接上时，Enter/空格交给控件原生激活（如导出收藏、清空收藏），
+      // 不再被面板导航截胡去播列表选中项；方向键/Esc/F1 仍走遥控焦点模型。
+      const onControl = !!t && !!t.closest('button, a[href], [role="button"], [role="switch"], [role="slider"]');
+      if ((e.key === 'Enter' || e.key === ' ') && onControl) return;
       if (['Escape', 'F1', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(e.key)) {
         e.preventDefault();
         panelNav(e.key);
@@ -1575,10 +1634,7 @@
     }
     if (e.key === 'F2') {
       e.preventDefault();
-      if (!activeUrl) return;
-      const wasFav = isFavNow;
-      toggleFavorite(activeUrl, title);
-      feedback('favorite', true, wasFav ? '已取消收藏' : '已收藏');
+      toggleCurrentFavorite();
       return;
     }
     if (e.key === 'F3') {
@@ -1949,6 +2005,7 @@
       <span class="v-pill" class:ok={ready && !error} class:warn={!ready && !ended && !error} class:err={!!error}>{statusText}</span>
     </span>
     <button
+      bind:this={drawerBtnEl}
       class="v-btn ghost sm pf focus-corner"
       class:on={drawerOpen}
       onclick={() => toggleDrawer()}
@@ -2076,21 +2133,60 @@
               </ul>
             {/if}
           {:else if drawerTab === 'favorites'}
+            {#if activeUrl}
+              <button
+                class="md-fav-current focus-corner"
+                class:on={isFavNow}
+                aria-pressed={isFavNow}
+                aria-label={isFavNow ? `已收藏当前播放，点击取消收藏：${title || activeUrl}` : `收藏当前播放：${title || activeUrl}`}
+                type="button"
+                onclick={() => toggleCurrentFavorite()}
+                title={isFavNow ? '取消收藏当前播放（F2）' : `收藏当前播放：${title || activeUrl}（F2）`}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 9.8 5.9 13.8 6.5 10.9 9.3 11.6 13.3 8 11.4 4.4 13.3 5.1 9.3 2.2 6.5 6.2 5.9z" /></svg>
+                <span class="md-fav-now">{isFavNow ? '已收藏当前' : '收藏当前播放'}</span>
+                <span class="md-fav-title" aria-hidden="true">{title || activeUrl}</span>
+              </button>
+            {/if}
+            <FavoritesBackupTools />
             {#if favItems.length === 0}
-              <p class="md-empty">还没有收藏。在「播放列表」每条频道右侧点星标即可收藏（遥控器 F2 收藏当前播放），收藏会列在这里。</p>
+              <p class="md-empty">还没有收藏。播放时点上方「收藏当前播放」或按遥控器 F2；也可以在「播放列表」每条频道右侧点星标。</p>
             {:else}
-              <ul class="md-list">
-                {#each favItems as f, i (f.url + '#' + i)}
-                  <li class="md-fav">
-                    <button class="md-row focus-corner" class:on={f.url === activeUrl} class:kb={panelZone === 'list' && listIdx === i} onclick={() => { panelZone = 'list'; listIdx = i; void playFromDrawer({ url: f.url, title: f.title }); }} title={f.url}>
-                      <span class="md-name">{f.title}</span>
-                    </button>
-                    <button class="md-x focus-corner" onclick={() => removeFavorite(f.url)} aria-label={`取消收藏 ${f.title}`} title="取消收藏">
-                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-                    </button>
-                  </li>
-                {/each}
-              </ul>
+              <div class="md-fav-bar">
+                <input
+                  class="md-input md-filter"
+                  bind:value={favQuery}
+                  oninput={() => (listIdx = 0)}
+                  placeholder="搜索收藏标题或地址…"
+                  aria-label="搜索收藏"
+                />
+                <button
+                  class="md-clear focus-corner"
+                  class:armed={clearFavArmed}
+                  type="button"
+                  aria-pressed={clearFavArmed}
+                  aria-label={clearFavArmed ? '确认清空全部收藏' : '清空全部收藏（需再点一次确认）'}
+                  onclick={() => void onClearFavorites()}
+                  title={clearFavArmed ? '再点一次清空全部收藏' : '清空全部收藏'}
+                >{clearFavArmed ? '确认清空？' : '清空收藏'}</button>
+              </div>
+              <p class="md-meta">已收藏 {favItems.length} 条{#if favQuery.trim()} · 匹配 {favShown.length} 条{/if}</p>
+              {#if favShown.length === 0}
+                <p class="md-empty">没有匹配「{favQuery.trim()}」的收藏，换个关键词或清空搜索。</p>
+              {:else}
+                <ul class="md-list">
+                  {#each favShown as f, i (f.url)}
+                    <li class="md-fav">
+                      <button class="md-row focus-corner" class:on={f.url === activeUrl} class:kb={panelZone === 'list' && listIdx === i} onclick={() => { panelZone = 'list'; listIdx = i; void playFromDrawer({ url: f.url, title: f.title }); }} title={f.url}>
+                        <span class="md-name">{f.title}</span>
+                      </button>
+                      <button class="md-x focus-corner" onclick={() => removeFavorite(f.url)} aria-label={`取消收藏 ${f.title}`} title="取消收藏">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             {/if}
           {:else}
             {#if watchItems.length === 0}
@@ -3746,6 +3842,32 @@
   .md-filter::placeholder { color: var(--text-3); }
   .md-meta { margin: 0 4px 6px; color: var(--text-3); font-size: var(--fs-11); line-height: 1.4; }
   .md-recent-head { display: flex; justify-content: flex-end; margin: 0 4px 6px; }
+  .md-fav-current {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: calc(100% - 8px);
+    margin: 0 4px 8px;
+    padding: 7px 9px;
+    border: 1px dashed var(--card-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--fs-12);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .md-fav-current:hover { background: var(--row-hover); color: var(--text-1); }
+  .md-fav-current svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+  .md-fav-current.on { border-style: solid; border-color: var(--accent-edge); background: var(--accent-soft); color: var(--text-1); }
+  .md-fav-current.on svg { fill: var(--accent); stroke: var(--accent); }
+  .md-fav-current .md-fav-now { flex: none; font-weight: 600; }
+  .md-fav-current .md-fav-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-11); }
+  .md-fav-bar { display: flex; align-items: center; gap: 6px; margin: 0 4px 6px; }
+  .md-fav-bar .md-filter { flex: 1; width: auto; min-width: 0; margin-bottom: 0; }
+  .md-fav-bar .md-clear { flex: none; }
   .md-clear {
     padding: 4px 8px;
     border: 0;

@@ -17,6 +17,19 @@ pub fn dirs_data() -> PathBuf {
     PathBuf::from(base).join("fluxhub")
 }
 
+/// 日志上限（与主壳 boot.log 的轮转思路对齐）：超过后轮转为 pet.log.1，只留一份旧日志。
+const LOG_MAX_BYTES: u64 = 512 * 1024;
+
+fn rotate_log_if_needed(path: &std::path::Path, max_bytes: u64) {
+    let too_big = std::fs::metadata(path).map(|m| m.len() > max_bytes).unwrap_or(false);
+    if !too_big {
+        return;
+    }
+    let old = path.with_extension("log.1");
+    let _ = std::fs::remove_file(&old);
+    let _ = std::fs::rename(path, &old);
+}
+
 pub fn log(msg: &str) {
     let dir = dirs_data();
     let _ = std::fs::create_dir_all(&dir);
@@ -24,11 +37,9 @@ pub fn log(msg: &str) {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("pet.log"))
-    {
+    let path = dir.join("pet.log");
+    rotate_log_if_needed(&path, LOG_MAX_BYTES);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
         use std::io::Write;
         let _ = writeln!(f, "[pet] t={ts} {msg}");
     }
@@ -205,5 +216,24 @@ mod tests {
         assert!(pet_pipe_name().starts_with("\\\\.\\pipe\\fluxhub-pet-"));
         assert!(main_pipe_name().starts_with("\\\\.\\pipe\\fluxhub-main-"));
         assert_ne!(pet_pipe_name(), main_pipe_name());
+    }
+
+    #[test]
+    fn log_rotates_when_over_limit_and_keeps_one_old_file() {
+        let dir = std::env::temp_dir().join(format!("fluxhub-pet-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("pet.log");
+        std::fs::write(&path, b"old-log-content-12345").unwrap();
+        rotate_log_if_needed(&path, 10);
+        assert!(!path.exists(), "超限日志应被移走");
+        let old = dir.join("pet.log.1");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "old-log-content-12345");
+        // 新文件未超限时不轮转，旧日志保持不变。
+        std::fs::write(&path, b"new").unwrap();
+        rotate_log_if_needed(&path, 10);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "old-log-content-12345");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -176,7 +176,7 @@ impl QuietHours {
 }
 
 /// 自动播报策略配置（P1 第一步：总开关 / 预设 / 场景 / 免打扰），由设置页同步到宿主。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PolicyConfig {
     pub enabled: bool,
     pub preset: Preset,
@@ -186,6 +186,12 @@ pub struct PolicyConfig {
     pub duck_playback: bool,
     /// 压低时保留的原振幅百分比（默认 25 = 约 −12 dB，按 mpv 实测曲线反算档位）。
     pub duck_pct: i32,
+    /// 系统语音音色名（`default` 走系统默认；其余为 SAPI 已装音色）。
+    pub voice: String,
+    /// 播报语速（0.5–2.0，1.0 为原速；映射到 SAPI Rate）。
+    pub rate: f32,
+    /// 系统语音实例音量（0–100，与播放器压低比例独立）。
+    pub volume: i32,
 }
 
 impl Default for PolicyConfig {
@@ -197,6 +203,9 @@ impl Default for PolicyConfig {
             quiet_hours: QuietHours::default(),
             duck_playback: true,
             duck_pct: tts_queue::DUCK_PCT,
+            voice: "default".into(),
+            rate: 1.0,
+            volume: tts::DEFAULT_VOLUME,
         }
     }
 }
@@ -243,6 +252,24 @@ impl PolicyConfig {
                 .and_then(Value::as_i64)
                 .map(|v| (v as i32).clamp(10, 80))
                 .unwrap_or(d.duck_pct),
+            voice: a
+                .get("voice")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(|v| v.chars().take(120).collect::<String>())
+                .unwrap_or_else(|| d.voice.clone()),
+            rate: a
+                .get("rate")
+                .and_then(Value::as_f64)
+                .filter(|v| v.is_finite())
+                .map(|v| (v as f32).clamp(0.5, 2.0))
+                .unwrap_or(d.rate),
+            volume: a
+                .get("volume")
+                .and_then(Value::as_i64)
+                .map(|v| tts::clamp_volume(v as i32))
+                .unwrap_or(d.volume),
         }
     }
 
@@ -256,6 +283,9 @@ impl PolicyConfig {
             quiet_hours: QuietHours::default(),
             duck_playback: true,
             duck_pct: tts_queue::DUCK_PCT,
+            voice: "default".into(),
+            rate: 1.0,
+            volume: tts::DEFAULT_VOLUME,
         }
     }
 
@@ -278,6 +308,9 @@ impl PolicyConfig {
             "duckPlayback": self.duck_playback,
             "duckPercent": self.duck_pct,
             "duckAttenDb": (tts_queue::duck_attenuation_db(self.duck_pct) * 100.0).round() / 100.0,
+            "voice": self.voice,
+            "rate": self.rate,
+            "volume": self.volume,
         })
     }
 }
@@ -761,9 +794,9 @@ impl Scheduler {
             },
             Action::Speak {
                 req: req.clone(),
-                rate: 1.0,
-                voice: "default".into(),
-                volume: tts::DEFAULT_VOLUME,
+                rate: self.config.rate,
+                voice: self.config.voice.clone(),
+                volume: self.config.volume,
                 timeout_ms: tts::DEFAULT_TIMEOUT_MS,
                 run_id: ACTION_SEQ.fetch_add(1, Ordering::Relaxed),
             },
@@ -776,6 +809,7 @@ impl Scheduler {
         ]
     }
 
+    #[cfg(test)]
     pub fn evaluate(&mut self, req: AnnouncementRequest, env: &dyn PolicyEnv) -> PolicyResult {
         self.evaluate_at(req, env, local_minutes_of_day())
     }
@@ -1612,7 +1646,7 @@ pub fn apply_settings(settings: &Value) -> Option<Value> {
     };
     if changed {
         fluxhub::elog!(
-            "[announce] action=Config enabled={} preset={} scenes=task:{},playback:{},live:{},system:{} quietHours={} quietWindow={}-{} quietActive={} pruned={pruned}",
+            "[announce] action=Config enabled={} preset={} scenes=task:{},playback:{},live:{},system:{} quietHours={} quietWindow={}-{} quietActive={} voice={} rate={:.2} volume={} pruned={pruned}",
             cfg.enabled,
             cfg.preset.as_str(),
             cfg.scenes.task,
@@ -1623,6 +1657,9 @@ pub fn apply_settings(settings: &Value) -> Option<Value> {
             clock_label(cfg.quiet_hours.start_min),
             clock_label(cfg.quiet_hours.end_min),
             cfg.quiet_hours.active_at(minutes),
+            cfg.voice,
+            cfg.rate,
+            cfg.volume,
         );
     }
     let mut out = cfg.to_json(minutes);
@@ -2093,11 +2130,17 @@ mod tests {
         assert!(d.scenes.task && d.scenes.playback && d.scenes.live && d.scenes.system);
         assert!(!d.quiet_hours.enabled);
         assert_eq!((d.quiet_hours.start_min, d.quiet_hours.end_min), (22 * 60, 7 * 60));
+        assert_eq!(d.voice, "default");
+        assert_eq!(d.rate, 1.0);
+        assert_eq!(d.volume, tts::DEFAULT_VOLUME);
         let parsed = PolicyConfig::from_announcements(&json!({
             "enabled": true,
             "preset": "severe",
             "scenes": { "task": false, "playback": true, "live": false, "system": true },
-            "quietHours": { "enabled": true, "start": "23:30", "end": "06:15" }
+            "quietHours": { "enabled": true, "start": "23:30", "end": "06:15" },
+            "voice": "Microsoft Huihui Desktop",
+            "rate": 1.25,
+            "volume": 65
         }));
         assert!(parsed.enabled);
         assert_eq!(parsed.preset, Preset::Severe);
@@ -2107,15 +2150,40 @@ mod tests {
             (23 * 60 + 30, 6 * 60 + 15)
         );
         assert!(parsed.quiet_hours.active_at(0));
-        // 非法时间/预设回默认，不整份作废。
+        assert_eq!(parsed.voice, "Microsoft Huihui Desktop");
+        assert_eq!(parsed.rate, 1.25);
+        assert_eq!(parsed.volume, 65);
+        // 非法时间/预设回默认，不整份作废；音色/语速/音量越界钳制。
         let bad = PolicyConfig::from_announcements(&json!({
             "enabled": true,
             "preset": "nonsense",
-            "quietHours": { "enabled": true, "start": "25:99", "end": "oops" }
+            "quietHours": { "enabled": true, "start": "25:99", "end": "oops" },
+            "voice": "   ",
+            "rate": 9.0,
+            "volume": 999
         }));
         assert_eq!(bad.preset, Preset::Important);
         assert_eq!((bad.quiet_hours.start_min, bad.quiet_hours.end_min), (22 * 60, 7 * 60));
+        assert_eq!(bad.voice, "default");
+        assert_eq!(bad.rate, 2.0);
+        assert_eq!(bad.volume, 100);
         assert!(parse_clock("07:00") == Some(420) && parse_clock("24:00").is_none());
+    }
+
+    #[test]
+    fn actions_carry_configured_voice_rate_and_volume() {
+        let mut cfg = PolicyConfig::permissive();
+        cfg.voice = "Microsoft Huihui Desktop".into();
+        cfg.rate = 1.25;
+        cfg.volume = 65;
+        let mut s = Scheduler::new(1, 1);
+        s.config = cfg;
+        let actions = s.make_actions(&req("cfg", Priority::P1, 1_000));
+        let got = actions.iter().find_map(|a| match a {
+            Action::Speak { rate, voice, volume, .. } => Some((*rate, voice.clone(), *volume)),
+            _ => None,
+        });
+        assert_eq!(got, Some((1.25, "Microsoft Huihui Desktop".to_string(), 65)));
     }
 
     #[test]

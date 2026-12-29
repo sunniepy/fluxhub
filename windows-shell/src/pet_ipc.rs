@@ -535,7 +535,18 @@ pub fn set_settings(args: &Value) -> Value {
     if let Some(vis) = args.get("visible").and_then(Value::as_bool) {
         let _ = set_visibility(&json!({ "visible": vis }));
     }
-    settings()
+    // 设置页「试听当前音色」：把刚写入的音色连同 pet.preview 推给在线桌宠念一句样例。
+    let mut previewed = false;
+    if args.get("preview").and_then(Value::as_bool).unwrap_or(false) {
+        let tone = normalize_voice_tone(cfg.get("voiceTone").and_then(Value::as_str).unwrap_or("soft"));
+        previewed = send_now("pet.preview", json!({ "tone": tone }));
+        fluxhub::elog!("[pet] preview tone={tone} delivered={previewed}");
+    }
+    let mut out = settings();
+    if previewed {
+        out["previewed"] = json!(true);
+    }
+    out
 }
 
 /// 设置页「归位到主屏右下角」（P2 位置）：通知在线桌宠清多屏记忆回默认位；离线时返回 ok=false。

@@ -14,6 +14,7 @@
   } from '../stores/themeStore';
   import UiIcon from './UiIcon.svelte';
   import { tooltip as tip } from '../a11y/tooltip';
+  import { downloadJson } from '../download';
 
   // 主题与密度都走共享 store（唯一写入点）——早先这里各写一份 dataset.theme、
   // 密度还只是局部 `$state`：从壳体切到 B 再进本页会被重置回 A，紧凑模式刷新即丢，
@@ -138,13 +139,7 @@
       exportedAt: new Date().toISOString(),
       tokens: { ...tokenVals },
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `fluxhub-theme-${$theme}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadJson(`fluxhub-theme-${$theme}.json`, payload);
     note = `已导出 ${TOKENS.length} 个令牌（主题 ${$theme} / 密度 ${$density}）→ fluxhub-theme-${$theme}.json`;
   }
 

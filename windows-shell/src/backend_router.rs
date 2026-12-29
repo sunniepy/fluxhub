@@ -1172,6 +1172,7 @@ impl<B: Backend> Router<B> {
 
     /// aux 通道计划（缓存键 / 诊断用）：顺序与 [`Self::route_aux`] 实际尝试顺序一致。
     /// `local_only=true` **不读在线配置**（候选只有本地一项）。
+    #[cfg(test)]
     pub fn aux_plan(&self, local_only: bool) -> Vec<AuxTarget> {
         self.aux_plan_with(None, local_only)
     }

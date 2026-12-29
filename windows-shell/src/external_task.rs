@@ -13,7 +13,7 @@
 
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -185,6 +185,42 @@ impl Hub {
     pub fn find(&self, id: &str) -> Option<&Arc<Task>> {
         self.tasks.iter().find(|t| t.id == id)
     }
+
+    /// 当前任务占用的落盘路径（交 [`unique_save_path`] 做同名避让）。
+    pub fn reserved_paths(&self) -> Vec<PathBuf> {
+        self.tasks.iter().map(|t| t.save_path.clone()).collect()
+    }
+}
+
+/// 落盘路径去重：磁盘已存在或已被其它任务占用时追加 `-1`、`-2`…，避免同名下载并发写同一文件或覆盖旧文件。
+///
+/// - 带扩展名保留扩展名（`a.mp4` → `a-1.mp4`），无扩展名直接追加（`stream-1`）；
+/// - Windows 文件系统大小写不敏感，这里按小写路径比较；
+/// - `reserved` 含全部任务（含已结束），任务被移除或文件被删后原路径才可复用。
+pub fn unique_save_path(path: PathBuf, reserved: &[PathBuf]) -> PathBuf {
+    let key = |p: &Path| p.to_string_lossy().to_lowercase();
+    let taken = |p: &Path| p.exists() || reserved.iter().any(|r| key(r) == key(p));
+    if !taken(&path) {
+        return path;
+    }
+    let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file")
+        .to_string();
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_string);
+    for n in 1..10_000u32 {
+        let name = match &ext {
+            Some(ext) => format!("{stem}-{n}.{ext}"),
+            None => format!("{stem}-{n}"),
+        };
+        let cand = parent.join(name);
+        if !taken(&cand) {
+            return cand;
+        }
+    }
+    path
 }
 
 /// 任务的对外 JSON（15 个键，三引擎同形）。
@@ -407,6 +443,51 @@ mod tests {
 
         let err = cancel(MGR.get().unwrap(), &json!({ "id": id }), &TEST_ENGINE).unwrap_err();
         assert!(err.contains("任务不存在"), "{err}");
+    }
+
+    #[test]
+    fn unique_save_path_avoids_existing_and_reserved_paths() {
+        let dir = std::env::temp_dir().join(format!("fluxhub-uniq-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let a = dir.join("a.mp4");
+        std::fs::write(&a, b"old").unwrap();
+        assert_eq!(
+            unique_save_path(dir.join("b.mp4"), &[]),
+            dir.join("b.mp4"),
+            "无冲突保持原名"
+        );
+        assert_eq!(
+            unique_save_path(a.clone(), &[]),
+            dir.join("a-1.mp4"),
+            "磁盘已有同名文件时追加 -1"
+        );
+
+        // 预留路径（未落盘的在途任务）也要避开；匹配不区分大小写
+        let reserved = vec![dir.join("b.mp4"), dir.join("C.MP4")];
+        assert_eq!(
+            unique_save_path(dir.join("b.mp4"), &reserved),
+            dir.join("b-1.mp4")
+        );
+        assert_eq!(
+            unique_save_path(dir.join("c.mp4"), &reserved),
+            dir.join("c-1.mp4")
+        );
+
+        // 同时撞上已有文件与预留路径时继续递增
+        std::fs::write(dir.join("a-1.mp4"), b"old").unwrap();
+        let reserved2 = vec![dir.join("a.mp4")];
+        assert_eq!(
+            unique_save_path(a.clone(), &reserved2),
+            dir.join("a-2.mp4")
+        );
+        assert_eq!(
+            unique_save_path(dir.join("stream"), &[dir.join("stream")]),
+            dir.join("stream-1"),
+            "无扩展名保留无扩展名格式"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

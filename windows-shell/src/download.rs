@@ -281,6 +281,11 @@ fn reap(hub: &mut Hub) {
 // ---------------------------------------------------------------------------
 
 fn run_task(task: Arc<Task>) {
+    // 线程起来前已被取消（cancel 落在 spawn 与 run_task 之间）：不要再清掉取消位继续下载。
+    if task.state() == State::Cancelled || task.cancel.load(Ordering::SeqCst) {
+        task.worker.store(false, Ordering::SeqCst);
+        return;
+    }
     task.worker.store(true, Ordering::SeqCst);
     task.set_state(State::Running);
     task.pause.store(false, Ordering::SeqCst);
@@ -548,17 +553,24 @@ pub fn start(args: &Value) -> Result<Value, String> {
     let mut mgr = lock_mgr()?;
     reap(&mut mgr);
     let id = mgr.next_id(&ENGINE);
-    let file_name = args
+    let requested_name = args
         .get("fileName")
         .and_then(Value::as_str)
         .map(sanitize_name)
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| file_name_from_url(url, &id));
-    let save_path = resolve_save_path(
+    let base_path = resolve_save_path(
         &mgr.dir,
-        &file_name,
+        &requested_name,
         args.get("savePath").and_then(Value::as_str),
     );
+    // 同名文件不覆盖、并发任务不写同一路径：磁盘已有或在途任务占用时自动追加 -1/-2…
+    let save_path = external_task::unique_save_path(base_path, &mgr.reserved_paths());
+    let file_name = save_path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::to_string)
+        .unwrap_or(requested_name);
     let task = Task::new(id.clone(), url.to_string(), file_name, save_path.clone());
     mgr.insert(task.clone());
     drop(mgr);
@@ -567,7 +579,12 @@ pub fn start(args: &Value) -> Result<Value, String> {
         save_path.display()
     );
     let t = task.clone();
-    let _ = external_task::spawn_worker(&ENGINE, &id, move || run_task(t));
+    if let Err(e) = external_task::spawn_worker(&ENGINE, &id, move || run_task(t)) {
+        if let Ok(mut g) = lock_mgr() {
+            g.tasks.retain(|x| x.id != id);
+        }
+        return Err(e);
+    }
     Ok(to_json(&task))
 }
 
@@ -611,7 +628,11 @@ pub fn resume(args: &Value) -> Result<Value, String> {
             task.cancel.store(false, Ordering::SeqCst);
             task.set_state(State::Queued);
             let t = task.clone();
-            let _ = external_task::spawn_worker(&ENGINE, &id, move || run_task(t));
+            if let Err(e) = external_task::spawn_worker(&ENGINE, &id, move || run_task(t)) {
+                task.set_error(Some(e.clone()));
+                task.set_state(State::Failed);
+                return Err(e);
+            }
             Ok(to_json(&task))
         }
         State::Running => Ok(to_json(&task)),
@@ -855,6 +876,80 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn run_task_ignores_pre_cancelled_task() {
+        let dir = std::env::temp_dir().join(format!("fluxhub-dl-precancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let task = Task::new(
+            "dl-precancel".into(),
+            "http://127.0.0.1:1/never".into(),
+            "never.bin".into(),
+            dir.join("never.bin"),
+        );
+        task.set_state(State::Cancelled);
+        run_task(task.clone());
+        assert_eq!(task.state(), State::Cancelled);
+        assert!(!task.worker.load(Ordering::SeqCst));
+        assert!(!dir.join("never.bin").exists(), "预取消不应创建落盘文件");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn same_name_downloads_get_unique_paths() {
+        if !fluxhub::shell::host_api::plugin_enabled(PLUGIN_ID) {
+            eprintln!("跳过：共享注册表未启用 download-direct");
+            return;
+        }
+        let data: Vec<u8> = (0..300_000).map(|i| (i % 247) as u8).collect();
+        let (url, _handle) = spawn_server(data, 30, None);
+        let dir = std::env::temp_dir().join(format!("fluxhub-dl-unique-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let a = start(&json!({
+            "url": url,
+            "savePath": dir.to_string_lossy(),
+            "fileName": "same.bin",
+        }))
+        .unwrap();
+        let b = start(&json!({
+            "url": url,
+            "savePath": dir.to_string_lossy(),
+            "fileName": "same.bin",
+        }))
+        .unwrap();
+        let pa = PathBuf::from(a["savePath"].as_str().unwrap());
+        let pb = PathBuf::from(b["savePath"].as_str().unwrap());
+        assert_eq!(pa, dir.join("same.bin"));
+        assert_eq!(
+            pb,
+            dir.join("same-1.bin"),
+            "首个任务尚未落盘时也不能复用同一路径"
+        );
+        assert_eq!(b["fileName"], "same-1.bin");
+
+        for v in [&a, &b] {
+            let id = v["id"].as_str().unwrap();
+            let _ = cancel(&json!({ "id": id }));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                let busy = manager()
+                    .lock()
+                    .unwrap()
+                    .find(id)
+                    .map(|t| t.worker.load(Ordering::SeqCst))
+                    .unwrap_or(false);
+                if !busy {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let _ = remove(&json!({ "id": id }));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

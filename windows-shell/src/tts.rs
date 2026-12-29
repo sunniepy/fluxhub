@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// 与内核清单一致的插件 id：启用状态从这里查，不另写字符串。
 pub const PLUGIN_ID: &str = "com.acme.tts";
@@ -125,6 +125,40 @@ pub fn speak_script_handshake(
     s
 }
 
+/// 离线神经语音的播放脚本：加载 WAV →（握手模式）写 ready 等 go → `PlaySync` 播完退出。
+/// 语速与音量已在合成阶段写进 WAV，播放端只负责出声与握手。
+pub fn play_wav_script(wav_file: &std::path::Path, ready_go: Option<(&std::path::Path, &std::path::Path)>) -> String {
+    let mut s = String::new();
+    s.push_str("$p = New-Object System.Media.SoundPlayer\n");
+    s.push_str(&format!(
+        "$p.SoundLocation = {}\n",
+        ps_quote(&wav_file.to_string_lossy())
+    ));
+    s.push_str("$p.Load()\n");
+    if let Some((ready_file, go_file)) = ready_go {
+        s.push_str(&format!(
+            "[System.IO.File]::WriteAllText({}, 'ready')\n",
+            ps_quote(&ready_file.to_string_lossy())
+        ));
+        s.push_str(&format!(
+            "$deadline = [DateTime]::UtcNow.AddMilliseconds(8000)\nwhile (-not [System.IO.File]::Exists({})) {{\n  if ([DateTime]::UtcNow -gt $deadline) {{ $p.Dispose(); exit 0 }}\n  [System.Threading.Thread]::Sleep(5)\n}}\n",
+            ps_quote(&go_file.to_string_lossy())
+        ));
+    }
+    s.push_str("$p.PlaySync()\n");
+    s.push_str("$p.Dispose()\n");
+    s
+}
+
+/// 当前生效的引擎名（`voice` 为 `neural:*` 表示离线神经语音，其余为 SAPI）。
+fn engine_for(voice: &str) -> &'static str {
+    if crate::neural_tts::is_neural_voice(voice) {
+        crate::neural_tts::ENGINE
+    } else {
+        ENGINE
+    }
+}
+
 /// 列出已装音色：每行一个 `Name|Culture`，供前端下拉。
 ///
 /// 结果写临时文件而不是 stdout：`-EncodedCommand` 下 PowerShell 5.1 的 `Write-Output`
@@ -176,18 +210,48 @@ fn temp_text_path() -> PathBuf {
     std::env::temp_dir().join(format!("fluxhub-tts-{}-{n}.txt", std::process::id()))
 }
 
-/// 清本进程遗留的一次性临时文本（启动与退出各一次），防子进程树被杀后留文件。
+/// 其他进程遗留的 `fluxhub-tts-*` 临时文件超过该时长才清（避免误删并行实例正在用的文件）。
+const ORPHAN_TEMP_MAX_AGE: Duration = Duration::from_secs(24 * 3600);
+
+fn is_tts_temp_name(name: &str) -> bool {
+    name.starts_with("fluxhub-tts-")
+        && (name.ends_with(".txt")
+            || name.ends_with(".wav")
+            || name.ends_with(".ready")
+            || name.ends_with(".go"))
+}
+
+/// 清本进程遗留的一次性临时文件（启动与退出各一次），防子进程树被杀后留文件；
+/// 同时扫掉其它进程（崩溃/强杀遗留）超过 24 小时的同类孤儿文件。本进程文件不等年龄立即清。
 pub fn cleanup_orphan_temp_files() -> usize {
     let prefix = format!("fluxhub-tts-{}-", std::process::id());
+    let cutoff = SystemTime::now()
+        .checked_sub(ORPHAN_TEMP_MAX_AGE)
+        .unwrap_or(SystemTime::UNIX_EPOCH);
     let mut removed = 0;
     if let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) {
         for entry in dir.flatten() {
+            let is_file = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
+            if !is_file {
+                continue;
+            }
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with(&prefix)
-                && (name.ends_with(".txt") || name.ends_with(".ready") || name.ends_with(".go"))
-                && std::fs::remove_file(entry.path()).is_ok()
-            {
+            if !is_tts_temp_name(&name) {
+                continue;
+            }
+            if name.starts_with(&prefix) {
+                if std::fs::remove_file(entry.path()).is_ok() {
+                    removed += 1;
+                }
+                continue;
+            }
+            let stale = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .map(|t| t < cutoff)
+                .unwrap_or(false);
+            if stale && std::fs::remove_file(entry.path()).is_ok() {
                 removed += 1;
             }
         }
@@ -412,35 +476,71 @@ fn speak_internal(args: &Value, stop_first: bool, handshake: bool) -> Result<Val
         return Err("tts_speak_raw: 已有朗读在播，须先 Stop 再发 Speak".into());
     }
 
-    let path = temp_text_path();
-    {
-        let mut f =
-            std::fs::File::create(&path).map_err(|e| format!("tts_speak: 写临时文本失败：{e}"))?;
-        f.write_all(text.as_bytes())
-            .map_err(|e| format!("tts_speak: 写临时文本失败：{e}"))?;
-    }
-    let handshake_paths = handshake.then(|| (path.with_extension("ready"), path.with_extension("go")));
-    let script = if let Some((ready, go)) = &handshake_paths {
-        speak_script_handshake(
-            &path.to_string_lossy(),
-            sapi_rate(rate),
-            &voice,
-            volume,
-            &ready.to_string_lossy(),
-            &go.to_string_lossy(),
-        )
+    let wants_neural = crate::neural_tts::is_neural_voice(&voice);
+    let mut effective_voice = if wants_neural {
+        "default".to_string()
     } else {
-        speak_script(&path.to_string_lossy(), sapi_rate(rate), &voice, volume)
+        voice.clone()
+    };
+    let mut wav_path: Option<PathBuf> = None;
+    let mut synth_ms = 0u64;
+    if wants_neural {
+        if chars > crate::neural_tts::MAX_TEXT_CHARS {
+            fluxhub::elog!(
+                "[tts] neural fallback reason=too-long chars={chars} max={}",
+                crate::neural_tts::MAX_TEXT_CHARS
+            );
+        } else if !crate::neural_tts::available() {
+            fluxhub::elog!("[tts] neural fallback reason=no-model voice={voice}");
+        } else {
+            let started = now_ms();
+            match crate::neural_tts::synth_to_wav(&text, &voice, rate, volume) {
+                Ok(path) => {
+                    wav_path = Some(path);
+                    effective_voice = voice.clone();
+                    synth_ms = now_ms().saturating_sub(started);
+                }
+                Err(e) => {
+                    fluxhub::elog!("[tts] neural fallback reason={e} voice={voice}");
+                }
+            }
+        }
+    }
+    let (runtime_file, handshake_paths, script) = if let Some(wav) = wav_path {
+        let hg = handshake.then(|| (wav.with_extension("ready"), wav.with_extension("go")));
+        let script = play_wav_script(&wav, hg.as_ref().map(|(r, g)| (r.as_path(), g.as_path())));
+        (wav, hg, script)
+    } else {
+        let path = temp_text_path();
+        {
+            let mut f = std::fs::File::create(&path)
+                .map_err(|e| format!("tts_speak: 写临时文本失败：{e}"))?;
+            f.write_all(text.as_bytes())
+                .map_err(|e| format!("tts_speak: 写临时文本失败：{e}"))?;
+        }
+        let hg = handshake.then(|| (path.with_extension("ready"), path.with_extension("go")));
+        let script = match &hg {
+            Some((ready, go)) => speak_script_handshake(
+                &path.to_string_lossy(),
+                sapi_rate(rate),
+                &effective_voice,
+                volume,
+                &ready.to_string_lossy(),
+                &go.to_string_lossy(),
+            ),
+            None => speak_script(&path.to_string_lossy(), sapi_rate(rate), &effective_voice, volume),
+        };
+        (path, hg, script)
     };
     let child = powershell(&script)
         .stdout(Stdio::null())
         .spawn()
         .map_err(|e| {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(&runtime_file);
             format!("tts_speak: 启动系统语音（powershell）失败：{e}")
         })?;
     rt.child = Some(child);
-    rt.text_file = Some(path);
+    rt.text_file = Some(runtime_file);
     if let Some((ready, go)) = handshake_paths {
         let _ = std::fs::remove_file(&ready);
         let _ = std::fs::remove_file(&go);
@@ -450,7 +550,7 @@ fn speak_internal(args: &Value, stop_first: bool, handshake: bool) -> Result<Val
         rt.ready_file = None;
         rt.go_file = None;
     }
-    rt.voice = voice.clone();
+    rt.voice = effective_voice.clone();
     rt.rate = rate;
     rt.chars = chars;
     rt.started_ms = now_ms();
@@ -459,14 +559,16 @@ fn speak_internal(args: &Value, stop_first: bool, handshake: bool) -> Result<Val
     rt.timeout_ms = timeout_ms;
     rt.last_outcome = "speaking";
     rt.last_exit_code = None;
+    let engine = engine_for(&effective_voice);
     fluxhub::elog!(
-        "[tts] speak chars={chars} rate={rate:.2} sapiRate={} volume={volume} runId={run_id} voice={voice}",
-        sapi_rate(rate)
+        "[tts] speak engine={engine} chars={chars} rate={rate:.2} sapiRate={} volume={volume} runId={run_id} voice={} synthMs={synth_ms}",
+        sapi_rate(rate),
+        effective_voice
     );
     Ok(json!({
         "speaking": true,
-        "engine": ENGINE,
-        "voice": voice,
+        "engine": engine,
+        "voice": effective_voice,
         "rate": rate,
         "chars": chars,
         "volume": volume,
@@ -583,7 +685,7 @@ pub fn status(_args: &Value) -> Result<Value, String> {
     };
     Ok(json!({
         "speaking": speaking,
-        "engine": ENGINE,
+        "engine": if speaking { engine_for(&rt.voice) } else { ENGINE },
         "voice": if speaking { rt.voice.clone() } else { "default".into() },
         "rate": if speaking { rt.rate } else { 1.0 },
         "chars": if speaking { rt.chars } else { 0 },
@@ -634,7 +736,12 @@ pub fn voices(_args: &Value) -> Result<Value, String> {
         .iter()
         .map(|(n, c)| json!({ "name": n, "culture": c }))
         .collect();
-    Ok(json!({ "engine": ENGINE, "voices": voices }))
+    Ok(json!({
+        "engine": ENGINE,
+        "voices": voices,
+        "neural": crate::neural_tts::available(),
+        "neuralMaxChars": crate::neural_tts::MAX_TEXT_CHARS,
+    }))
 }
 
 /// 退出应用时收尾：杀朗读子进程、删临时文本与遗留孤儿文本（在 `RunEvent::Exit` 里调）。
@@ -789,6 +896,25 @@ mod tests {
     }
 
     #[test]
+    fn play_wav_script_handshakes_before_play_sync() {
+        let wav = std::path::Path::new("C:\\tmp\\a'b.wav");
+        let ready = std::path::Path::new("C:\\tmp\\a'b.ready");
+        let go = std::path::Path::new("C:\\tmp\\a'b.go");
+        let s = play_wav_script(wav, Some((ready, go)));
+        assert!(s.contains("New-Object System.Media.SoundPlayer"), "{s}");
+        assert!(s.contains("SoundLocation = 'C:\\tmp\\a''b.wav'"), "{s}");
+        assert!(s.contains("WriteAllText('C:\\tmp\\a''b.ready', 'ready')"), "{s}");
+        assert!(s.contains("Exists('C:\\tmp\\a''b.go')"), "{s}");
+        let load_at = s.find("$p.Load()").unwrap();
+        let ready_at = s.find("WriteAllText").unwrap();
+        let play_at = s.find("$p.PlaySync()").unwrap();
+        assert!(load_at < ready_at && ready_at < play_at, "顺序应为 Load → ready → 等 go → PlaySync");
+        let plain = play_wav_script(wav, None);
+        assert!(plain.contains("$p.Load()") && plain.contains("$p.PlaySync()"));
+        assert!(!plain.contains("ready"), "{plain}");
+    }
+
+    #[test]
     fn script_escapes_voice_and_file_paths_and_sets_volume() {
         let s = speak_script("C:\\tmp\\a'b.txt", 3, "Microsoft Huihui's Voice", 65);
         assert!(s.contains("$s.Rate = 3"), "{s}");
@@ -834,6 +960,32 @@ mod tests {
         let long = "字".repeat(MAX_TEXT_CHARS + 1);
         let err = speak(&json!({ "text": long })).unwrap_err();
         assert!(err.contains("过长"), "{err}");
+    }
+
+    #[test]
+    fn cleanup_removes_own_temp_and_only_stale_foreign_temps() {
+        let temp = std::env::temp_dir();
+        let pid = std::process::id();
+        let own = temp.join(format!("fluxhub-tts-{pid}-987654.wav"));
+        let foreign_fresh = temp.join(format!("fluxhub-tts-999999-987655.wav"));
+        let foreign_stale = temp.join(format!("fluxhub-tts-999999-987656.txt"));
+        let other = temp.join(format!("fluxhub-other-{pid}-987657.wav"));
+        std::fs::write(&own, b"x").unwrap();
+        std::fs::write(&foreign_fresh, b"x").unwrap();
+        std::fs::write(&foreign_stale, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        let old = SystemTime::now() - Duration::from_secs(48 * 3600);
+        let f = std::fs::OpenOptions::new().write(true).open(&foreign_stale).unwrap();
+        f.set_modified(old).unwrap();
+        drop(f);
+        let removed = cleanup_orphan_temp_files();
+        assert!(removed >= 2, "本进程与过期他进程文件都应清理：removed={removed}");
+        assert!(!own.exists(), "本进程遗留应立即清理");
+        assert!(foreign_fresh.exists(), "其它进程较新的文件不能动");
+        assert!(!foreign_stale.exists(), "其它进程超过 24h 的孤儿应清理");
+        assert!(other.exists(), "非 fluxhub-tts 文件不动");
+        let _ = std::fs::remove_file(&foreign_fresh);
+        let _ = std::fs::remove_file(&other);
     }
 
     #[test]
@@ -895,6 +1047,7 @@ mod tests {
             .collect();
         eprintln!("SAPI 音色（{}）：{names:?}", arr.len());
         assert_eq!(v["engine"], json!(ENGINE));
+        assert!(v["neural"].is_boolean(), "tts_voices 应回报离线神经语音是否可用");
         if arr.is_empty() {
             eprintln!("跳过：本机 GetInstalledVoices 返回空（未装语音包）");
             return;

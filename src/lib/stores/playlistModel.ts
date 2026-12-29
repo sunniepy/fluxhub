@@ -32,6 +32,40 @@ export const SORT_LABELS: Record<PlaylistSort, string> = {
   group: '按分组',
 };
 
+export interface FavoriteJumpPlan {
+  mode: 'url' | 'filter' | 'empty';
+  /** `mode='url'` 时命中条目的后端 index（`data-row` 与 `selectedIndex` 都用它）。 */
+  index: number | null;
+  query: string;
+  notice: string;
+}
+
+/**
+ * 全局搜索点收藏结果的定位计划：
+ * - 播放列表里存在该 URL → 精确按 URL 定位原条目（不靠标题，改名/重名都能命中）；
+ * - URL 不在当前列表 → 回退按标题筛选并如实提示；
+ * - 尚未导入播放列表 → 空计划（只切到播放列表）。
+ */
+export function planFavoriteJump(
+  items: PlaylistItem[] | null | undefined,
+  url: string,
+  title: string,
+): FavoriteJumpPlan {
+  const cleanUrl = url.trim();
+  const label = title.trim() || cleanUrl || '该收藏';
+  if (!items || items.length === 0) return { mode: 'empty', index: null, query: '', notice: '' };
+  const hit = cleanUrl ? items.find((it) => it.url === cleanUrl) : undefined;
+  if (hit) {
+    return { mode: 'url', index: hit.index, query: '', notice: `已定位收藏：${label}` };
+  }
+  return {
+    mode: 'filter',
+    index: null,
+    query: label,
+    notice: `当前播放列表未包含该收藏地址，已按标题筛选：${label}`,
+  };
+}
+
 /** 搜索词按空白拆成多词 AND；空串返回空数组。 */
 export function splitTerms(query: string): string[] {
   const q = query.trim().toLowerCase();
@@ -114,20 +148,22 @@ function assembleGroupHits(
   groups: PlaylistGroup[],
   counts: Map<string, number>,
   hasTerms: boolean,
+  favoriteFilter = false,
 ): GroupHit[] {
   const seen = new Set(groups.map((g) => g.name));
   let out: GroupHit[];
   if (!hasTerms) {
     // 无搜索词：直接沿用后端 groups（数量降序、同数按名字升序），不前端重排。
     out = groups.map((g) => {
-      const hits = counts.get(g.name) ?? g.count;
+      // 收藏筛选下没有收藏的组不在 counts 里，必须显示 0 而不是全量 g.count。
+      const hits = counts.get(g.name) ?? (favoriteFilter ? 0 : g.count);
       return { name: g.name, count: g.count, hits, zero: hits === 0 };
     });
     for (const item of items) {
       if (seen.has(item.group)) continue;
       seen.add(item.group);
       const hits = counts.get(item.group) ?? 0;
-      out.push({ name: item.group, count: hits, hits, zero: false });
+      out.push({ name: item.group, count: hits, hits, zero: hits === 0 });
     }
     return out;
   }
@@ -200,6 +236,8 @@ export function buildPlaylistView(
   group: string | null,
   query: string,
   sort: PlaylistSort,
+  /** 传 Set 时只保留已收藏 URL（“收藏”筛选）；跨组命中、分组计数与可见列表同口径。 */
+  favoriteUrls?: Set<string> | null,
 ): PlaylistView {
   const terms = splitTerms(query);
   const hasTerms = terms.length > 0;
@@ -208,6 +246,7 @@ export function buildPlaylistView(
   const allMatches: PlaylistItem[] = [];
   const counts = new Map<string, number>();
   for (const item of items) {
+    if (favoriteUrls && !favoriteUrls.has(item.url)) continue;
     if (hasTerms && !matchesTerms(item, terms)) continue;
     allMatches.push(item);
     addCount(counts, item.group);
@@ -223,7 +262,7 @@ export function buildPlaylistView(
   return {
     visible,
     allHits: allMatches.length,
-    groups: assembleGroupHits(items, groups, counts, hasTerms),
+    groups: assembleGroupHits(items, groups, counts, hasTerms, !!favoriteUrls),
   };
 }
 

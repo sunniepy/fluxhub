@@ -220,6 +220,20 @@ class BrowserBridge implements HostBridge {
     return { channels, programmes };
   }
 
+  /** 播放列表预览演示数据（m3u_import / m3u_url_import 共用同一份结构）。 */
+  private previewPlaylist(path: string): Record<string, unknown> {
+    const items = [
+      { index: 0, id: 'demo-1', title: 'CCTV-1 综合', url: 'http://demo.local/cctv1.m3u8', group: '央视', logo: null },
+      { index: 1, id: 'demo-2', title: 'CCTV-5 体育', url: 'http://demo.local/cctv5.m3u8', group: '央视', logo: null },
+      { index: 2, id: 'demo-3', title: '凤凰中文', url: 'http://demo.local/fhzw.m3u8', group: '港台', logo: null },
+    ];
+    return {
+      path, encoding: 'utf-8', gbkDetected: false, warning: null,
+      count: items.length, total: items.length, truncated: false,
+      groups: [{ name: '央视', count: 2 }, { name: '港台', count: 1 }], items, preview: true,
+    };
+  }
+
   /** 与宿主 `plugin_repo_list` 同形状的预览仓库（界面上真点「安装」也能走完两段式）。 */
   private previewRepo() {
     const mk = (id: string, name: string, version: string, category: string, permissions: string[], trust: string, runtime = 'Builtin') => ({
@@ -581,16 +595,17 @@ class BrowserBridge implements HostBridge {
     }
     // ---- 播放列表导入：浏览器预览给演示数据，结构与 host_api 的 m3u_import 一致 ----
     if (name === 'm3u_import') {
-      const items = [
-        { index: 0, id: 'demo-1', title: 'CCTV-1 综合', url: 'http://demo.local/cctv1.m3u8', group: '央视', logo: null },
-        { index: 1, id: 'demo-2', title: 'CCTV-5 体育', url: 'http://demo.local/cctv5.m3u8', group: '央视', logo: null },
-        { index: 2, id: 'demo-3', title: '凤凰中文', url: 'http://demo.local/fhzw.m3u8', group: '港台', logo: null },
-      ];
-      return {
-        path: String(args?.path ?? 'demo.m3u'), encoding: 'utf-8', gbkDetected: false, warning: null,
-        count: items.length, total: items.length, truncated: false,
-        groups: [{ name: '央视', count: 2 }, { name: '港台', count: 1 }], items, preview: true,
-      } as T;
+      return this.previewPlaylist(String(args?.path ?? 'demo.m3u')) as T;
+    }
+    if (name === 'm3u_url_import') {
+      const url = String(args?.url ?? '').trim();
+      if (!/^https?:\/\//i.test(url)) {
+        throw new Error('m3u_url_import: 订阅地址需以 http:// 或 https:// 开头');
+      }
+      if (url.includes('/fail') || url.includes('fail.local')) {
+        throw new Error('m3u_url_import: 无法连接订阅地址（浏览器预览模拟失败）');
+      }
+      return this.previewPlaylist(url) as T;
     }
     // ---- 插槽解析：浏览器预览按 core.mpv 的 manifest 给同样 5 条控制动作 ----
     if (name === 'slots_resolve') {
@@ -877,7 +892,7 @@ class BrowserBridge implements HostBridge {
     }
     if (name === 'tts_voices') {
       const voices = (window.speechSynthesis?.getVoices() ?? []).map((v) => ({ name: v.name, culture: v.lang }));
-      return { engine: 'web', voices, preview: true } as T;
+      return { engine: 'web', voices, neural: false, preview: true } as T;
     }
     // ---- com.acme.download-direct：预览用内存假任务演示进度/暂停/取消撤销（真下载只在桌面壳） ----
     if (name.startsWith('download_')) {

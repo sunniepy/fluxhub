@@ -28,6 +28,7 @@ mod bilingual;
 mod download;
 mod engine;
 mod epg_fetch;
+mod m3u_url;
 mod external_task;
 mod fluxdown;
 mod gallery_dl;
@@ -38,6 +39,7 @@ mod live_bilingual;
 mod live_state;
 mod local_translate;
 mod native_menu;
+mod neural_tts;
 mod net_transport;
 mod pet_ipc;
 #[path = "../../shared/pet_pipe.rs"]
@@ -268,6 +270,8 @@ fn host_command(app: tauri::AppHandle, name: String, args: Option<Value>) -> Res
         // EPG 地址导入：WinHTTP 下载（系统 TLS / 系统代理）后交给内核同一份导入逻辑。
         // 放在壳侧而不是共享层：共享层没有 HTTP 客户端，下载能力属于平台。
         "epg_fetch" => epg_fetch::fetch_and_import(&args),
+        // 播放列表订阅地址：WinHTTP 下载后交给内核同一份 m3u 解析（前端「我的播放列表」存 URL 引用）。
+        "m3u_url_import" => m3u_url::fetch_and_import(&args),
         // 直播源爬取两条联网命令（壳侧：共享层没有 HTTP 客户端，网络由本壳注入）。
         "source_discover" => net_transport::source_discover(&args),
         "source_refresh" => {

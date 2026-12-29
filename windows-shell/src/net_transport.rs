@@ -643,13 +643,15 @@ fn request_once_cancellable(
 /// `is_public_url` 只看得到首跳；首跳公网地址回 302 到 `127.0.0.1` / 内网时校验就等于
 /// 被绕过（同文件文本入口本就是手动逐跳 + 每跳复检，这里对齐它）。
 /// 抽成纯函数（`fetch_once` 注入）是为了把「公网 → 302 内网」这条路径变成可离线单测的用例。
-fn fetch_following<F>(url: &str, mut fetch_once: F) -> Result<Vec<u8>, String>
+/// 逐跳抓取：私网准入交给调用方——EPG/爬取走 `download_bytes`（`false` 保持 SSRF 底线），
+/// 用户自己填写的订阅地址可传 `true`（局域网 IPTV 源）。
+fn fetch_following_with<F>(url: &str, allow_private: bool, mut fetch_once: F) -> Result<Vec<u8>, String>
 where
     F: FnMut(&HttpUrl) -> Result<(u32, Option<String>, Vec<u8>), String>,
 {
     let mut current = url.to_string();
     for hop in 0..=MAX_REDIRECTS {
-        source_iptv::is_public_url(&current, false)?;
+        source_iptv::is_public_url(&current, allow_private)?;
         let u = parse_http_url(&current)?;
         let (status, location, body) = fetch_once(&u)?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -675,7 +677,17 @@ where
 /// 保留 `epg_fetch::download` 的既有行为：`AUTOMATIC_PROXY`、超时
 /// `(6000,10000,10000,20000)`、`status==200` 才放行、返回 `Vec<u8>`（gzip 魔数不破坏）。
 pub fn download_bytes(url: &str, user_agent: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
-    fetch_following(url, |u| {
+    download_bytes_with(url, user_agent, max_bytes, false)
+}
+
+/// 与 [`download_bytes`] 同实现，允许调用方放行私网地址（用户自己填写的播放列表订阅地址）。
+pub fn download_bytes_with(
+    url: &str,
+    user_agent: &str,
+    max_bytes: usize,
+    allow_private: bool,
+) -> Result<Vec<u8>, String> {
+    fetch_following_with(url, allow_private, |u| {
         request_once(
             u,
             user_agent,
@@ -1474,6 +1486,7 @@ fn brotli_limited(bytes: &[u8], max: usize) -> Result<Vec<u8>, String> {
 
 /// 只在有魔数可认时解码：gzip `1f 8b` → gunzip；zstd `28 B5 2F FD` → unzstd；其余原样。
 /// brotli 无魔数，必须走 [`decode_body`]（带 `Content-Encoding`）。
+#[cfg(test)]
 fn decode_text_bytes(raw: Vec<u8>, max: usize) -> Result<Vec<u8>, String> {
     if raw.starts_with(&[0x1f, 0x8b]) {
         gunzip_limited(&raw, max)
@@ -2381,7 +2394,7 @@ mod tests {
     #[test]
     fn download_bytes_rejects_redirect_to_private_host() {
         let mut calls = 0;
-        let err = fetch_following("http://example.com/epg.xml.gz", |_u| {
+        let err = fetch_following_with("http://example.com/epg.xml.gz", false, |_u| {
             calls += 1;
             Ok((
                 302,
@@ -2400,7 +2413,7 @@ mod tests {
     fn download_bytes_follows_public_redirect_then_returns_raw_bytes() {
         let gz = vec![0x1f, 0x8b, 0x08, 0x00, 0x42];
         let mut hops: Vec<String> = Vec::new();
-        let got = fetch_following("http://epg.example.com/e1.xml.gz", |u| {
+        let got = fetch_following_with("http://epg.example.com/e1.xml.gz", false, |u| {
             hops.push(format!(
                 "{}://{}:{}{}",
                 if u.secure { "https" } else { "http" },
@@ -2426,7 +2439,7 @@ mod tests {
 
     #[test]
     fn download_bytes_requires_200() {
-        let err = fetch_following("http://epg.example.com/e1.xml.gz", |_u| {
+        let err = fetch_following_with("http://epg.example.com/e1.xml.gz", false, |_u| {
             Ok((404, None, Vec::new()))
         })
         .unwrap_err();

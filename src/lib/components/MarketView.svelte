@@ -24,6 +24,10 @@
     scanPlugins, loadPluginConfigs, setPluginEnabled, uninstallPlugin,
     readPluginConfig, savePluginConfig, clearPluginConfig,
   } from '../stores/pluginStore';
+  import {
+    marketQuery, rememberMarketQuery, type MarketFilter,
+  } from '../stores/marketSession';
+  import { globalJump, takeGlobalJump } from '../stores/globalSearch';
   import { bridge } from '../bridge';
   import { fmtBytes, readBase64 } from '../format';
   import { isTyping } from '../dom';
@@ -43,7 +47,19 @@
   }
 
   const INDEX_COPY: Record<string, MarketCopy> = {
-    // ── 本地仓库 .fxp（10 个） ──
+    // ── 本地仓库 .fxp（13 个，与 shell/market_repo.rs::PACKAGES 一一对应） ──
+    'com.acme.asr': {
+      summary: '本地语音识别：优先 FunASR SenseVoice / Fun-ASR-Nano，未配置时回落 whisper-cli 或系统语音识别。',
+      tags: ['内置', '语音'], rating: 4.5, downloads: 8150, publisher: 'acme', min_kernel: '0.6.0',
+    },
+    'com.acme.fluxdown': {
+      summary: 'HLS 分片与图集下载：优先调用外部 fluxdown，缺省用 FFmpeg 无重编码封装为 MP4。',
+      tags: ['内置', '下载'], rating: 4.3, downloads: 6790, publisher: 'acme', min_kernel: '0.6.0',
+    },
+    'com.acme.gallery-dl': {
+      summary: '图站下载适配：调用本机 gallery-dl 抓取图集，路径留空则从 PATH 查找。',
+      tags: ['内置', '下载'], rating: 4.1, downloads: 3420, publisher: 'acme', min_kernel: '0.6.0',
+    },
     'com.acme.translate': {
       summary: '字幕逐句翻译，双语对照，本地优先 provider；失败只降级译文层，不阻塞播放。',
       tags: ['内置', '常用集'], rating: 4.8, downloads: 12840, publisher: 'acme', min_kernel: '0.6.0',
@@ -171,10 +187,26 @@
   let demo = $state<MarketEntry[]>([]);
   let repoLoading = $state(true);
   let repoErr = $state('');
-  let cat = $state<string | null>(null);
-  let text = $state('');
-  let sort = $state<SortBy>('rating');
-  let filter = $state<'all' | 'installed' | 'updates'>('all');
+  // 浏览条件随会话保留：视图切换卸载重挂载后仍停在原来的搜索/分类/排序/筛选。
+  const restoredQuery = get(marketQuery);
+  let cat = $state<string | null>(restoredQuery.category);
+  let text = $state(restoredQuery.text);
+  let sort = $state<SortBy>(restoredQuery.sort);
+  let filter = $state<MarketFilter>(restoredQuery.filter);
+  $effect(() => {
+    rememberMarketQuery({ category: cat, text, sort, filter });
+  });
+  // 全局搜索跳转：重置分类/筛选并写入检索词，结果立即可见。
+  $effect(() => {
+    if ($globalJump?.kind === 'market') {
+      const j = takeGlobalJump('market');
+      if (j) {
+        cat = null;
+        filter = 'all';
+        text = j.query;
+      }
+    }
+  });
   let toast = $state('');
   let toastErr = $state(false);
   /** 正在 inspect/commit 的条目 id（或 'file'）：按钮变「处理中…」并防重复点击。 */
@@ -185,6 +217,8 @@
   let installConfirmEl = $state<HTMLDivElement | null>(null);
   let uninstallConfirmEl = $state<HTMLDivElement | null>(null);
   let confirmReturn: HTMLElement | null = null;
+  /** 打开详情抽屉前的触发元素：关闭（× / Esc）后把焦点还回去，不落到 body。 */
+  let detailReturn: HTMLElement | null = null;
   /** 待二次确认的卸载目标（只可能是侧载 .fxp；内置插件不提供卸载）。 */
   let pendingUninstall = $state<PluginMeta | null>(null);
   /** 刚卸载的插件（用于「一键重装」恢复条；规格 §578 要求卸载可恢复）。 */
@@ -218,11 +252,16 @@
     toastErr = isErr;
   }
 
+  /** 仓库列表请求序号：并发刷新（挂载/安装后/重试）晚到的旧响应不许覆盖新结果。 */
+  let repoSeq = 0;
+
   async function loadRepo(): Promise<void> {
+    const seq = ++repoSeq;
     repoLoading = true;
     repoErr = '';
     try {
       const items = await bridge.sendCommand<RepoItem[]>('plugin_repo_list');
+      if (seq !== repoSeq) return;
       demo = (items ?? []).map((it) => {
         const c = INDEX_COPY[it.id];
         const localSrc = it.source === 'local';
@@ -248,9 +287,11 @@
         };
       });
     } catch (error) {
+      if (seq !== repoSeq) return;
       repoErr = errText(error);
+    } finally {
+      if (seq === repoSeq) repoLoading = false;
     }
-    repoLoading = false;
   }
 
   onMount(() => {
@@ -299,9 +340,23 @@
     return hostMap.get(e.id)?.enabled ?? false;
   }
 
-  function countOf(key: string | null): number {
+  /** 分类计数一次遍历算好：侧栏每次渲染要问 11 个键，不再各扫一遍合并数组。 */
+  let categoryCounts = $derived.by(() => {
     const all = [...demo, ...localEntries];
-    return key === null ? all.length : all.filter((e) => e.category === key).length;
+    const counts = new Map<string, number>();
+    for (const e of all) counts.set(e.category, (counts.get(e.category) ?? 0) + 1);
+    return counts;
+  });
+
+  function countOf(key: string | null): number {
+    return key === null ? demo.length + localEntries.length : (categoryCounts.get(key) ?? 0);
+  }
+
+  /** 空态「清空筛选」：搜索词/分类/筛选一起清，保留排序偏好。 */
+  function resetFilters(): void {
+    cat = null;
+    text = '';
+    filter = 'all';
   }
 
   /** 分类键归一：索引与本地索引用 snake_case，宿主 plugin_scan_all 回的是 PascalCase（PlayEngine）。 */
@@ -407,6 +462,10 @@
 
   async function act(e: MarketEntry): Promise<void> {
     if (busy) return;
+    if (pending) {
+      notify('请先处理上方的安装确认条（确认或取消），再操作其他插件', true);
+      return;
+    }
     const d = actionOf(e);
     if (d.kind === 'blocked') {
       notify(reasonText(e), true);
@@ -469,6 +528,10 @@
   /** 侧载插件卸载：宿主清注册表 + 五处落库（含配置域），重扫后从界面消失，重启不复活。 */
   /** 打开卸载确认条前记住触发按钮（确认/取消后把焦点还回去）。 */
   function askUninstall(h: PluginMeta): void {
+    if (busy || pending) {
+      notify('请先处理上方的确认条，再操作卸载', true);
+      return;
+    }
     confirmReturn = (document.activeElement as HTMLElement | null) ?? null;
     pendingUninstall = h;
   }
@@ -507,6 +570,10 @@
   async function reinstallJustUninstalled(): Promise<void> {
     const u = justUninstalled;
     if (!u || busy) return;
+    if (pending) {
+      notify('请先处理上方的安装确认条（确认或取消）', true);
+      return;
+    }
     justUninstalled = null;
     const entry = demo.find((e) => e.id === u.id);
     if (!entry) {
@@ -581,6 +648,10 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file || busy) return;
+    if (pending) {
+      notify('请先处理上方的安装确认条（确认或取消）', true);
+      return;
+    }
     if (file.size > MAX_PACKAGE_BYTES) {
       notify(`包过大：${fmtBytes(file.size)}（上限 ${fmtBytes(MAX_PACKAGE_BYTES)}）`, true);
       return;
@@ -607,6 +678,10 @@
   async function inspectPath(): Promise<void> {
     const path = fxpPath.trim();
     if (!path || busy) return;
+    if (pending) {
+      notify('请先处理上方的安装确认条（确认或取消）', true);
+      return;
+    }
     busy = 'file';
     notify('');
     try {
@@ -675,9 +750,24 @@
     cfgErr = '';
   }
 
-  function closeDetail(): void {
+  /** 记住打开详情前的触发元素：关闭后把焦点还回去，不落 body。 */
+  function rememberDetailTrigger(): void {
+    const active = document.activeElement;
+    detailReturn = active instanceof HTMLElement ? active : null;
+  }
+
+  /** 关闭详情：触发元素已随列表刷新消失时退回搜索框；gotoSideloadUpdate 自己送焦点，传 false 跳过。 */
+  function closeDetail(restoreFocus = true): void {
+    const back = restoreFocus ? detailReturn : null;
+    detailReturn = null;
     selected = null;
     resetCfg();
+    if (!restoreFocus) return;
+    if (back?.isConnected) {
+      back.focus();
+      return;
+    }
+    if (document.activeElement === document.body || document.activeElement === null) searchInput?.focus();
   }
 
   function draftDefaults(p: PluginMeta): Record<string, unknown> {
@@ -786,6 +876,7 @@
       void jumpToCfg();
       return;
     }
+    rememberDetailTrigger();
     resetCfg();
     selected = { kind: 'entry', id: e.id };
     const h = hostMap.get(e.id);
@@ -796,6 +887,7 @@
   }
 
   function openHost(p: PluginMeta, focusCfg = false): void {
+    rememberDetailTrigger();
     resetCfg();
     selected = { kind: 'host', id: p.id };
     if (hasSchema(p)) {
@@ -807,7 +899,7 @@
   /** 侧载插件没有仓库「更新」按钮：收起抽屉与筛选，把焦点送到「从文件安装」的路径入口。
    *  宿主按 mode=auto 判定同 id 更高版本 → update（保留启停）；不在这里另起一套更新逻辑。 */
   async function gotoSideloadUpdate(p: PluginMeta): Promise<void> {
-    closeDetail();
+    closeDetail(false);
     text = '';
     cat = null;
     filter = 'all';
@@ -891,7 +983,12 @@
   </div>
 
   {#if $pluginError}<div class="v-banner err" role="alert">插件注册表：{$pluginError}</div>{/if}
-  {#if repoErr}<div class="v-banner err" role="alert">本地仓库：{repoErr}</div>{/if}
+  {#if repoErr}
+    <div class="v-banner err repo-err" role="alert">
+      <span>本地仓库：{repoErr}</span>
+      <button class="ghost" onclick={() => void loadRepo()} disabled={repoLoading}>重新加载</button>
+    </div>
+  {/if}
   {#if toast}
     <div class="v-banner" class:err={toastErr} role={toastErr ? 'alert' : 'status'}>{toast}</div>
   {/if}
@@ -970,10 +1067,13 @@
           <div class="no-hit up-to-date" role="status">
             <strong>已是最新：没有可更新的插件</strong>
             <span>已安装的插件都是当前可用的最新版本。</span>
-            <button class="ghost" onclick={() => (filter = 'all')}>查看全部插件</button>
+            <button class="ghost" onclick={() => resetFilters()}>查看全部插件</button>
           </div>
         {:else}
-          <div class="no-hit">没有匹配的插件：清掉搜索词或把筛选切回「全部」。</div>
+          <div class="no-hit">
+            <span>没有匹配的插件：清掉搜索词或把筛选切回「全部」。</span>
+            <button class="ghost" onclick={() => resetFilters()}>清空筛选</button>
+          </div>
         {/if}
       {/if}
       {#each list as e (e.id)}
@@ -1125,7 +1225,7 @@
               <strong>{e.name}</strong>
               <span class="d-sub">v{e.version} · {labelOf(e.category)}</span>
             </div>
-            <button class="x" onclick={closeDetail} aria-label="关闭详情" title="关闭（Esc）">×</button>
+            <button class="x" onclick={() => closeDetail()} aria-label="关闭详情" title="关闭（Esc）">×</button>
           </header>
 
           <div class="d-badges">
@@ -1256,7 +1356,7 @@
               <strong>{p.name}</strong>
               <span class="d-sub">v{p.version} · {labelOf(m.category)}</span>
             </div>
-            <button class="x" onclick={closeDetail} aria-label="关闭详情" title="关闭（Esc）">×</button>
+            <button class="x" onclick={() => closeDetail()} aria-label="关闭详情" title="关闭（Esc）">×</button>
           </header>
 
           <div class="d-badges">
@@ -1373,7 +1473,7 @@
           </details>
         {:else}
           <p class="d-empty">插件已不在注册表里（可能刚被停用或卸载）。</p>
-          <div class="d-acts"><button class="ghost" onclick={closeDetail}>关闭</button></div>
+          <div class="d-acts"><button class="ghost" onclick={() => closeDetail()}>关闭</button></div>
         {/if}
       </div>
     {/if}
@@ -1535,7 +1635,10 @@
   .primary.danger { background: var(--warning); border-color: var(--warning); color: var(--text-on-accent); }
   /* C 主题：--warn-fg(#B37A18) 上白字仅 3.68:1；改用正文深色 #0B1220 = 5.09:1，A/B 不受影响 */
   :global([data-theme='C']) .primary.danger { color: var(--text-1); }
+  .repo-err { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .repo-err .ghost { flex: none; min-height: 30px; padding: 0 10px; }
   .no-hit { grid-column: 1 / -1; padding: 18px 14px; border: 1px dashed var(--card-border-strong); border-radius: 12px; color: var(--text-2); font-size: var(--fs-12); text-align: center; }
+  .no-hit:not(.up-to-date) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
   .no-hit.up-to-date { display: grid; justify-items: center; gap: 6px; padding: 22px 16px; }
   .no-hit.up-to-date strong { color: var(--ok-fg); font-size: var(--fs-13); font-weight: 600; }
   .no-hit.up-to-date span { max-width: 460px; font-size: var(--fs-11); line-height: 1.6; color: var(--text-2); }

@@ -9,6 +9,7 @@
 use crate::kernel::manifest::{Manifest, TrustLevel};
 use crate::kernel::zip_reader::read_zip;
 use crate::shell::market::sha256_hex;
+use std::sync::OnceLock;
 
 /// 仓库里的十三个真实 `.fxp`（id 即文件名，路径相对仓库根；编译期嵌入）。
 pub const PACKAGES: &[(&str, &[u8])] = &[
@@ -108,8 +109,16 @@ pub fn parse_manifest(bytes: &[u8]) -> Option<Manifest> {
     serde_json::from_slice::<Manifest>(&m.data).ok()
 }
 
+/// 编译期仓库列表缓存：包字节是 `include_bytes!` 静态内容，解析清单与 sha256 只需做一次；
+/// 市场每次打开/安装后刷新/按 entryId 校验排除名单都调 `list()`，不再重复解 zip。
+static LIST_CACHE: OnceLock<Vec<RepoPackageInfo>> = OnceLock::new();
+
 /// 仓库上架列表。包损坏或清单与 id 不一致的条目直接跳过（不让坏包上架）。
 pub fn list() -> Vec<RepoPackageInfo> {
+    LIST_CACHE.get_or_init(build_list).clone()
+}
+
+fn build_list() -> Vec<RepoPackageInfo> {
     let mut out = Vec::with_capacity(PACKAGES.len());
     for (id, bytes) in PACKAGES {
         let Some(m) = parse_manifest(bytes) else {
@@ -143,4 +152,23 @@ pub fn list() -> Vec<RepoPackageInfo> {
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 本地静态仓库列表缓存：静态包字节不变时复用解析/摘要结果，且与 PACKAGES 一一对应。
+    #[test]
+    fn list_is_cached_and_covers_all_embedded_packages() {
+        let first = list();
+        let second = list();
+        assert_eq!(first, second);
+        assert_eq!(first.len(), PACKAGES.len(), "每个嵌入包都要上架");
+        assert!(LIST_CACHE.get().is_some(), "首次调用后应填入 OnceLock 缓存");
+        let ids: Vec<&str> = first.iter().map(|p| p.id.as_str()).collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_eq!(ids, sorted, "仓库列表按 id 稳定排序");
+    }
 }

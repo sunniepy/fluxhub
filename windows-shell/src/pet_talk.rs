@@ -206,6 +206,7 @@ pub fn history_len() -> usize {
 }
 
 /// 清空多轮记忆（测试 / 运维复位用）。
+#[cfg(test)]
 pub fn reset_history() {
     history_lock().clear();
 }

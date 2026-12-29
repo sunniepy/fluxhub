@@ -97,4 +97,17 @@ export default ({ M, check, section }) => {
   check('original 排序不依赖入参顺序', names(v6.visible), [0, 1, 2, 3, 4]);
   check('sortItems 不改入参数组', names([...itemsExtra].reverse()), [4, 3, 2, 1, 0]);
   check('buildPlaylistView 不改入参数组', names(itemsExtra), [0, 1, 2, 3, 4]);
+
+  // 收藏筛选：与分组/搜索/分组计数同一口径；没有收藏的分组必须归零而不是回落到全量 count。
+  const favSet = new Set(['http://example.com/cctv1.m3u8', 'http://example.com/hunan.m3u8']);
+  const v7 = M.buildPlaylistView(items, groups, null, '', 'original', favSet);
+  check('收藏筛选只留收藏条目', names(v7.visible), [0, 2]);
+  check('收藏筛选 allHits', v7.allHits, 2);
+  check('收藏筛选组计数', v7.groups.map((g) => g.hits), [1, 1]);
+  const v8 = M.buildPlaylistView(items, groups, null, 'cctv', 'original', favSet);
+  check('收藏 + 搜索叠加', names(v8.visible), [0]);
+  check('收藏 + 搜索 allHits', v8.allHits, 1);
+  const noneFav = M.buildPlaylistView(items, groups, null, '', 'original', new Set(['http://none']));
+  check('无收藏组计数归零', noneFav.groups.map((g) => g.hits), [0, 0]);
+  check('无收藏组 zero=true', noneFav.groups.map((g) => g.zero), [true, true]);
 };

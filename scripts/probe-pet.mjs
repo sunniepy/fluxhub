@@ -180,12 +180,12 @@ check('exit voice farewell: host hides main, sends app.exit, waits grace before 
 
 check('pet event whitelist handled in page + shell',
   ['announce.visual', 'announce.speak.start', 'announce.speak.end', 'voice.state', 'voice.result', 'task.progress',
-    'task.done', 'playback.failed', 'live.error', 'intent.due', 'app.exit', 'app.visibility',
+    'task.done', 'playback.failed', 'live.error', 'intent.due', 'pet.preview', 'app.exit', 'app.visibility',
     'sys.passThrough', 'sys.visibility', 'sys.size', 'sys.bubble', 'sys.voice', 'sys.voiceTone', 'sys.skin', 'sys.accessory', 'sys.walk',
     'talk.reply', 'talk.error']
     .every((n) => petApp.includes(`case '${n}':`)) &&
   ['pet.quit', 'pet.visibility', 'pet.config', 'pet.reset_position', 'app.exit'].every((n) => sideIpc.includes(`name == "${n}"`)),
-  'PetApp 23 个事件分支 + 壳 5 个管道事件');
+  'PetApp 24 个事件分支 + 壳 5 个管道事件');
 
 check('pet.json defaults cover voice/visible/size/bubble/passThrough',
   mainRs.includes('"enabled": true') && mainRs.includes('"passThrough": false') &&
@@ -355,6 +355,25 @@ const allowed = [...allowBlock.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
 check('pet permissions allow-list equals #[tauri::command] functions',
   cmdFns.length >= 12 && JSON.stringify(cmdFns) === JSON.stringify(allowed),
   `commands=${cmdFns.join(',')} allow=${allowed.join(',')}`);
+
+check('pet voice UX: tone preview, adaptive bubble hold, synthesis feedback',
+  hostIpc.includes('args.get("preview").and_then(Value::as_bool)') &&
+  hostIpc.includes('send_now("pet.preview", json!({ "tone": tone }))') &&
+  petApp.includes("case 'pet.preview':") &&
+  petApp.includes('speakAloud(sample, \'pet.preview\');') &&
+  settingsView.includes("'pet_settings_set', {") && settingsView.includes('preview: true') &&
+  settingsView.includes('>试听</button>') &&
+  petApp.includes('function bubbleHoldMs(b: Bubble): number') &&
+  petApp.includes('}, bubbleHoldMs(cur));') &&
+  petApp.includes('// 合成期间就亮起嘴边声波'),
+  '设置页音色试听 pet.preview / 气泡长文案延时 / 神经合成期声波反馈');
+
+check('pet menu hierarchy: grouped sections, toggle dots, settings summary badge',
+  petApp.includes('class="menu-sep"') && petApp.includes('class="menu-row menu-toggle"') &&
+  petApp.includes('class:on={voiceOn}') && petApp.includes('class:on={bubbleOn}') &&
+  petApp.includes('class="menu-quit"') && !petApp.includes(':nth-last-child(2)') &&
+  settingsView.includes('const petSummary = $derived.by') && settingsView.includes('{petSummary}'),
+  '右键菜单分组细线 + 开关态圆点 + 退出独立成组；设置页桌宠抬头动态摘要');
 
 check('existing probe:win locked pet strings still intact',
   petApp.includes("showTransient(text || '安排已到期', '时间轴');") &&

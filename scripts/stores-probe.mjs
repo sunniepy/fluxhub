@@ -1,0 +1,604 @@
+#!/usr/bin/env node
+/**
+ * 收藏导入/设置备份/播放列表重载的纯逻辑 node 侧单测。
+ *
+ * 这三块规则（去重合并、上限溢出、坏数据隔离、重载保留选中与分组）全是纯计算，
+ * 组件里只能靠人工点击回归；这里用离线 esbuild 打包后在 node 里直接断言边界场景。
+ *
+ * 用法：`npm run probe:stores`（失败退出码非 0，可直接进 CI）
+ */
+import { bundleTsModule } from './probe/bundle.mjs';
+
+const mem = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+  setItem: (k, v) => mem.set(k, String(v)),
+  removeItem: (k) => mem.delete(k),
+  clear: () => mem.clear(),
+};
+
+const { load, cleanup } = bundleTsModule(
+  'fluxhub-stores-',
+  (src) => [
+    `export * from '${src}/lib/stores/favoritesStore';`,
+    `export * from '${src}/lib/stores/settingsBackup';`,
+    `export * from '${src}/lib/stores/playlistReload';`,
+    `export * from '${src}/lib/stores/marketSession';`,
+    `export * from '${src}/lib/stores/globalSearchModel';`,
+    `export * from '${src}/lib/stores/playlistModel';`,
+    `export * from '${src}/lib/stores/playlistLibrary';`,
+  ].join('\n'),
+);
+
+let M;
+let failed = 0;
+let checks = 0;
+function check(name, actual, expected) {
+  checks++;
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${JSON.stringify(actual)}${ok ? '' : ` ≠ ${JSON.stringify(expected)}`}`);
+}
+function section(title) {
+  console.log(`--- ${title}`);
+}
+function throws(fn, re) {
+  try {
+    fn();
+    return false;
+  } catch (e) {
+    return re ? re.test(String(e?.message ?? e)) : true;
+  }
+}
+
+let boom = null;
+try {
+  M = load();
+  let latestFavorites = [];
+  M.favorites.subscribe((v) => {
+    latestFavorites = v;
+  });
+  const getFavorites = () => latestFavorites;
+
+  section('收藏导入：旧版裸数组、重复、无效条目');
+  M.clearFavorites();
+  const r1 = M.importFavorites([
+    { url: ' http://a ', title: ' A ', addedAt: 100 },
+    { url: 'http://a', title: 'dup' },
+    { url: '', title: 'empty' },
+    null,
+    { url: 'http://b', title: '   ', addedAt: 'bad' },
+    { url: 'http://' + 'x'.repeat(4100), title: 'too-long' },
+  ]);
+  check('裸数组导入统计', [r1.added, r1.duplicate, r1.invalid, r1.overflow, r1.total], [2, 1, 3, 0, 2]);
+  const favs1 = getFavorites();
+  check('URL 去空白、标题空白回退 URL', favs1.map((f) => [f.url, f.title]), [
+    ['http://a', 'A'],
+    ['http://b', 'http://b'],
+  ]);
+  check('非法 addedAt 回退为当前时间', favs1[1].addedAt > 0, true);
+  check('落盘到 localStorage', JSON.parse(mem.get('fluxhub.player.favorites')).length, 2);
+
+  section('收藏导入：带壳备份去重合并，不清空现有收藏');
+  const r2 = M.importFavorites({
+    app: 'FluxHub',
+    kind: 'player-favorites',
+    version: 1,
+    favorites: [
+      { url: 'http://a', title: 'A again' },
+      { url: 'http://c', title: 'C', addedAt: 500 },
+    ],
+  });
+  check('合并统计', [r2.added, r2.duplicate, r2.invalid, r2.overflow, r2.total], [1, 1, 0, 0, 3]);
+  check('现有收藏保留且新条目追加', getFavorites().map((f) => f.url), ['http://a', 'http://b', 'http://c']);
+
+  section('收藏导入：300 条上限与溢出');
+  M.clearFavorites();
+  const many = Array.from({ length: 305 }, (_, i) => ({ url: `http://u/${i}`, title: `T${i}` }));
+  const r3 = M.importFavorites(many);
+  check('超上限计数', [r3.added, r3.duplicate, r3.invalid, r3.overflow, r3.total], [300, 0, 0, 5, 300]);
+  const r4 = M.importFavorites([{ url: 'http://u/0', title: 'dup' }, { url: 'http://new', title: 'N' }]);
+  check('已满时重复计入 duplicate、新条目计入 overflow', [r4.added, r4.duplicate, r4.overflow, r4.total], [0, 1, 1, 300]);
+
+  section('收藏导入：坏结构整份拒绝（不修改现有收藏）');
+  check('缺 favorites 数组抛错', throws(() => M.importFavorites({ foo: 1 }), /favorites/), true);
+  check('null 抛错', throws(() => M.importFavorites(null), /favorites/), true);
+  check('字符串抛错', throws(() => M.importFavorites('oops'), /favorites/), true);
+  check('坏结构后收藏仍为 300 条', getFavorites().length, 300);
+
+  section('收藏导出：文件可识别且可回导');
+  const exported = JSON.parse(M.exportFavoritesJson());
+  check('导入结果提示（含明细）', M.favoritesImportNote({ added: 2, duplicate: 1, invalid: 2, overflow: 1, total: 5 }), '已导入 2 条收藏（跳过重复 1 / 跳过无效 2 / 超出上限 1），共 5 条');
+  check('导入结果提示（未新增）', M.favoritesImportNote({ added: 0, duplicate: 3, invalid: 0, overflow: 0, total: 4 }), '未新增收藏（跳过重复 3）');
+  check('导出文件名元信息', [exported.app, exported.kind, exported.version, exported.favorites.length], [
+    'FluxHub',
+    'player-favorites',
+    1,
+    300,
+  ]);
+  M.clearFavorites();
+  const r5 = M.importFavorites(exported);
+  check('导出文件回导', [r5.added, r5.total], [300, 300]);
+
+  section('设置备份：构建剥掉本机最近导入，附带收藏');
+  const rawSettings = {
+    appearance: { theme: 'B' },
+    playback: { mode: 'embedded', relay: true },
+    playlist: { recents: ['C:\\Users\\me\\private.m3u'], favOnly: true },
+    voice: { announcements: { enabled: true } },
+  };
+  const backup = M.buildSettingsBackup(
+    rawSettings,
+    [{ url: 'http://a', title: 'A', addedAt: 1 }, { url: 'http://b', title: 'B', addedAt: 2 }],
+    '9.9.9',
+    '2026-12-29T00:00:00.000Z',
+  );
+  check('备份标识', [backup.app, backup.kind, backup.version, backup.exportedAt], [
+    'FluxHub',
+    'settings',
+    '9.9.9',
+    '2026-12-29T00:00:00.000Z',
+  ]);
+  check('导出清空最近导入', backup.settings.playlist, { recents: [], favOnly: true });
+  check('不修改原设置对象', rawSettings.playlist.recents.length, 1);
+  check('附带收藏数组', backup.favorites.map((f) => f.url), ['http://a', 'http://b']);
+
+  section('设置备份：解析校验与旧格式兼容');
+  const p1 = M.parseSettingsBackup(JSON.parse(JSON.stringify(backup)));
+  check('解析出设置组', p1.groups, ['appearance', 'playback', 'playlist', 'voice']);
+  check('解析出收藏', p1.favorites?.length, 2);
+  check('收藏格式合法标记', p1.favoritesInvalid, false);
+  check('载荷保留设置且无 recents', [p1.payload.appearance.theme, p1.payload.playlist.favOnly, 'recents' in p1.payload.playlist], [
+    'B',
+    true,
+    false,
+  ]);
+  const bare = M.parseSettingsBackup({ appearance: { theme: 'A' }, playback: {} });
+  check('旧版裸设置对象兼容', [bare.groups, bare.favorites, bare.favoritesInvalid], [['appearance', 'playback'], null, false]);
+  const badFav = M.parseSettingsBackup({
+    settings: { appearance: { theme: 'C' }, playback: {} },
+    favorites: 'not-an-array',
+  });
+  check('收藏字段坏掉只标记跳过，设置仍可导入', [badFav.favorites, badFav.favoritesInvalid, badFav.payload.appearance.theme], [
+    null,
+    true,
+    'C',
+  ]);
+  check('坏设置文件拒绝', throws(() => M.parseSettingsBackup({ settings: { foo: 1 } }), /appearance/), true);
+  check('数组/空值拒绝', [throws(() => M.parseSettingsBackup([])), throws(() => M.parseSettingsBackup(null))], [true, true]);
+
+  section('设置备份 + 收藏合并：坏数据不覆盖现有收藏');
+  M.clearFavorites();
+  M.importFavorites([{ url: 'http://a', title: 'A' }]);
+  const p2 = M.parseSettingsBackup({
+    settings: { appearance: { theme: 'B' }, playback: {} },
+    favorites: [{ url: 'http://a' }, { url: 'http://b', title: 'B' }, null, { url: '' }],
+  });
+  const merged = M.importFavorites(p2.favorites);
+  check('合并统计', [merged.added, merged.duplicate, merged.invalid, merged.total], [1, 1, 2, 2]);
+  check('现有收藏未被清空', getFavorites().map((f) => f.url), ['http://a', 'http://b']);
+
+  section('设置备份：文件体积边界');
+  check('大小上限 2MB', M.SETTINGS_BACKUP_MAX_BYTES, 2 * 1024 * 1024);
+  check('空文件与临界值放行', [M.settingsBackupSizeError(0), M.settingsBackupSizeError(M.SETTINGS_BACKUP_MAX_BYTES)], [null, null]);
+  check('超限拒绝并给出明确文案', M.settingsBackupSizeError(M.SETTINGS_BACKUP_MAX_BYTES + 1), '文件过大（设置备份应小于 2MB）');
+
+  section('播放列表重载：URL 差异与状态保留');
+  const item = (index, url, group) => ({ index, id: String(index), title: `T${index}`, url, group, logo: null });
+  const prevItems = [item(0, 'http://a', '央视'), item(1, 'http://b', '央视'), item(2, 'http://c', '卫视')];
+  const nextItems = [item(0, 'http://b', '央视'), item(1, 'http://c', '卫视'), item(2, 'http://d', '卫视')];
+  check('URL 级新增/移除', M.diffPlaylistUrls(prevItems, nextItems), { added: 1, removed: 1 });
+  check('内容相同无差异', M.diffPlaylistUrls(prevItems, prevItems), { added: 0, removed: 0 });
+
+  const plan1 = M.planPlaylistReload(
+    { items: prevItems, group: '央视', selectedUrl: 'http://c', deselected: false },
+    { items: nextItems, groups: [{ name: '央视', count: 1 }, { name: '卫视', count: 2 }], count: 3 },
+  );
+  check('保留仍存在的分组', plan1.group, '央视');
+  check('按 URL 找回选中（序号随新列表变化）', plan1.selectedIndex, 1);
+  check('差异提示', plan1.notice, '已重新加载：3 条（新增 +1 / 移除 -1）');
+
+  const plan2 = M.planPlaylistReload(
+    { items: prevItems, group: '已删除分组', selectedUrl: 'http://gone', deselected: false },
+    { items: nextItems, groups: [{ name: '卫视', count: 3 }], count: 3 },
+  );
+  check('分组消失回全部', plan2.group, null);
+  check('选中 URL 消失回第一条', plan2.selectedIndex, 0);
+
+  const plan3 = M.planPlaylistReload(
+    { items: prevItems, group: null, selectedUrl: 'http://gone', deselected: true },
+    { items: nextItems, groups: [{ name: '卫视', count: 3 }], count: 3 },
+  );
+  check('主动取消选中时不落回第一条', plan3.selectedIndex, null);
+  check('无变化提示', M.planPlaylistReload(
+    { items: nextItems, group: null, selectedUrl: 'http://b', deselected: false },
+    { items: nextItems, groups: [{ name: '卫视', count: 3 }], count: 3 },
+  ).notice, '已重新加载：3 条（内容无变化）');
+  check('空新列表不选中', M.planPlaylistReload(
+    { items: prevItems, group: null, selectedUrl: 'http://a', deselected: false },
+    { items: [], groups: [], count: 0 },
+  ).selectedIndex, null);
+  check('规划不修改旧列表', prevItems.length, 3);
+
+  section('插件市场会话：浏览条件归一化、写入与重置');
+  const defaultQuery = { category: null, text: '', sort: 'rating', filter: 'all' };
+  check('默认条件', M.defaultMarketQuery(), defaultQuery);
+  check('坏结构回默认', [
+    M.normalizeMarketQuery(null),
+    M.normalizeMarketQuery('oops'),
+    M.normalizeMarketQuery([1, 2]),
+  ], [defaultQuery, defaultQuery, defaultQuery]);
+  check('未知排序/筛选回默认、空白分类回 null', M.normalizeMarketQuery({
+    category: '   ', text: '字幕', sort: 'hot', filter: 'weird',
+  }), { category: null, text: '字幕', sort: 'rating', filter: 'all' });
+  check('合法条件保留并裁分类空白', M.normalizeMarketQuery({
+    category: ' source_provider ', text: 'TV', sort: 'downloads', filter: 'installed',
+  }), { category: 'source_provider', text: 'TV', sort: 'downloads', filter: 'installed' });
+  let latestMarketQuery = M.defaultMarketQuery();
+  const unsubMarket = M.marketQuery.subscribe((v) => {
+    latestMarketQuery = v;
+  });
+  M.rememberMarketQuery({ category: 'translate_provider', text: ' 字幕 ', sort: 'name', filter: 'updates' });
+  check('remember 写入归一化结果（文本原样保留）', latestMarketQuery, {
+    category: 'translate_provider', text: ' 字幕 ', sort: 'name', filter: 'updates',
+  });
+  M.resetMarketQuery();
+  check('reset 清筛选与分类、保留排序偏好', latestMarketQuery, {
+    category: null, text: '', sort: 'name', filter: 'all',
+  });
+  M.rememberMarketQuery({ category: 123, text: 5, sort: 'bad', filter: 'bad' });
+  check('非法字段回默认值', latestMarketQuery, defaultQuery);
+  unsubMarket();
+
+  section('全局搜索模型：多词 AND、标题优先、分组与截断');
+  const ge = (key, kind, title, subtitle, action = { type: 'source' }) => ({
+    key, kind, title, subtitle, search: `${title} ${subtitle}`.toLowerCase(), action,
+  });
+  const entries = [
+    ge('v:settings', 'view', '设置', '系统 · 外观 / 播放', { type: 'view', view: 'settings' }),
+    ge('s:voice', 'setting', '语音播报开关', '设置 · 语音播报', { type: 'settings', groupId: 'grp-voice' }),
+    ge('p:0', 'playlist', 'CCTV-1 综合', '央视 · http://a', { type: 'playlist', query: 'CCTV-1' }),
+    ge('e:1', 'epg', '新闻联播', 'CCTV-1 综合 · 19:00–19:30', { type: 'epg', channelId: 'c1', startMs: 1 }),
+  ];
+  check('空查询返回空结果', M.searchGlobal(entries, '   '), { groups: [], total: 0, shown: 0, terms: [] });
+  const gs1 = M.searchGlobal(entries, 'cctv');
+  check('大小写不敏感且分类按 KIND_ORDER 排', [gs1.total, gs1.groups.map((g) => g.kind), gs1.shown], [2, ['playlist', 'epg'], 2]);
+  const gs2 = M.searchGlobal(entries, 'cctv 新闻');
+  check('多词 AND 过滤', [gs2.total, gs2.groups.map((g) => g.kind), gs2.groups[0]?.items[0]?.key], [1, ['epg'], 'e:1']);
+  const gs3 = M.searchGlobal(entries, '设置');
+  check('视图精确命中优先且设置分类仍保留', [
+    gs3.groups[0].items.map((x) => x.key),
+    gs3.groups[1]?.items.map((x) => x.key),
+  ], [['v:settings'], ['s:voice']]);
+  check('动作与 terms 保留', [gs3.groups[0].items[0].action.type, gs3.groups[1].items[0].action.groupId, gs3.terms], ['view', 'grp-voice', ['设置']]);
+  const gsMany = Array.from({ length: 10 }, (_, i) => ge(`p:${i}`, 'playlist', `频道 ${i}`, '测试', { type: 'playlist', query: `频道 ${i}` }));
+  const gs4 = M.searchGlobal(gsMany, '频道', 3);
+  check('分类截断与总数分离', [gs4.total, gs4.shown, gs4.groups[0].items.length], [10, 3, 3]);
+  const settingGroups = [...new Set(M.SETTINGS_SEARCH_INDEX.map((s) => s.groupId))];
+  check('设置索引覆盖 8 个分组且条目齐全', [M.SETTINGS_SEARCH_INDEX.length >= 28, settingGroups.length], [true, 8]);
+  check('索引顺序固定包含 10 个分类', [M.KIND_ORDER.length, M.KIND_ORDER[0], M.KIND_ORDER[M.KIND_ORDER.length - 1]], [10, 'view', 'book']);
+  const gs5 = M.searchGlobal(gsMany, '频道', 3, 'playlist');
+  check('指定分类展开后放宽到 100 条上限', [gs5.total, gs5.shown, gs5.groups[0].items.length], [10, 10, 10]);
+  const recentRaw = [' 体育 ', '体育', 'CCTV', 'cctv', '', 3, null, 'a'.repeat(70), '备份', '下载', '节目', '插件', '阅读'];
+  const rec = M.normalizeRecentQueries(recentRaw);
+  check('最近搜索归一化：去空/去重/截断/上限 6', [rec.length, rec[0], rec[1], rec[2], new Set(rec).size], [6, '体育', 'CCTV', 'a'.repeat(60), 6]);
+  check('最近搜索置顶去重', [
+    M.pushRecentQuery(['cctv', '备份'], '  CCTV ').join('|'),
+    M.pushRecentQuery([], '   '),
+    M.pushRecentQuery(['1', '2', '3', '4', '5', '6'], '7').length,
+  ], ['CCTV|备份', [], 6]);
+  check('非数组最近搜索回空', M.normalizeRecentQueries('bad'), []);
+
+  section('收藏结果定位：按 URL 精确命中 / 回退标题筛选 / 空列表');
+  const favItems = [
+    { index: 0, id: 'a', title: '频道 A', url: 'http://a', group: '默认', logo: null },
+    { index: 7, id: 'b', title: '频道 B', url: 'http://b', group: '默认', logo: null },
+  ];
+  check('按 URL 命中原 index 且不改标题查询', M.planFavoriteJump(favItems, 'http://b', '频道 B'), {
+    mode: 'url', index: 7, query: '', notice: '已定位收藏：频道 B',
+  });
+  check('收藏改名仍按 URL 命中', M.planFavoriteJump(favItems, ' http://b ', '我的新收藏名'), {
+    mode: 'url', index: 7, query: '', notice: '已定位收藏：我的新收藏名',
+  });
+  check('URL 不在列表时回退按标题筛选并提示', M.planFavoriteJump(favItems, 'http://missing', '收藏 X'), {
+    mode: 'filter', index: null, query: '收藏 X',
+    notice: '当前播放列表未包含该收藏地址，已按标题筛选：收藏 X',
+  });
+  check('未导入播放列表返回空计划', M.planFavoriteJump(null, 'http://a', '收藏 A'), {
+    mode: 'empty', index: null, query: '', notice: '',
+  });
+
+  section('我的播放列表：来源名、坏数据归一化、去重与上限');
+  check('来源路径取末段（兼容斜杠/反斜杠/尾分隔符）', [
+    M.librarySourceName('D:\\Media\\Movies\\'),
+    M.librarySourceName('/home/me/tv.m3u'),
+    M.librarySourceName('  '),
+  ], ['Movies', 'tv.m3u', '未命名播放列表']);
+  check('类型标签', [M.libraryKindLabel('m3u'), M.libraryKindLabel('local')], ['M3U 文件', '本地目录']);
+  const norm = M.normalizeLibrary([
+    null,
+    'oops',
+    { kind: 'bad', source: 'x' },
+    { kind: 'm3u', source: '' },
+    { id: 'a', kind: 'm3u', source: ' D:\\a.m3u ', name: '  我的源  ', addedAt: 10, lastCount: 3 },
+    { id: 'b', kind: 'm3u', source: 'D:\\a.m3u', name: '重复', addedAt: 99 },
+    { id: 'c', kind: 'local', source: 'D:\\Media', addedAt: 20, lastOpenedAt: 50, lastCount: -1, lastError: ' 失败原因 ' },
+    { id: 'd', kind: 'local', source: 'E:\\Old', addedAt: 5, lastOpenedAt: 'bad', lastCount: 'bad' },
+  ]);
+  check('坏项丢弃、重复来源只留首条', norm.map((e) => [e.id, e.kind, e.source]), [
+    ['c', 'local', 'D:\\Media'],
+    ['a', 'm3u', 'D:\\a.m3u'],
+    ['d', 'local', 'E:\\Old'],
+  ]);
+  check('名称回退路径名、坏计数/时间归一化', [
+    norm[0].lastCount,
+    norm[0].lastError,
+    norm[1].name,
+    norm[2].name,
+    norm[2].lastOpenedAt,
+    norm[2].lastCount,
+  ], [null, '失败原因', '我的源', 'Old', null, null]);
+  const manyLib = Array.from({ length: 25 }, (_, i) => ({ id: `i${i}`, kind: 'm3u', source: `D:\\f${i}.m3u`, addedAt: i }));
+  const capped = M.normalizeLibrary(manyLib);
+  check('按最近打开/添加降序并截断 20', [capped.length, capped[0].id, capped[19].id, M.LIBRARY_MAX], [20, 'i24', 'i5', 20]);
+
+  section('我的播放列表：新增/更新/重命名/失效/计数同步');
+  const before = M.normalizeLibrary([{ id: 'keep', kind: 'm3u', source: 'D:\\a.m3u', name: '自定义名', addedAt: 1, lastCount: 9, lastError: '旧错' }]);
+  const added = M.upsertLibraryEntry(before, { kind: 'local', source: 'D:\\Media', name: '电影', count: 12 }, { now: 100, id: 'n1' });
+  check('新增条目置顶并带条数', [added.map((e) => e.id), added[0].lastCount, added[0].name, added[0].lastOpenedAt], [
+    ['n1', 'keep'], 12, '电影', 100,
+  ]);
+  const updated = M.upsertLibraryEntry(added, { kind: 'm3u', source: 'D:\\a.m3u', count: 4 }, { now: 200 });
+  check('同来源更新保留 id/自定义名、清错误并置顶', [
+    updated.map((e) => e.id), updated[0].name, updated[0].lastCount, updated[0].lastError, updated[0].lastOpenedAt,
+  ], [['keep', 'n1'], '自定义名', 4, null, 200]);
+  check('空白来源不新增', M.upsertLibraryEntry(updated, { kind: 'm3u', source: '   ' }, { now: 300 }).length, 2);
+  check('重命名裁剪空白与截断、空名不改', [
+    M.renameLibraryEntry(updated, 'keep', '  新名字  ')[0].name,
+    M.renameLibraryEntry(updated, 'keep', 'x'.repeat(60))[0].name.length,
+    M.renameLibraryEntry(updated, 'keep', '   ')[0].name,
+    M.renameLibraryEntry(updated, 'missing', 'Z').length,
+  ], ['新名字', 40, '自定义名', 2]);
+  check('移除只删记录', M.removeLibraryEntry(updated, 'keep').map((e) => e.id), ['n1']);
+  const opened = M.markLibraryOpened(updated, 'n1', null, 400);
+  check('打开记录置顶并保留旧条数（空计数不覆盖）', [opened[0].id, opened[0].lastCount, opened[0].lastOpenedAt, opened[0].lastError], ['n1', 12, 400, null]);
+  const failed = M.markLibraryFailed(opened, 'n1', '  文件不存在  ');
+  check('标记失效保留其他条目', [failed[0].lastError, failed[1].lastError], ['文件不存在', null]);
+  const synced = M.syncLibraryCount(failed, 'local', 'D:\\Media', 7);
+  check('同步条数只更新已有条目并清错误、不新增', [synced.length, synced[0].lastCount, synced[0].lastError], [2, 7, null]);
+  check('同步未收录来源不新增', M.syncLibraryCount(synced, 'm3u', 'D:\\ghost.m3u', 1).length, 2);
+
+  section('我的播放列表：store 写入落盘与编辑动作');
+  M.playlistLibrary.set([]);
+  let latestLibrary = [];
+  const unsubLib = M.playlistLibrary.subscribe((v) => {
+    latestLibrary = v;
+  });
+  M.savePlaylistToLibrary({ kind: 'm3u', source: 'D:\\live.m3u', count: 3 });
+  check('保存后 store 与 localStorage 同步', [
+    latestLibrary.length,
+    latestLibrary[0].source,
+    latestLibrary[0].lastCount,
+    JSON.parse(mem.get(M.LIBRARY_STORAGE_KEY)).length,
+  ], [1, 'D:\\live.m3u', 3, 1]);
+  M.renamePlaylistInLibrary(latestLibrary[0].id, '直播源');
+  check('重命名写入 store', latestLibrary[0].name, '直播源');
+  M.syncPlaylistLibraryCount('m3u', 'D:\\live.m3u', 8);
+  check('重新加载同步条数写入 store', latestLibrary[0].lastCount, 8);
+  M.markPlaylistLibraryFailed(latestLibrary[0].id, '源不可用');
+  check('失效标记写入 store', latestLibrary[0].lastError, '源不可用');
+  M.markPlaylistLibraryOpened(latestLibrary[0].id, 6);
+  check('打开成功清错误并刷新条数', [latestLibrary[0].lastError, latestLibrary[0].lastCount], [null, 6]);
+  M.deletePlaylistFromLibrary(latestLibrary[0].id);
+  check('移除记录清空落盘', [latestLibrary.length, JSON.parse(mem.get(M.LIBRARY_STORAGE_KEY)).length], [0, 0]);
+  unsubLib();
+
+  section('我的播放列表：订阅地址、敏感参数与上限淘汰反馈');
+  check('URL 识别只认 http(s)', [
+    M.isPlaylistUrl('https://a.com/x.m3u'),
+    M.isPlaylistUrl(' http://b/x '),
+    M.isPlaylistUrl('ftp://a/x.m3u'),
+    M.isPlaylistUrl('D:\\a.m3u'),
+  ], [true, true, false, false]);
+  check('URL 默认名取路径末段并去 query/hash/编码', [
+    M.librarySourceName('https://iptv.example.com/sub/china.m3u?token=abc#top'),
+    M.librarySourceName('https://iptv.example.com/'),
+    M.librarySourceName('https://iptv.example.com/live/%E5%A4%AE%E8%A7%86.m3u8?x=1'),
+  ], ['china.m3u', 'iptv.example.com', '央视.m3u8']);
+  check('敏感地址判定：查询 token/key/auth 与 userinfo', [
+    M.isSensitivePlaylistUrl('https://a.com/x.m3u?token=abc'),
+    M.isSensitivePlaylistUrl('https://a.com/x.m3u?user=1&key=abc'),
+    M.isSensitivePlaylistUrl('https://user:pass@a.com/x.m3u'),
+    M.isSensitivePlaylistUrl('https://a.com/live/china.m3u?group=1'),
+    M.isSensitivePlaylistUrl('D:\\live.m3u?token=abc'),
+  ], [true, true, true, false, false]);
+  check('类型标签含订阅地址', [
+    M.libraryKindLabel('url'),
+    M.libraryKindLabel('local'),
+    M.libraryKindLabel('m3u'),
+  ], ['订阅地址', '本地目录', 'M3U 文件']);
+  check('坏 URL 类型被丢弃/拒绝', [
+    M.normalizeLibrary([{ kind: 'url', source: 'not-a-url' }, { kind: 'url', source: 'https://a.com/x.m3u' }]).length,
+    M.upsertLibraryEntry([], { kind: 'url', source: 'ftp://a/x.m3u' }).length,
+  ], [1, 0]);
+  const fullLibrary = Array.from({ length: 20 }, (_, i) => ({
+    id: `old-${i}`,
+    kind: 'm3u',
+    source: `D:\\old-${i}.m3u`,
+    name: `旧${i}`,
+    addedAt: i + 1,
+    lastOpenedAt: i + 1,
+    lastCount: 1,
+    lastError: null,
+  }));
+  M.playlistLibrary.set(fullLibrary);
+  let latestEvict = [];
+  const unsubEvict = M.playlistLibrary.subscribe((v) => {
+    latestEvict = v;
+  });
+  const evictResult = M.savePlaylistToLibrary({ kind: 'url', source: 'https://new.com/a.m3u', count: 2 });
+  const evictResult2 = M.savePlaylistToLibrary({ kind: 'url', source: 'https://new.com/a.m3u', count: 5 });
+  check('上限 20 新增淘汰最久未打开并回报', [
+    evictResult.created,
+    evictResult.evicted,
+    evictResult2.created,
+    evictResult2.evicted,
+    latestEvict.length,
+    latestEvict[0].source,
+    latestEvict[0].lastCount,
+  ], [true, '旧0', false, null, 20, 'https://new.com/a.m3u', 5]);
+  check('淘汰后旧0不在库中', latestEvict.some((e) => e.id === 'old-0'), false);
+  unsubEvict();
+
+  section('我的播放列表：备份导出、合并导入与上限');
+  const backupEntries = M.normalizeLibrary([
+    { id: 'keep', kind: 'm3u', source: 'D:\\a.m3u', name: 'A 源', addedAt: 10, lastOpenedAt: 20, lastCount: 5, lastError: null },
+  ]);
+  const bk = M.buildLibraryBackup(backupEntries, '1.2.3', '2026-12-29T01:02:03.000Z');
+  check('备份文件标识与条目副本', [
+    bk.app,
+    bk.kind,
+    bk.version,
+    bk.exportedAt,
+    bk.entries.length,
+    bk.entries[0] !== backupEntries[0],
+  ], ['FluxHub', 'playlist-library', '1.2.3', '2026-12-29T01:02:03.000Z', 1, true]);
+  const merged1 = M.mergeLibraryEntries(backupEntries, [
+    { id: 'keep', kind: 'm3u', source: 'D:\\a.m3u', name: '重复' },
+    { id: 'x', kind: 'url', source: 'https://demo.local/live.m3u', name: '订阅', addedAt: 30, lastOpenedAt: 40, lastCount: 3 },
+    { id: 'x', kind: 'local', source: 'E:\\媒体', name: '目录', addedAt: 5, lastOpenedAt: null, lastCount: 1 },
+    null,
+    { kind: 'bad', source: 'x' },
+    { kind: 'url', source: 'ftp://bad/x' },
+    { kind: 'm3u', source: '   ' },
+  ]);
+  check('合并统计：重复/无效跳过，id 冲突自动分配', [
+    merged1.added,
+    merged1.duplicate,
+    merged1.invalid,
+    merged1.overflow,
+    merged1.list.length,
+  ], [2, 1, 4, 0, 3]);
+  check('已有条目不被覆盖、导入条目按最近打开排序、id 唯一', [
+    merged1.list.find((e) => e.source === 'D:\\a.m3u').name,
+    merged1.list.map((e) => e.name),
+    new Set(merged1.list.map((e) => e.id)).size,
+  ], ['A 源', ['订阅', 'A 源', '目录'], 3]);
+  check('合并接受裸数组与备份壳', [
+    M.mergeLibraryEntries([], {
+      app: 'FluxHub',
+      kind: 'playlist-library',
+      entries: [{ kind: 'm3u', source: 'F:\\x.m3u' }],
+    }).added,
+    throws(() => M.mergeLibraryEntries([], { foo: 1 }), /entries/),
+  ], [1, true]);
+  check('导入/恢复仍只认带壳备份（裸数组拒绝且不改现有库）', [
+    throws(() => M.importPlaylistLibrary([{ kind: 'm3u', source: 'G:\\x.m3u' }]), /JSON 对象/),
+    throws(() => M.restorePlaylistLibrary([{ kind: 'm3u', source: 'G:\\x.m3u' }]), /JSON 对象/),
+    M.playlistLibrary && JSON.parse(mem.get(M.LIBRARY_STORAGE_KEY) ?? '[]').some((e) => e.source === 'G:\\x.m3u'),
+  ], [true, true, false]);
+  const nearFull = Array.from({ length: 19 }, (_, i) => ({
+    id: `f${i}`,
+    kind: 'm3u',
+    source: `D:\\f${i}.m3u`,
+    name: `F${i}`,
+    addedAt: i + 1,
+    lastOpenedAt: i + 1,
+    lastCount: 1,
+    lastError: null,
+  }));
+  const mergedOver = M.mergeLibraryEntries(
+    nearFull,
+    Array.from({ length: 3 }, (_, i) => ({ kind: 'local', source: `E:\\dir${i}`, addedAt: 100 + i })),
+  );
+  check('已有条目接近上限时只补空位、其余计 overflow', [
+    mergedOver.added,
+    mergedOver.overflow,
+    mergedOver.list.length,
+    mergedOver.list.some((e) => e.source === 'D:\\f0.m3u'),
+  ], [1, 2, 20, true]);
+  check('导入提示文案', [
+    M.libraryImportNote({ added: 2, duplicate: 1, invalid: 2, overflow: 1, total: 5 }),
+    M.libraryImportNote({ added: 0, duplicate: 2, invalid: 0, overflow: 0, total: 3 }),
+  ], [
+    '已导入 2 个播放列表来源（跳过重复 1 / 跳过无效 2 / 超出上限 1），共 5 个',
+    '未新增播放列表来源（跳过重复 2）',
+  ]);
+
+  section('我的播放列表：store 合并导入落盘与设置备份元数据');
+  M.playlistLibrary.set(M.normalizeLibrary([{ id: 'keep', kind: 'm3u', source: 'D:\\a.m3u', name: 'A 源', addedAt: 10 }]));
+  check('坏结构导入抛错且不改现有库', throws(() => M.importPlaylistLibrary({ foo: 1 }), /entries/), true);
+  let afterImport = [];
+  const unsubImp = M.playlistLibrary.subscribe((v) => {
+    afterImport = v;
+  });
+  const impRes = M.importPlaylistLibrary(M.buildLibraryBackup([
+    { id: 'new1', kind: 'url', source: 'https://demo.local/live.m3u', name: '订阅', addedAt: 50, lastOpenedAt: 60, lastCount: 4, lastError: null },
+    { id: 'dup', kind: 'm3u', source: 'D:\\a.m3u', name: '重复' },
+  ], '1.0.0'));
+  check('导入合并结果与落盘', [
+    impRes.added,
+    impRes.duplicate,
+    impRes.invalid,
+    impRes.total,
+    afterImport.length,
+    JSON.parse(mem.get(M.LIBRARY_STORAGE_KEY)).length,
+  ], [1, 1, 0, 2, 2, 2]);
+  check('设置备份附带播放列表来源元数据', (() => {
+    const b = M.buildSettingsBackup(
+      { appearance: { theme: 'B' }, playback: {}, playlist: { recents: ['D:\\r.m3u'] } },
+      [],
+      '9.9.9',
+      '2026-12-29T00:00:00.000Z',
+      afterImport,
+    );
+    const p = M.parseSettingsBackup(JSON.parse(JSON.stringify(b)));
+    return [b.playlistLibrary.length, b.playlistLibrary[0].source, p.playlistLibrary?.length, p.playlistLibraryInvalid];
+  })(), [2, 'https://demo.local/live.m3u', 2, false]);
+  check('设置备份旧文件/坏库字段兼容', (() => {
+    const old = M.parseSettingsBackup({ settings: { appearance: {}, playback: {} }, favorites: [] });
+    const bad = M.parseSettingsBackup({ settings: { appearance: {}, playback: {} }, playlistLibrary: 'oops' });
+    return [old.playlistLibrary, old.playlistLibraryInvalid, bad.playlistLibrary, bad.playlistLibraryInvalid];
+  })(), [null, false, null, true]);
+  unsubImp();
+
+  section('我的播放列表：导出明文确认、覆盖影响与恢复提示');
+  const exportList = M.normalizeLibrary([
+    { id: 'a', kind: 'm3u', source: 'D:\\a.m3u', name: '本地源', addedAt: 1 },
+    { id: 'b', kind: 'url', source: 'https://a.com/x.m3u?token=abc', name: '带令牌', addedAt: 2 },
+    { id: 'c', kind: 'url', source: 'https://a.com/y.m3u', name: '普通订阅', addedAt: 3 },
+  ]);
+  check('敏感地址计数只算带 token/密钥的订阅地址', M.sensitiveLibraryCount(exportList), 1);
+  check('导出提示：含明文 token 时明确告知妥善保管', M.libraryExportNote(exportList),
+    '已导出我的播放列表：3 个来源（含 1 个 token/密钥地址明文，请妥善保管）→ fluxhub-playlists.json');
+  check('导出提示：无敏感地址时常规口径', M.libraryExportNote(exportList.filter((e) => e.name !== '带令牌')),
+    '已导出我的播放列表：2 个来源 → fluxhub-playlists.json');
+  const restorePlan = M.planRestoreLibrary({
+    app: 'FluxHub',
+    kind: 'playlist-library',
+    entries: [
+      { id: 'a', kind: 'm3u', source: 'D:\\a.m3u', name: '本地源' },
+      { id: 'd', kind: 'local', source: 'E:\\媒体', name: '新目录' },
+    ],
+  });
+  const impact = M.libraryReplaceImpact(exportList, restorePlan.list);
+  check('覆盖影响：保留交集、列出将被移除的来源名', [impact.kept, impact.dropped, impact.droppedNames], [1, 2, ['普通订阅', '带令牌']]);
+  check('覆盖影响：完全重叠时不移除', M.libraryReplaceImpact(exportList, exportList), { kept: 3, dropped: 0, droppedNames: [] });
+  check('恢复提示：含跳过计数', M.libraryRestoreNote({ imported: 2, duplicate: 1, invalid: 0, overflow: 0, list: [] }),
+    '我的播放列表已按备份恢复：2 个来源（跳过重复 1），现有库已替换（源文件未删除）');
+  check('恢复提示：无跳过时简洁', M.libraryRestoreNote({ imported: 1, duplicate: 0, invalid: 0, overflow: 0, list: [] }),
+    '我的播放列表已按备份恢复：1 个来源，现有库已替换（源文件未删除）');
+  check('恢复提示：无效/超限也计入明细', M.libraryRestoreNote({ imported: 1, duplicate: 0, invalid: 2, overflow: 1, list: [] }),
+    '我的播放列表已按备份恢复：1 个来源（跳过无效 2 / 超出上限 1），现有库已替换（源文件未删除）');
+} catch (e) {
+  boom = e;
+}
+
+cleanup();
+if (boom) {
+  console.error(boom?.stack ?? boom);
+  console.log(`\n${failed + 1} FAILED（用例抛出异常，未跑完）`);
+  process.exit(1);
+}
+console.log(failed === 0 ? `\nALL PASS（${checks} 项）` : `\n${failed} FAILED（${checks} 项）`);
+process.exit(failed === 0 ? 0 : 1);

@@ -29,6 +29,15 @@
   import PlaybackDeniedNotice from './lib/components/PlaybackDeniedNotice.svelte';
   import { installRemote, showOsd, showOsdLevel, cancelVoiceForPlayback } from './lib/stores/remote';
   import { chronoSearchRequest } from './lib/stores/chronoSearch';
+  import { globalSearchIndex, epgSearchEntries, ensureMarketSearchRepo, requestGlobalJump, type GlobalAction, type GlobalEntry } from './lib/stores/globalSearch';
+  import { epgChannels, epgProgrammes } from './lib/stores/epgStore';
+  import {
+    DEFAULT_SEARCH_LIMIT, KIND_META, KIND_ORDER, normalizeRecentQueries, pushRecentQuery, searchGlobal,
+    type GlobalKind,
+  } from './lib/stores/globalSearchModel';
+  import { createHighlighter } from './lib/stores/playlistModel';
+  import { requestReader } from './lib/stores/readerTarget';
+  import { runVodSearch } from './lib/stores/vodStore';
   import {
     sourceConfig, initSourceStore, applySourceProgress, applySourceAlert,
     consumeStartupRefresh, consumePendingRefresh, sourcePendingNotice,
@@ -58,6 +67,26 @@
     { id: 'settings', label: '设置', hint: '外观 / 播放 / 存储', icon: 'sliders', group: '系统' },
     { id: 'debug', label: '调试壳', hint: 'Bridge 与播放', icon: 'terminal', group: '系统' },
   ];
+
+  /** 全局搜索的视图条目（与左导航同一份 NAV，改导航文案时搜索同步跟随）。 */
+  const GSEARCH_RECENT_KEY = 'fluxhub.gsearch.recent';
+  function readGsearchRecent(): string[] {
+    try {
+      const raw = readStorage(GSEARCH_RECENT_KEY);
+      return raw ? normalizeRecentQueries(JSON.parse(raw)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  const GLOBAL_VIEW_ENTRIES: GlobalEntry[] = NAV.map((item) => ({
+    key: `view:${item.id}`,
+    kind: 'view',
+    title: item.label,
+    subtitle: `${item.group} · ${item.hint}`,
+    search: `${item.label} ${item.group} ${item.hint}`.toLowerCase(),
+    action: { type: 'view', view: item.id },
+  }));
 
   /* 侧栏线性图标（24 网格 / 1.7 描边）：与手机页签同一套画法，不依赖字体字形（WebKit 缺 emoji）。 */
   const NAV_ICONS: Record<string, string[]> = {
@@ -102,8 +131,16 @@
     'relay_status',
   ];
   let view = $state<ViewId>('chrono');
+  /** 全局搜索关键词（跨视图/播放列表/节目单/点播/插件/设置/源/阅读）。 */
   let query = $state('');
-  let railFocused = $state<ViewId>('chrono');
+  let gsearchOpen = $state(false);
+  let gsearchActive = $state(0);
+  let gsearchExpanded = $state<GlobalKind | null>(null);
+  let gsearchRecent = $state<string[]>(readGsearchRecent());
+  let phoneSearchOpen = $state(false);
+  let phoneSearchEl = $state<HTMLInputElement | null>(null);
+  // 左导航单一焦点组里当前停靠的条目：视图 id（如 'settings'）或分组标题键（`grp:管理`）。
+  let railFocused = $state<string>('chrono');
   /* 快捷键面板（? / 顶栏键盘按钮）与顶栏搜索输入框句柄（Ctrl+K 聚焦）。 */
   let helpOpen = $state(false);
   let searchEl = $state<HTMLInputElement | null>(null);
@@ -256,16 +293,281 @@
   /** 源管理的失效提醒徽标：由配置里 `health[].notified` 派生，不另存一份状态。 */
   const sourceBadge = $derived(badgeFromConfig($sourceConfig));
   let splitOn = $derived(form === 'tablet' && splitAvail && !wideView);
-  let filtered = $derived(
-    query.trim()
-      ? NAV.filter((n) => (n.label + n.hint).toLowerCase().includes(query.trim().toLowerCase()))
-      : NAV,
+
+  // ── 左导航分组：分组可折叠（持久化到 localStorage）；顶栏搜索已升级为全局搜索，不再过滤左栏 ──
+  type NavItem = (typeof NAV)[number];
+  const NAV_GROUP_ORDER: string[] = Array.from(new Set(NAV.map((n) => n.group)));
+  const NAV_COLLAPSE_KEY = 'fluxhub.nav.collapsed';
+  function readCollapsedGroups(): string[] {
+    try {
+      const raw = localStorage.getItem(NAV_COLLAPSE_KEY);
+      if (!raw) return [];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      // 初始视图在「主页」组：启动时该组保持展开，避免当前页在导航里不可见。
+      return NAV_GROUP_ORDER.filter((g) => parsed.includes(g) && g !== NAV[0].group);
+    } catch {
+      return [];
+    }
+  }
+  let collapsedGroups = $state<string[]>(readCollapsedGroups());
+  function persistCollapsedGroups(): void {
+    try {
+      localStorage.setItem(NAV_COLLAPSE_KEY, JSON.stringify(collapsedGroups));
+    } catch {
+      // 存储不可用时折叠只在当前会话生效。
+    }
+  }
+  /** 完整分组（左栏、竖屏导航抽屉与手机「全部视图」共用；折叠只隐藏桌面左栏的子项）。 */
+  let navGroupedAll = $derived(
+    NAV_GROUP_ORDER.map((group) => ({ group, gi: NAV_GROUP_ORDER.indexOf(group), items: NAV.filter((n) => n.group === group) })).filter(
+      (g) => g.items.length > 0,
+    ),
   );
-  /** 当前可 Tab 进入的那一项（roving tabindex 的不动点）：搜索把当前焦点筛掉时，
-      退回结果首项——否则整组按钮全 -1，键盘就再也进不了左导航。 */
-  let railStop = $derived(
-    filtered.some((n) => n.id === railFocused) ? railFocused : (filtered[0]?.id ?? railFocused),
-  );
+  /** 桌面左栏渲染用分组：折叠组只留标题按钮。 */
+  let railGrouped = $derived.by(() => {
+    const out: Array<{ group: string; gi: number; items: NavItem[]; collapsed: boolean; count: number; active: boolean }> = [];
+    for (const g of navGroupedAll) {
+      const collapsed = collapsedGroups.includes(g.group);
+      out.push({
+        group: g.group,
+        gi: g.gi,
+        items: collapsed ? [] : g.items,
+        collapsed,
+        count: g.items.length,
+        active: g.items.some((n) => n.id === view),
+      });
+    }
+    return out;
+  });
+  type RailEntry = { key: string; group: string; kind: 'group' | 'item'; id?: ViewId };
+  /** 左栏可聚焦条目（分组标题 + 视图项），方向键/Home/End/翻组都在这上面走。 */
+  let railEntries = $derived.by(() => {
+    const out: RailEntry[] = [];
+    for (const g of railGrouped) {
+      out.push({ key: `grp:${g.group}`, group: g.group, kind: 'group' });
+      for (const item of g.items) out.push({ key: item.id, group: g.group, kind: 'item', id: item.id });
+    }
+    return out;
+  });
+  /** 当前可 Tab 进入的那一项（roving tabindex 的不动点）：焦点被筛掉/折叠时优先回当前视图，
+      再退首个条目——否则整组按钮全 -1，键盘就再也进不了左导航。 */
+  let railStop = $derived.by(() => {
+    const keys = railEntries.map((e) => e.key);
+    if (keys.includes(railFocused)) return railFocused;
+    const active = railEntries.find((e) => e.id === view);
+    return active?.key ?? keys[0] ?? railFocused;
+  });
+  function toggleGroup(group: string): void {
+    collapsedGroups = collapsedGroups.includes(group)
+      ? collapsedGroups.filter((g) => g !== group)
+      : [...collapsedGroups, group];
+    persistCollapsedGroups();
+  }
+  function expandGroup(group: string): void {
+    if (!collapsedGroups.includes(group)) return;
+    collapsedGroups = collapsedGroups.filter((g) => g !== group);
+    persistCollapsedGroups();
+  }
+  function railEntryEl(key: string): HTMLElement | null {
+    if (key.startsWith('grp:')) {
+      const gi = NAV_GROUP_ORDER.indexOf(key.slice(4));
+      return gi >= 0 ? document.getElementById(`nav-grp-${gi}`) : null;
+    }
+    return document.getElementById(`nav-${key}`);
+  }
+  /** 竖屏导航抽屉 / 手机「全部视图」打开时把当前视图行滚进可视区（焦点由 modalFocus 落在 .active 行）。 */
+  $effect(() => {
+    if (drawer !== 'nav' && !moreOpen) return;
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(
+        drawer === 'nav' ? '.nav-drawer .drawer-row.active' : '.sheet .sheet-row.active',
+      );
+      row?.scrollIntoView({ block: 'center', behavior: 'auto' });
+    });
+  });
+
+  // ── 全局搜索（跨视图/频道/节目单/点播/插件/设置/源/阅读）─────────────────
+  // 节目单索引按需拼接：面板关闭且无关键词时不读 EPG store，EPG 数据加载不会提前构造 2 万条搜索条目。
+  const gsearchAllEntries = $derived.by<GlobalEntry[]>(() => {
+    const base = [...GLOBAL_VIEW_ENTRIES, ...$globalSearchIndex];
+    if (!gsearchOpen && !query.trim()) return base;
+    return [...base, ...epgSearchEntries($epgChannels, $epgProgrammes)];
+  });
+  const globalResult = $derived.by(() => {
+    const res = searchGlobal(gsearchAllEntries, query, DEFAULT_SEARCH_LIMIT, gsearchExpanded ?? undefined);
+    return { ...res, flat: res.groups.flatMap((g) => g.items) };
+  });
+  const gsearchCursor = $derived(Math.min(gsearchActive, Math.max(0, globalResult.flat.length - 1)));
+  const gsearchHl = $derived(createHighlighter(globalResult.terms));
+  const globalScopeStats = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const e of gsearchAllEntries) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
+    return KIND_ORDER.map((kind) => ({ kind, label: KIND_META[kind].label, count: counts.get(kind) ?? 0 }));
+  });
+  // 输入词或打开状态变化时，键盘游标回落到首条，并把「展开全部」收回到默认。
+  $effect(() => {
+    query;
+    gsearchOpen;
+    gsearchActive = 0;
+    gsearchExpanded = null;
+  });
+
+  function persistGsearchRecent(): void {
+    try {
+      writeStorage(GSEARCH_RECENT_KEY, JSON.stringify(gsearchRecent));
+    } catch {
+      // 存储不可用时最近搜索只在当前会话生效。
+    }
+  }
+  function useRecentQuery(q: string): void {
+    query = q;
+    gsearchExpanded = null;
+    gsearchActive = 0;
+    gsearchOpen = true;
+    (phoneSearchOpen ? phoneSearchEl : searchEl)?.focus();
+  }
+  function clearRecentSearches(): void {
+    gsearchRecent = [];
+    persistGsearchRecent();
+  }
+  function clearSearchQuery(): void {
+    query = '';
+    gsearchExpanded = null;
+    gsearchActive = 0;
+    gsearchOpen = true;
+    (phoneSearchOpen ? phoneSearchEl : searchEl)?.focus();
+  }
+
+  function openGlobalSearch(): void {
+    gsearchOpen = true;
+    void ensureMarketSearchRepo();
+  }
+  function focusGlobalSearch(): void {
+    if (form === 'phone') {
+      void openPhoneSearch();
+      return;
+    }
+    openGlobalSearch();
+    if (searchEl) {
+      searchEl.focus();
+      searchEl.select();
+    }
+  }
+  async function openPhoneSearch(): Promise<void> {
+    phoneSearchOpen = true;
+    gsearchOpen = true;
+    void ensureMarketSearchRepo();
+    await tick();
+    phoneSearchEl?.focus();
+  }
+  function closeGlobalSearch(clearQuery = true, restorePhoneFocus = false): void {
+    const wasPhone = phoneSearchOpen;
+    gsearchOpen = false;
+    phoneSearchOpen = false;
+    gsearchActive = 0;
+    if (clearQuery) query = '';
+    if (wasPhone && restorePhoneFocus) {
+      requestAnimationFrame(() => document.getElementById('phone-search-btn')?.focus());
+    }
+  }
+  function onGlobalSearchInput(): void {
+    gsearchOpen = true;
+    void ensureMarketSearchRepo();
+  }
+  function moveGlobalSearch(delta: number): void {
+    const len = globalResult.flat.length;
+    if (!len) return;
+    gsearchActive = (gsearchCursor + delta + len) % len;
+  }
+  function onGlobalSearchKey(e: KeyboardEvent): void {
+    if (e.isComposing) return;
+    const flat = globalResult.flat;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveGlobalSearch(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveGlobalSearch(-1);
+    } else if (e.key === 'Home' && flat.length) {
+      e.preventDefault();
+      gsearchActive = 0;
+    } else if (e.key === 'End' && flat.length) {
+      e.preventDefault();
+      gsearchActive = flat.length - 1;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const hit = flat[gsearchCursor];
+      if (hit) void executeGlobalAction(hit.action);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeGlobalSearch(true, true);
+    } else if (e.key === 'Tab') {
+      // 失焦走 Tab 时收起面板（不拦截默认焦点移动）；鼠标点击则由 window pointerdown 兜底。
+      gsearchOpen = false;
+    }
+  }
+  function onGlobalSearchPointer(e: PointerEvent): void {
+    if (!gsearchOpen && !phoneSearchOpen) return;
+    const target = e.target as Element | null;
+    if (target && target.closest('.search, .phone-search-layer')) return;
+    closeGlobalSearch(true, false);
+  }
+  async function goSettingsGroup(groupId: string): Promise<void> {
+    go('settings');
+    await tick();
+    requestAnimationFrame(() => {
+      const head = document.getElementById(groupId);
+      const card = head?.closest<HTMLElement>('section.card') ?? head?.closest<HTMLElement>('section') ?? head;
+      if (card) scrollMainToElement(card);
+    });
+  }
+  async function executeGlobalAction(action: GlobalAction): Promise<void> {
+    const wasPhone = phoneSearchOpen;
+    const picked = query.trim();
+    if (picked) {
+      gsearchRecent = pushRecentQuery(gsearchRecent, picked);
+      persistGsearchRecent();
+    }
+    closeGlobalSearch(true, false);
+    switch (action.type) {
+      case 'view':
+        go(action.view);
+        break;
+      case 'settings':
+        await goSettingsGroup(action.groupId);
+        break;
+      case 'playlist':
+        requestGlobalJump({ kind: 'playlist', query: action.query });
+        go('playlist');
+        break;
+      case 'favorite':
+        requestGlobalJump({ kind: 'playlist', query: action.title, url: action.url });
+        go('playlist');
+        break;
+      case 'market':
+        requestGlobalJump({ kind: 'market', query: action.query });
+        go('market');
+        break;
+      case 'epg':
+        requestGlobalJump({ kind: 'epg', channelId: action.channelId, startMs: action.startMs });
+        go('epg');
+        break;
+      case 'source':
+        go('source');
+        break;
+      case 'vod':
+        go('vod');
+        void runVodSearch(action.query);
+        break;
+      case 'book':
+        requestReader({ bookId: action.bookId, chapterId: action.chapterId, offset: action.offset });
+        go('reader');
+        break;
+    }
+    if (wasPhone) requestAnimationFrame(() => document.getElementById('phone-search-btn')?.focus());
+  }
 
   function record(message: string, err = false, ms?: number) {
     log = [{ t: new Date().toLocaleTimeString(), text: message, err, ms }, ...log].slice(0, 30);
@@ -411,10 +713,7 @@
         // 设置页的 Ctrl+K 归设置搜索（SettingsView 自己处理），这里让路不重复抢焦点。
         if (view === 'settings') return;
         event.preventDefault();
-        if (searchEl && searchEl.offsetParent !== null) {
-          searchEl.focus();
-          searchEl.select();
-        }
+        focusGlobalSearch();
         return;
       }
     }
@@ -445,6 +744,13 @@
   function go(id: ViewId) {
     view = id;
     railFocused = id;
+    // 切视图时收起全局搜索面板（含手机层），避免离开后浮层/关键词残留。
+    if (query) query = '';
+    gsearchOpen = false;
+    phoneSearchOpen = false;
+    // 通过快捷键/状态栏/指令跳到被折叠分组里的视图时自动展开，当前页在左栏必须可见。
+    const target = NAV.find((n) => n.id === id);
+    if (target) expandGroup(target.group);
     helpOpen = false;
     // 抽屉里选中即关（§898「关时禁用」：抽屉关闭后内部焦点组整体不可达）。
     drawer = 'none';
@@ -471,45 +777,95 @@
     }
   });
 
+  /** 主区滚动到指定卡片：手写 rAF 缓动（部分 WebView/自动化环境会忽略 scrollTo smooth）。 */
+  function scrollMainToElement(el: HTMLElement, offset = 8): void {
+    const host = mainEl;
+    if (!host) {
+      el.scrollIntoView({ block: 'start', behavior: 'auto' });
+      return;
+    }
+    const target = Math.max(0, el.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop - offset);
+    const reduce =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement.dataset.motion === 'reduce';
+    if (reduce) {
+      host.scrollTop = target;
+      return;
+    }
+    const from = host.scrollTop;
+    const delta = target - from;
+    if (Math.abs(delta) < 2) {
+      host.scrollTop = target;
+      return;
+    }
+    const started = performance.now();
+    const duration = Math.min(260, 140 + Math.abs(delta) / 24);
+    const step = (now: number): void => {
+      const t = Math.min(1, (now - started) / duration);
+      host.scrollTop = from + delta * (1 - Math.pow(1 - t, 3));
+      if (t < 1) requestAnimationFrame(step);
+      else host.scrollTop = target;
+    };
+    requestAnimationFrame(step);
+  }
+
   /** 「去启用」统一落点：设置 → 插件（等视图挂载后滚到插件分组）。 */
   async function goSettingsPlugins(): Promise<void> {
     go('settings');
     await tick();
     requestAnimationFrame(() => {
-      // 减动效（系统偏好或设置里「强制减动效」）：平滑滚动是最显眼的一类动画，直接跳到目标。
-      const reduce =
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
-        document.documentElement.dataset.motion === 'reduce';
-      document.getElementById('grp-plugin')?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+      const head = document.getElementById('grp-plugin');
+      const card = head?.closest<HTMLElement>('section.card') ?? head;
+      if (card) scrollMainToElement(card);
     });
   }
 
   /* 左导航是单一焦点组（§7.7 focusGroup.railGroup）：上下键在组内移动，
-     不靠 Tab 逐个穿（十个视图要按十次），Tab 直接进主区。 */
-  function onRailKey(e: KeyboardEvent, index: number) {
-    const list = filtered;
+     不靠 Tab 逐个穿（十个视图要按十次），Tab 直接进主区。
+     分组标题也在这条焦点链上：←/→ 折叠/展开所在分组，PgUp/PgDn 按分组跳。 */
+  function moveRailFocus(key: string): void {
+    railFocused = key;
+    railEntryEl(key)?.focus();
+  }
+  function onRailKey(e: KeyboardEvent, key: string) {
+    const list = railEntries;
+    const idx = list.findIndex((x) => x.key === key);
+    if (idx < 0 || list.length === 0) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
-      const next = list[(index + step + list.length) % list.length];
-      railFocused = next.id;
-      (document.getElementById(`nav-${next.id}`) as HTMLElement | null)?.focus();
-    } else if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      const next = e.key === 'Home' ? list[0] : list[list.length - 1];
-      railFocused = next.id;
-      (document.getElementById(`nav-${next.id}`) as HTMLElement | null)?.focus();
+      moveRailFocus(list[(idx + step + list.length) % list.length].key);
+      return;
     }
-  }
-
-  function onSearchKey(e: KeyboardEvent) {
-    if (e.key === 'Enter') {
-      const hit = filtered[0];
-      if (hit) go(hit.id);
-      query = '';
-    } else if (e.key === 'Escape') {
-      query = '';
-      (e.currentTarget as HTMLInputElement).blur();
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      moveRailFocus((e.key === 'Home' ? list[0] : list[list.length - 1]).key);
+      return;
+    }
+    if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      const cur = list[idx];
+      const gi = railGrouped.findIndex((g) => g.group === cur.group);
+      const target = railGrouped[gi + (e.key === 'PageDown' ? 1 : -1)];
+      if (!target) return;
+      const targetKey = target.collapsed
+        ? `grp:${target.group}`
+        : (target.items[0]?.id ?? `grp:${target.group}`);
+      if (targetKey) moveRailFocus(targetKey);
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const entry = list[idx];
+      if (entry.kind === 'group') {
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') toggleGroup(entry.group);
+        else expandGroup(entry.group);
+      } else if (e.key === 'ArrowLeft') {
+        // 在视图项上按左：收起所在分组，焦点交给分组标题，避免焦点落到被隐藏的项上。
+        e.preventDefault();
+        toggleGroup(entry.group);
+        moveRailFocus(`grp:${entry.group}`);
+      }
     }
   }
 
@@ -559,7 +915,10 @@
     // 源管理配置：首帧先读 localStorage 缓存（同步、不闪），随后回源对账；
     // 早于进入源管理页加载，是为了让左导航的失效徽标重启后就能按 notified 还原。
     initSourceStore();
-    void initBridge().then(scanPlugins);
+    void initBridge().then(() => {
+      void scanPlugins();
+      void ensureMarketSearchRepo();
+    });
     // 启动一次性事件（master §4.6 / §6.2）：拉配置后按后端判定触发启动刷新；
     // 若上次刷新崩溃留下标记，弹浮层提示并可到源管理页回滚。两件事各自消费一次。
     void consumeStartupRefresh().then((fired) => {
@@ -661,7 +1020,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onAppKey} />
+<svelte:window onkeydown={onAppKey} onpointerdown={onGlobalSearchPointer} />
 
 {#snippet navIcon(icon: string)}
   <svg class="nav-ico" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -732,6 +1091,93 @@
     {/if}
   {/snippet}
 
+  {#snippet gsearchPanel()}
+    <div class="gsearch-panel" id="gsearch-panel" role="listbox" tabindex="-1" aria-label="全局搜索结果" onmousedown={(e) => e.preventDefault()}>
+      {#if !query.trim()}
+        <div class="gs-head">
+          <strong>全局搜索</strong>
+          <span>一次搜遍视图、播放列表、节目单、点播、插件、设置、直播源与阅读</span>
+        </div>
+        {#if gsearchRecent.length}
+          <div class="gs-sec-head">
+            <span>最近搜索</span>
+            <button type="button" class="gs-link" onmousedown={(e) => e.preventDefault()} onclick={clearRecentSearches}>清空</button>
+          </div>
+          <div class="gsearch-recent">
+            {#each gsearchRecent as q (q)}
+              <button type="button" class="gs-recent" onmousedown={(e) => e.preventDefault()} onclick={() => useRecentQuery(q)} title={`搜索：${q}`}>{q}</button>
+            {/each}
+          </div>
+        {/if}
+        <div class="gs-sec-head"><span>搜索范围</span></div>
+        <div class="gsearch-scopes">
+          {#each globalScopeStats as s (s.kind)}
+            <span class="gs-scope"><span>{s.label}</span><em class="num">{s.count}</em></span>
+          {/each}
+        </div>
+        <p class="gs-hint">输入关键词开始搜索 · ↑↓ 选择 · Enter 打开 · Esc 关闭</p>
+      {:else if globalResult.flat.length === 0}
+        <div class="gs-empty">
+          <strong>没有找到「{query.trim()}」相关结果</strong>
+          <span>试试频道名、节目名、片名、插件名、设置项（如「语音播报」「备份」）或视图名。</span>
+        </div>
+      {:else}
+        <div class="gs-summary">
+          <span>共 <b class="num">{globalResult.total}</b> 条结果</span>
+          {#if globalResult.total > globalResult.shown}<span>显示前 {globalResult.shown} 条</span>{/if}
+          <span>{globalResult.groups.length} 个分类</span>
+        </div>
+        <div class="gs-scroll">
+          {#each globalResult.groups as group (group.kind)}
+            <section class="gs-group" aria-label={group.label}>
+              <header class="gs-group-head">
+                <span class="gs-kind">{group.label}</span>
+                <span class="gs-count num">{group.total}</span>
+              </header>
+              {#each group.items as item (item.key)}
+                {@const idx = globalResult.flat.indexOf(item)}
+                <button
+                  type="button"
+                  id={`gsearch-opt-${idx}`}
+                  class="gs-row focus-corner"
+                  class:active={idx === gsearchCursor}
+                  role="option"
+                  aria-selected={idx === gsearchCursor}
+                  tabindex="-1"
+                  onclick={() => void executeGlobalAction(item.action)}
+                  onmouseenter={() => (gsearchActive = idx)}
+                >
+                  <span class="gs-row-main">
+                    <span class="gs-title">{#each gsearchHl(item.title) as part}<span class:mark={part.hit}>{part.text}</span>{/each}</span>
+                    {#if item.subtitle}
+                      <span class="gs-sub">{#each gsearchHl(item.subtitle) as part}<span class:mark={part.hit}>{part.text}</span>{/each}</span>
+                    {/if}
+                  </span>
+                  <span class="gs-arrow" aria-hidden="true">↵</span>
+                </button>
+              {/each}
+              {#if group.total > group.items.length || (gsearchExpanded === group.kind && group.total > DEFAULT_SEARCH_LIMIT)}
+                <div class="gs-more-row">
+                  {#if group.total > group.items.length}
+                    {#if gsearchExpanded === group.kind}
+                      <span class="gs-more-note">已显示 {group.items.length} / {group.total} 条，继续输入关键词可缩小范围</span>
+                    {:else}
+                      <button type="button" class="gs-more" onmousedown={(e) => e.preventDefault()} onclick={() => (gsearchExpanded = group.kind)}>显示全部 {group.total} 条</button>
+                    {/if}
+                  {/if}
+                  {#if gsearchExpanded === group.kind && group.total > DEFAULT_SEARCH_LIMIT}
+                    <button type="button" class="gs-more" onmousedown={(e) => e.preventDefault()} onclick={() => (gsearchExpanded = null)}>收起</button>
+                  {/if}
+                </div>
+              {/if}
+            </section>
+          {/each}
+        </div>
+        <p class="gs-hint">↑↓ 选择 · Enter 打开 · Esc 关闭</p>
+      {/if}
+    </div>
+  {/snippet}
+
   <!-- 顶栏：桌面/平板 56，手机 44（§669 避刘海） -->
   <header class="topbar">
     {#if portrait}
@@ -749,25 +1195,47 @@
       <span class="wordmark">FluxHub</span>
     </button>
 
-    <div class="search" use:tip={{ text: '搜索视图 · 回车直达首个结果', key: 'Ctrl+K', placement: 'bottom' }}>
+    <div
+      class="search"
+      class:gs-open={gsearchOpen}
+      role="search"
+      use:tip={{ text: '全局搜索：视图 / 播放列表 / 节目单 / 点播 / 插件 / 设置 / 直播源 / 阅读', key: 'Ctrl+K', placement: 'bottom' }}
+      onfocusin={openGlobalSearch}
+    >
       <UiIcon name="search" size={16} />
       <input
         bind:this={searchEl}
         bind:value={query}
-        onkeydown={onSearchKey}
-        placeholder="搜索视图…"
-        aria-label="搜索视图"
+        oninput={onGlobalSearchInput}
+        onkeydown={onGlobalSearchKey}
+        placeholder="搜索视图、频道、节目、插件、设置…"
+        aria-label="全局搜索"
+        role="combobox"
+        aria-expanded={gsearchOpen}
+        aria-controls="gsearch-panel"
+        aria-autocomplete="list"
+        aria-activedescendant={gsearchOpen && globalResult.flat.length ? `gsearch-opt-${gsearchCursor}` : undefined}
         spellcheck="false"
+        autocomplete="off"
       />
       {#if query.trim()}
-        <span class="hit num" role="status">{filtered.length}</span>
+        <span class="hit num" role="status" title="全局命中条数">{globalResult.total}</span>
+        <button type="button" class="search-clear" aria-label="清空搜索词" onmousedown={(e) => e.preventDefault()} onclick={clearSearchQuery}><UiIcon name="close" size={12} /></button>
       {:else}
         <kbd class="search-key" aria-hidden="true">Ctrl K</kbd>
       {/if}
+      {#if form !== 'phone' && gsearchOpen}{@render gsearchPanel()}{/if}
     </div>
 
     <div class="top-actions">
       {#if form === 'phone'}
+        <button
+          id="phone-search-btn"
+          class="icon-btn focus-corner"
+          onclick={() => void openPhoneSearch()}
+          use:tip={{ text: '全局搜索', placement: 'bottom' }}
+          aria-label="全局搜索"
+        ><UiIcon name="search" size={17} /></button>
         <button
           class="icon-btn focus-corner"
           onclick={() => (moreOpen = !moreOpen)}
@@ -805,34 +1273,88 @@
     </div>
   </header>
 
+  {#if phoneSearchOpen}
+    <div
+      class="phone-search-layer"
+      role="dialog"
+      tabindex="-1"
+      aria-modal="true"
+      aria-label="全局搜索"
+      onpointerdown={(e) => { if (e.target === e.currentTarget) closeGlobalSearch(true, true); }}
+    >
+      <div class="phone-search-box">
+        <div class="search phone-search" class:gs-open={gsearchOpen} role="search">
+          <UiIcon name="search" size={16} />
+          <input
+            bind:this={phoneSearchEl}
+            bind:value={query}
+            oninput={onGlobalSearchInput}
+            onkeydown={onGlobalSearchKey}
+            placeholder="搜索全部内容…"
+            aria-label="全局搜索"
+            role="combobox"
+            aria-expanded={gsearchOpen}
+            aria-controls="gsearch-panel"
+            aria-autocomplete="list"
+            aria-activedescendant={gsearchOpen && globalResult.flat.length ? `gsearch-opt-${gsearchCursor}` : undefined}
+            spellcheck="false"
+            autocomplete="off"
+          />
+          {#if query.trim()}
+            <button type="button" class="search-clear" aria-label="清空搜索词" onmousedown={(e) => e.preventDefault()} onclick={clearSearchQuery}><UiIcon name="close" size={12} /></button>
+          {/if}
+          <button type="button" class="gs-cancel" onclick={() => closeGlobalSearch(true, true)} aria-label="关闭全局搜索">取消</button>
+        </div>
+        {#if gsearchOpen}{@render gsearchPanel()}{/if}
+      </div>
+    </div>
+  {/if}
+
   <div class="body">
     <!-- 左 Rail：桌面 150 / 平板 200（§7A.3 区域 4）；手机改底部四页签、平板竖屏改抽屉，这里都不渲染 -->
     {#if form !== 'phone' && !portrait}
     <nav class="rail" aria-label="视图导航">
-      {#each filtered as item, i (item.id)}
-        {#if i === 0 || filtered[i - 1].group !== item.group}
-          <p class="rail-group">{item.group}</p>
-        {/if}
+      {#each railGrouped as g (g.group)}
         <button
-          id={`nav-${item.id}`}
-          class="rail-item focus-corner"
-          class:active={view === item.id}
-          tabindex={railStop === item.id ? 0 : -1}
-          aria-current={view === item.id ? 'page' : undefined}
-          use:tip={{ text: `${item.label} · ${item.hint}`, key: viewShortcut(item.id), placement: 'right' }}
-          onclick={() => go(item.id)}
-          onkeydown={(e) => onRailKey(e, i)}
-          onfocus={() => (railFocused = item.id)}
+          id={`nav-grp-${g.gi}`}
+          class="rail-group rail-group-btn focus-corner"
+          type="button"
+          tabindex={railStop === `grp:${g.group}` ? 0 : -1}
+          aria-expanded={!g.collapsed}
+          aria-label={`${g.group}，${g.count} 个视图，${g.collapsed ? '已折叠' : '已展开'}${g.active ? '，含当前视图' : ''}`}
+          onkeydown={(e) => onRailKey(e, `grp:${g.group}`)}
+          onfocus={() => (railFocused = `grp:${g.group}`)}
+          onclick={() => toggleGroup(g.group)}
+          title={`${g.group} · ${g.collapsed ? '点击展开' : '点击折叠'}（Enter / ← →）`}
         >
-          {@render navIcon(item.icon)}
-          <span class="label">{item.label}</span>
-          {#if item.id === 'source' && sourceBadge.count > 0}
-            <span class="nav-badge" title={alertText(sourceBadge.level)} aria-label={`${alertText(sourceBadge.level)} · ${sourceBadge.count} 源`}>{sourceBadge.count}</span>
-          {/if}
+          <span class="rg-label">{g.group}</span>
+          {#if g.collapsed && g.active}<span class="rg-active-dot" title="当前视图在此分组" aria-hidden="true"></span>{/if}
+          {#if g.collapsed}<span class="rg-count num" title={`${g.count} 个视图`} aria-hidden="true">{g.count}</span>{/if}
+          <span class="rg-caret" aria-hidden="true">{g.collapsed ? '▸' : '▾'}</span>
         </button>
-      {:else}
-        <p class="rail-empty" role="status">没有匹配的视图</p>
+        {#each g.items as item (item.id)}
+          <button
+            id={`nav-${item.id}`}
+            class="rail-item focus-corner"
+            class:active={view === item.id}
+            tabindex={railStop === item.id ? 0 : -1}
+            aria-current={view === item.id ? 'page' : undefined}
+            use:tip={{ text: `${item.label} · ${item.hint}`, key: viewShortcut(item.id), placement: 'right' }}
+            onclick={() => go(item.id)}
+            onkeydown={(e) => onRailKey(e, item.id)}
+            onfocus={() => (railFocused = item.id)}
+          >
+            {@render navIcon(item.icon)}
+            <span class="label">{item.label}</span>
+            {#if item.id === 'source' && sourceBadge.count > 0}
+              <span class="nav-badge" title={alertText(sourceBadge.level)} aria-label={`${alertText(sourceBadge.level)} · ${sourceBadge.count} 源`}>{sourceBadge.count}</span>
+            {/if}
+          </button>
+        {/each}
       {/each}
+      {#if railEntries.length === 0}
+        <p class="rail-empty" role="status">没有匹配的视图</p>
+      {/if}
 
       <div class="rail-foot" title="v{$bridgeStore.version || __APP_VERSION__} · {$bridgeStore.platform || 'linux'}">
         <span class="num">v{$bridgeStore.version || __APP_VERSION__}</span>
@@ -1026,29 +1548,29 @@
     <!-- 竖屏单栏：导航抽屉 280 / 说明抽屉 320，均从侧边入栈；一次只开一层 -->
     <div class="drawer-scrim" role="presentation" onclick={() => (drawer = 'none')}></div>
     {#if drawer === 'nav'}
-      <div class="drawer nav-drawer" role="dialog" aria-modal="true" aria-label="视图导航" use:modalFocus={{ initial: '.drawer-row' }}>
+      <div class="drawer nav-drawer" role="dialog" aria-modal="true" aria-label="视图导航" use:modalFocus={{ initial: '.drawer-row.active' }}>
         <div class="drawer-head">
           <span class="drawer-title">视图</span>
           <button class="icon-btn focus-corner" onclick={() => (drawer = 'none')} use:tip={{ text: '关闭', key: 'Esc' }} aria-label="关闭"><UiIcon name="close" size={16} /></button>
         </div>
         <div class="drawer-list">
-          {#each NAV as item, i (item.id)}
-            {#if i === 0 || NAV[i - 1].group !== item.group}
-              <p class="rail-group">{item.group}</p>
-            {/if}
-            <button
-              class="drawer-row focus-corner"
-              class:active={view === item.id}
-              aria-current={view === item.id ? 'page' : undefined}
-              onclick={() => go(item.id)}
-            >
-              {@render navIcon(item.icon)}
-              <span class="d-label">{item.label}</span>
-              {#if item.id === 'source' && sourceBadge.count > 0}
-                <span class="nav-badge" title={alertText(sourceBadge.level)}>{sourceBadge.count}</span>
-              {/if}
-              <span class="d-hint">{item.hint}</span>
-            </button>
+          {#each navGroupedAll as g (g.group)}
+            <p class="rail-group">{g.group}</p>
+            {#each g.items as item (item.id)}
+              <button
+                class="drawer-row focus-corner"
+                class:active={view === item.id}
+                aria-current={view === item.id ? 'page' : undefined}
+                onclick={() => go(item.id)}
+              >
+                {@render navIcon(item.icon)}
+                <span class="d-label">{item.label}</span>
+                {#if item.id === 'source' && sourceBadge.count > 0}
+                  <span class="nav-badge" title={alertText(sourceBadge.level)}>{sourceBadge.count}</span>
+                {/if}
+                <span class="d-hint">{item.hint}</span>
+              </button>
+            {/each}
           {/each}
         </div>
       </div>
@@ -1074,6 +1596,8 @@
     </div>
     <div class="sb-keys">
       <kbd>↑</kbd><kbd>↓</kbd><span>移动</span>
+      <kbd>←</kbd><kbd>→</kbd><span>分组</span>
+      <kbd>PgUp</kbd><kbd>PgDn</kbd><span>换组</span>
       <kbd>Enter</kbd><span>打开</span>
       <kbd>Tab</kbd><span>进主区</span>
       <kbd>Ctrl+1…9</kbd><span>切视图</span>
@@ -1118,22 +1642,26 @@
   {#if form === 'phone' && moreOpen}
     <!-- 抽屉 92% 高 / r18 / 抓手 36×4 / 行 56（§898） -->
     <div class="sheet-scrim" role="presentation" onclick={() => (moreOpen = false)}></div>
-    <div class="sheet" role="dialog" aria-modal="true" aria-label="全部视图" use:modalFocus={{ initial: '.sheet-row' }}>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="全部视图" use:modalFocus={{ initial: '.sheet-row.active' }}>
       <div class="sheet-grab" aria-hidden="true"></div>
       <p class="sheet-title">全部视图</p>
       <div class="sheet-list">
-        {#each NAV as item (item.id)}
-          <button
-            class="sheet-row focus-corner"
-            class:active={view === item.id}
-            onclick={() => { go(item.id); moreOpen = false; }}
-          >
-            <span class="sheet-label">{item.label}</span>
-            {#if item.id === 'source' && sourceBadge.count > 0}
-              <span class="nav-badge" title={alertText(sourceBadge.level)}>{sourceBadge.count}</span>
-            {/if}
-            <span class="sheet-hint">{item.hint}</span>
-          </button>
+        {#each navGroupedAll as g (g.group)}
+          <p class="sheet-group">{g.group}</p>
+          {#each g.items as item (item.id)}
+            <button
+              class="sheet-row focus-corner"
+              class:active={view === item.id}
+              aria-current={view === item.id ? 'page' : undefined}
+              onclick={() => { go(item.id); moreOpen = false; }}
+            >
+              <span class="sheet-label">{item.label}</span>
+              {#if item.id === 'source' && sourceBadge.count > 0}
+                <span class="nav-badge" title={alertText(sourceBadge.level)}>{sourceBadge.count}</span>
+              {/if}
+              <span class="sheet-hint">{item.hint}</span>
+            </button>
+          {/each}
         {/each}
       </div>
     </div>
@@ -1223,12 +1751,13 @@
 
   /* 规格区域 2：34h · max380w · r8 · 12px · placeholder 用 --text-3 */
   .search {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
     height: 34px;
-    max-width: 380px;
-    flex: 1 1 260px;
+    max-width: 520px;
+    flex: 1 1 300px;
     padding: 0 10px;
     border: 1px solid var(--card-border);
     border-radius: 8px;
@@ -1253,6 +1782,118 @@
   }
   .search .search-key { flex: none; color: var(--text-2); letter-spacing: 0; }
   .search:focus-within .search-key { display: none; }
+
+  /* ── 全局搜索下拉（跨视图/播放列表/节目单/点播/插件/设置/源/阅读）── */
+  .gsearch-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    width: min(680px, calc(100vw - 32px));
+    max-height: min(72vh, 600px);
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-2);
+    border: 1px solid var(--card-border-strong);
+    border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .45);
+    color: var(--text-1);
+    z-index: 70;
+    overflow: hidden;
+    text-align: left;
+    cursor: default;
+  }
+  .gs-head { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 8px; }
+  .gs-head strong { font-size: var(--fs-13); color: var(--text-1); }
+  .gs-head span { font-size: var(--fs-11); color: var(--text-2); line-height: 1.5; }
+  .gsearch-scopes { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 14px 8px; }
+  .gs-scope {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 8px; border-radius: 7px;
+    background: var(--surface-1); border: 1px solid var(--divider);
+    font-size: var(--fs-11); color: var(--text-2);
+  }
+  .gs-scope em { font-style: normal; color: var(--text-1); font-weight: 600; }
+  .search-clear {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--surface-3); color: var(--text-2); cursor: pointer;
+  }
+  .search-clear:hover { background: var(--card-border); color: var(--text-1); }
+  .gs-sec-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 2px 14px 5px;
+    font-size: var(--fs-11); color: var(--text-2);
+  }
+  .gs-link {
+    border: 0; background: transparent; padding: 0;
+    color: var(--accent); font: inherit; font-size: var(--fs-11); cursor: pointer;
+  }
+  .gsearch-recent { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 10px; }
+  .gs-recent {
+    max-width: 180px; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--divider); background: var(--surface-1);
+    color: var(--text-1); font: inherit; font-size: var(--fs-11);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  }
+  .gs-recent:hover { border-color: var(--accent); color: var(--accent); }
+  .gs-more-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 8px 6px; }
+  .gs-more {
+    border: 0; background: transparent; padding: 2px 4px;
+    color: var(--accent); font: inherit; font-size: var(--fs-11); cursor: pointer;
+  }
+  .gs-more:hover { text-decoration: underline; }
+  .gs-more-note { font-size: var(--fs-11); color: var(--text-2); }
+  .gs-summary {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 14px; border-bottom: 1px solid var(--divider);
+    font-size: var(--fs-11); color: var(--text-2);
+  }
+  .gs-summary b { color: var(--text-1); font-weight: 600; }
+  .gs-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 4px 6px 6px; }
+  .gs-group { padding-top: 2px; }
+  .gs-group-head { display: flex; align-items: center; gap: 6px; padding: 7px 8px 4px; }
+  .gs-kind { font-size: var(--fs-11); font-weight: 600; color: var(--text-2); letter-spacing: .3px; }
+  .gs-count { font-size: var(--fs-11); color: var(--text-3); }
+  .gs-row {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 7px 8px; border: 0; border-radius: 8px;
+    background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  .gs-row.active, .gs-row:hover { background: var(--surface-3); }
+  .gs-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+  .gs-title { font-size: var(--fs-13); color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gs-sub { font-size: var(--fs-11); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gs-title .mark, .gs-sub .mark {
+    background: var(--accent-weak); color: var(--accent); border-radius: 3px; font-weight: 700;
+  }
+  .gs-arrow { flex: none; color: var(--text-3); font-size: var(--fs-11); opacity: 0; }
+  .gs-row.active .gs-arrow { opacity: 1; color: var(--accent); }
+  .gs-hint {
+    margin: 0; padding: 7px 14px 9px;
+    border-top: 1px solid var(--divider);
+    background: var(--surface-1);
+    font-size: var(--fs-11); color: var(--text-2);
+  }
+  .gs-empty { display: flex; flex-direction: column; gap: 4px; padding: 18px 14px; }
+  .gs-empty strong { font-size: var(--fs-13); color: var(--text-1); word-break: break-word; }
+  .gs-empty span { font-size: var(--fs-11); color: var(--text-2); line-height: 1.55; }
+  .phone-search-layer {
+    position: fixed; inset: 0; z-index: 80;
+    padding: 44px 10px 12px;
+    background: rgba(0, 0, 0, .55);
+  }
+  .phone-search-box { position: relative; max-width: 680px; margin: 0 auto; }
+  .phone-search {
+    max-width: none; width: 100%;
+    height: var(--ctl-h, 40px);
+    background: var(--surface-2);
+  }
+  .phone-search .gs-cancel {
+    flex: none; border: 0; background: transparent;
+    color: var(--accent); font: inherit; font-size: var(--fs-12);
+    padding: 4px 2px; cursor: pointer;
+  }
+  .phone-search-box .gsearch-panel { width: 100%; max-height: 74vh; top: calc(100% + 6px); left: 0; }
 
   .top-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; }
   /* 规格区域 3：34×34 · r8 · hover 提亮 surface-3 */
@@ -1349,16 +1990,52 @@
   /* 11px 小字一律用 --text-2：--text-3 最差 4.55:1 刚过线，11px 极小字号需要更高余量（--text-2 实测 5.9–8.4），这一级继续用 text-2。 */
   .rail-empty { margin: 8px 10px; color: var(--text-2); font-size: var(--fs-11); }
   .rail-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
     margin: 8px 0 2px;
     padding: 0 10px;
     color: var(--text-2);
     font-size: var(--fs-11);
     font-weight: 600;
     letter-spacing: .8px;
+    text-align: left;
   }
   .rail-group:first-child { margin-top: 0; }
   .drawer-list .rail-group { margin-top: 10px; padding: 0 10px; }
   .drawer-list .rail-group:first-child { margin-top: 0; }
+  /* 可折叠分组标题：按钮铺满左栏行宽，文本 + 折叠箭头（箭头不只靠颜色表达状态）。 */
+  .rail-group-btn {
+    min-height: 24px;
+    margin: 10px 0 2px;
+    padding: 2px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease);
+  }
+  .rail-group-btn:first-child { margin-top: 0; }
+  .rail-group-btn:hover { background: var(--surface-1); color: var(--text-1); }
+  .rg-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rg-caret { flex: none; color: var(--text-3); font-size: 9px; line-height: 1; letter-spacing: 0; }
+  .rg-active-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .rg-count {
+    flex: none;
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--chip-bg);
+    color: var(--text-2);
+    font-size: var(--fs-11);
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.5;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
   .rail-foot {
     margin-top: auto;
     display: flex;
@@ -1612,6 +2289,15 @@
   .sheet-grab { width: 36px; height: 4px; margin: 2px auto 10px; border-radius: 2px; background: var(--surface-3); }
   .sheet-title { margin: 0 0 8px; padding: 0 4px; color: var(--text-1); font-size: var(--fs-14); font-weight: 600; }
   .sheet-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  .sheet-group {
+    margin: 10px 0 2px;
+    padding: 0 12px;
+    color: var(--text-2);
+    font-size: var(--fs-11);
+    font-weight: 600;
+    letter-spacing: .8px;
+  }
+  .sheet-group:first-child { margin-top: 0; }
   /* 抽屉行 56（§898） */
   .sheet-row {
     display: flex;
@@ -1694,13 +2380,14 @@
   @media (min-width: 768px) and (max-width: 1023px) {
     .search { max-width: 180px; }
     .topbar { gap: 10px; }
+    .topbar .gsearch-panel { position: fixed; left: 12px; right: 12px; top: 58px; width: auto; }
   }
 
-  /* 手机 <768：顶栏 44，隐藏搜索/状态栏，主区全宽 */
+  /* 手机 <768：顶栏 44，隐藏顶栏搜索/状态栏，主区全宽；全局搜索走顶栏放大镜 + 浮层 */
   @media (max-width: 767px) {
     .topbar { gap: 8px; padding: 0 10px; }
     .wordmark { font-size: var(--fs-15); letter-spacing: .6px; }
-    .search { display: none; }
+    .topbar .search { display: none; }
     .badge { display: none; }
     main { padding: 12px 12px 16px; }
     .statusbar { display: none; }
@@ -1736,13 +2423,15 @@
   .rail {
     background: linear-gradient(180deg, var(--bg-base) 0%, var(--bg-app) 100%);
   }
-  .rail-group {
+  .rail-group:not(.rail-group-btn) {
     margin: 12px 0 4px;
     padding-top: 10px;
     border-top: 1px solid var(--divider);
     letter-spacing: 1px;
   }
-  .rail-group:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .rail-group:not(.rail-group-btn):first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .rail-group-btn { letter-spacing: 1px; }
+  .rail-group-btn:first-child { margin-top: 0; }
   .rail-item {
     transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease), box-shadow 140ms var(--ease);
   }

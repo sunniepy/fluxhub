@@ -248,6 +248,7 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
 ///   CPU 极低），把时间戳归一到 0；
 /// - `-f hls -hls_time 4 -hls_list_size 6 -hls_flags delete_segments`：固定切片、
 ///   滚动窗口、自动删旧片，避免源端 EXTINF 1.5~9s 忽长忽短导致的跳段。
+#[cfg(test)]
 pub fn relay_ffmpeg_args(source: &str, playlist: &Path, seg_pattern: &Path) -> Vec<String> {
     relay_ffmpeg_args_with_headers(source, playlist, seg_pattern, &[])
 }
@@ -531,6 +532,7 @@ fn drop_session(mut s: RelaySession) {
 /// - 同一 source 的会话已存活：复用，不重启。
 /// - 不同 source：停掉旧会话、起新的。
 /// - 起不来（无 ffmpeg / 超时）：记录日志并返回 None，调用方回退原 URL。
+#[cfg(test)]
 pub fn relay_url_for(source: &str, enable: bool) -> Option<String> {
     relay_url_for_with_headers(source, enable, &[])
 }

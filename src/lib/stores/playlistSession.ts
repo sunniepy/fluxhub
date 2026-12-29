@@ -43,6 +43,9 @@ export interface PlaylistImportResult {
   preview?: boolean;
 }
 
+/** 当前列表的来源类型：决定页头「重新加载」能否重读来源并保留工作态。 */
+export type PlaylistSourceKind = 'm3u' | 'local' | 'url' | 'file' | 'download';
+
 /** PlaylistImport 卸载后仍需保留的工作台状态：列表本身 + 用户正在看的那一屏。 */
 export interface PlaylistWorkState {
   data: PlaylistImportResult;
@@ -52,6 +55,10 @@ export interface PlaylistWorkState {
   query: string;
   selectedIndex: number | null;
   deselected: boolean;
+  /** 只显示已收藏频道；旧快照缺省视为 false。 */
+  favOnly?: boolean;
+  /** 列表来源；缺省（旧快照）不显示「重新加载」。 */
+  sourceKind?: PlaylistSourceKind;
 }
 
 export const playlistSession = writable<PlaylistWorkState | null>(null);

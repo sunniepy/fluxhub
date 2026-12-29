@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { globalJump, takeGlobalJump } from '../stores/globalSearch';
   import {
     epgChannels,
     epgProgrammes,
@@ -44,6 +45,13 @@
 
   let scrollTop = $state(0);
   let viewportH = $state(420);
+  let viewportW = $state(900);
+  /** 横向虚拟化窗口的左边界（按 30px 分桶更新，避免每像素重算节目块）。 */
+  let scrollLeftState = $state(0);
+  let scrollXKey = 0;
+  let rowWindowKey = '';
+  /** 左侧频道栏内层：随网格 scrollTop 用 transform 同步，不让每个滚动像素都触发 Svelte 重渲染。 */
+  let sidebarRowsEl: HTMLDivElement | undefined = $state();
   let selected = $state<EpgProgramme | null>(null);
   let now = $state(Date.now());
   let showImport = $state(false);
@@ -62,6 +70,8 @@
   let gridEl: HTMLDivElement | undefined = $state();
   let enriching = $state(false);
   let timer: ReturnType<typeof setInterval> | undefined;
+  /** 全局搜索定位计数：挂载时的 `jumpNow()` 不得覆盖刚定位的节目。 */
+  let globalFocusSeq = 0;
 
   /** 与宿主 epg_import 的原始载荷上限同值（32 MiB）：更大的文件在读出字节前就拦住。 */
   const MAX_EPG_FILE_BYTES = 32 * 1024 * 1024;
@@ -69,7 +79,7 @@
 
   onMount(() => {
     void loadEpgDay().then(() => {
-      if ($epgChannels.length) jumpNow();
+      if ($epgChannels.length && globalFocusSeq === 0) jumpNow();
       void loadEpgHighlights();
     });
     timer = setInterval(() => { now = Date.now(); }, 30_000);
@@ -96,13 +106,108 @@
   // 千频道只渲染可视区 ±3 行（§7）。
   let first = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - 3));
   let last = $derived(Math.min(shownChannels.length, Math.ceil((scrollTop + viewportH) / ROW_H) + 3));
-  let visible = $derived(shownChannels.slice(first, last));
   let gridHeight = $derived(AXIS_H + shownChannels.length * ROW_H);
   let isToday = $derived(Math.abs($epgDayStart - localMidnight()) < 1000);
   let nowX = $derived(((now - $epgDayStart) / 3_600_000) * HOUR_W);
 
   function isCurrent(p: EpgProgramme): boolean {
     return now >= p.start_ms && now < p.stop_ms;
+  }
+
+  /** 每个频道当前正在播的节目：按 now 变更时扫一遍，代替模板里逐行 find 扫描。 */
+  let currentByChannel = $derived.by(() => {
+    const m = new Map<string, EpgProgramme>();
+    for (const [cid, arr] of byChannel) {
+      const cur = arr.find(isCurrent);
+      if (cur) m.set(cid, cur);
+    }
+    return m;
+  });
+
+  type ProgrammeCell = { p: EpgProgramme; g: { x: number; width: number }; k: string; timeText: string };
+  type EpgRowView = { ch: EpgChannel; row: number; programmes: ProgrammeCell[] };
+
+  /** 每频道节目块的几何与时间文案只随数据/日期算一次（不随滚动重算）。 */
+  let cellsByChannel = $derived.by(() => {
+    const m = new Map<string, ProgrammeCell[]>();
+    for (const [cid, arr] of byChannel) {
+      m.set(
+        cid,
+        arr.map((p) => ({
+          p,
+          g: programmeGeometry(p, $epgDayStart, HOUR_W),
+          k: key(p),
+          timeText: `${fmt(p.start_ms)}–${fmt(p.stop_ms)}`,
+        })),
+      );
+    }
+    return m;
+  });
+
+  /**
+   * 二维虚拟化：纵向只渲染可视行 ±3；横向只渲染当前视口 ±1 小时内的节目块。
+   * 行对象按「频道:绝对行号 + 当前横向窗口」缓存：纵向滚动时未变化的行引用不变，
+   * Svelte keyed each 不会重算这些行的节目块，只有新进入可视区的行做 DOM 创建。
+   */
+  let lastCells: Map<string, ProgrammeCell[]> | null = null;
+  let lastShownChannels: EpgChannel[] | null = null;
+  let lastLeft = NaN;
+  let lastRight = NaN;
+  let rowCache = new Map<string, EpgRowView>();
+  let visibleRows = $derived.by(() => {
+    const left = scrollLeftState - HOUR_W;
+    const right = scrollLeftState + viewportW + HOUR_W;
+    if (
+      cellsByChannel !== lastCells ||
+      shownChannels !== lastShownChannels ||
+      left !== lastLeft ||
+      right !== lastRight
+    ) {
+      rowCache = new Map();
+      lastCells = cellsByChannel;
+      lastShownChannels = shownChannels;
+      lastLeft = left;
+      lastRight = right;
+    }
+    const out: EpgRowView[] = [];
+    for (let row = first; row < last; row++) {
+      const ch = shownChannels[row];
+      if (!ch) continue;
+      const cacheKey = `${ch.id}:${row}`;
+      let cached = rowCache.get(cacheKey);
+      if (!cached) {
+        const programmes: ProgrammeCell[] = [];
+        for (const cell of cellsByChannel.get(ch.id) ?? []) {
+          if (cell.g.x + cell.g.width >= left && cell.g.x <= right) programmes.push(cell);
+        }
+        cached = { ch, row, programmes };
+        rowCache.set(cacheKey, cached);
+      }
+      out.push(cached);
+    }
+    return out;
+  });
+
+  let selectedKey = $derived(selected ? key(selected) : '');
+
+  function onGridScroll(event: Event): void {
+    const el = event.currentTarget as HTMLElement;
+    // 左侧频道栏跟随纵向滚动：直接改 transform，不经过响应式状态。
+    if (sidebarRowsEl) sidebarRowsEl.style.transform = `translateY(${-el.scrollTop}px)`;
+    // 纵向只在虚拟窗口行号变化时更新状态，滚动过程不再逐像素重渲染节目块。
+    const f = Math.max(0, Math.floor(el.scrollTop / ROW_H) - 3);
+    const l = Math.min(shownChannels.length, Math.ceil((el.scrollTop + viewportH) / ROW_H) + 3);
+    const key = `${f}:${l}`;
+    if (key !== rowWindowKey) {
+      rowWindowKey = key;
+      scrollTop = el.scrollTop;
+    }
+    // 横向按 60px 分桶（±1h 缓冲远大于分桶步长，新露出列必已提前渲染）。
+    const bx = Math.floor(el.scrollLeft / 60);
+    if (bx !== scrollXKey) {
+      scrollXKey = bx;
+      scrollLeftState = el.scrollLeft;
+    }
   }
 
   function key(p: EpgProgramme): string {
@@ -136,7 +241,7 @@
 
   /** 频道当前正在播的节目（没有则 undefined）。 */
   function currentOf(channelId: string): EpgProgramme | undefined {
-    return listOf(channelId).find(isCurrent);
+    return currentByChannel.get(channelId);
   }
 
   /** 选中节目在所属频道里的下一个节目。 */
@@ -155,6 +260,35 @@
     if (!isCurrent(p)) return null;
     return Math.max(0, Math.min(100, ((now - p.start_ms) / (p.stop_ms - p.start_ms)) * 100));
   }
+
+  /** 全局搜索定位到频道/节目：必要时清掉频道筛选，选中并滚到该节目。 */
+  async function focusGlobalProgramme(j: { channelId: string; startMs?: number }): Promise<void> {
+    globalFocusSeq++;
+    if (channelQuery && !shownChannels.some((c) => c.id === j.channelId)) {
+      channelQuery = '';
+      await tick();
+    }
+    const arr = listOf(j.channelId);
+    const p =
+      (j.startMs !== undefined ? arr.find((x) => x.start_ms === j.startMs) : undefined) ??
+      currentOf(j.channelId) ??
+      arr[0];
+    if (!p) {
+      notice = '节目单中没有该频道的节目';
+      return;
+    }
+    selected = p;
+    await tick();
+    scrollToProgramme(p, true);
+    notice = `已定位：${p.title}`;
+  }
+
+  $effect(() => {
+    if ($globalJump?.kind === 'epg') {
+      const j = takeGlobalJump('epg');
+      if (j) void focusGlobalProgramme(j);
+    }
+  });
 
   /** 把某个节目块滚进可视区（横向按时间、纵向按所在频道行）。 */
   function scrollToProgramme(p: EpgProgramme, center = false): void {
@@ -543,20 +677,22 @@
     <div class="epg-body">
       <div class="sidebar" style="width:{CHANNEL_W}px">
         <div class="side-axis" style="height:{AXIS_H}px">频道{shownChannels.length !== channels.length ? ` · 筛出 ${shownChannels.length}` : ''}</div>
-        {#each visible as ch, idx (ch.id)}
-          {@const row = first + idx}
-          {@const cur = currentOf(ch.id)}
-          <button
-            class="channel"
-            class:active={selected?.channel_id === ch.id}
-            style="top:{AXIS_H + row * ROW_H - scrollTop}px; height:{ROW_H}px"
-            title={cur ? `${ch.name} · 正在播：${cur.title}` : `${ch.name} · 点一下看正在播的节目`}
-            onclick={() => selectCurrentOf(ch)}
-          >
-            <span class="ch-name">{ch.name}</span>
-            {#if cur}<span class="ch-now">{cur.title} · {fmt(cur.start_ms)}–{fmt(cur.stop_ms)}</span>{/if}
-          </button>
-        {/each}
+        <div class="sidebar-rows" bind:this={sidebarRowsEl}>
+          {#each visibleRows as rowData (rowData.ch.id)}
+            {@const ch = rowData.ch}
+            {@const cur = currentByChannel.get(ch.id)}
+            <button
+              class="channel"
+              class:active={selected?.channel_id === ch.id}
+              style="top:{AXIS_H + rowData.row * ROW_H}px; height:{ROW_H}px"
+              title={cur ? `${ch.name} · 正在播：${cur.title}` : `${ch.name} · 点一下看正在播的节目`}
+              onclick={() => selectCurrentOf(ch)}
+            >
+              <span class="ch-name">{ch.name}</span>
+              {#if cur}<span class="ch-now">{cur.title} · {fmt(cur.start_ms)}–{fmt(cur.stop_ms)}</span>{/if}
+            </button>
+          {/each}
+        </div>
       </div>
 
       <!-- 可滚动网格：容器需要可聚焦才能接收键盘导航（←→/↑↓/PgUp/PgDn），role+aria-label 已给语义。 -->
@@ -567,8 +703,9 @@
         aria-label="节目单网格：← → 换节目，↑ ↓ 换频道行，PgUp / PgDn 翻屏"
         tabindex="0"
         bind:this={gridEl}
-        onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
+        onscroll={onGridScroll}
         bind:clientHeight={viewportH}
+        bind:clientWidth={viewportW}
       >
         <div class="grid-inner" style="width:{GRID_W}px; height:{gridHeight}px">
           <div class="axis" style="width:{GRID_W}px; height:{AXIS_H}px">
@@ -577,23 +714,21 @@
             {/each}
           </div>
 
-          {#each visible as ch, idx (ch.id)}
-            {@const row = first + idx}
-            {#each byChannel.get(ch.id) ?? [] as p (key(p))}
-              {@const g = programmeGeometry(p, $epgDayStart, HOUR_W)}
+          {#each visibleRows as rowData (rowData.ch.id)}
+            {#each rowData.programmes as cell (cell.k)}
               <button
                 class="programme"
-                data-pid={key(p)}
-                class:current={isCurrent(p)}
-                class:focused={selected !== null && key(p) === key(selected)}
-                style="left:{g.x}px; width:{g.width}px; top:{AXIS_H + row * ROW_H + 7}px; height:{ROW_H - 14}px"
-                onclick={() => (selected = p)}
-                title="{p.title} {fmt(p.start_ms)}–{fmt(p.stop_ms)}"
+                data-pid={cell.k}
+                class:current={isCurrent(cell.p)}
+                class:focused={selected !== null && cell.k === selectedKey}
+                style="left:{cell.g.x}px; width:{cell.g.width}px; top:{AXIS_H + rowData.row * ROW_H + 7}px; height:{ROW_H - 14}px"
+                onclick={() => (selected = cell.p)}
+                title="{cell.p.title} {cell.timeText}"
               >
-                <span class="p-title">{p.title}</span>
-                <span class="p-time">{fmt(p.start_ms)}–{fmt(p.stop_ms)}</span>
-                {#if p.continues_next}<span class="arrow" aria-hidden="true">›</span>{/if}
-                {#if p.continues_prev}<span class="arrow pre" aria-hidden="true">‹</span>{/if}
+                <span class="p-title">{cell.p.title}</span>
+                <span class="p-time">{cell.timeText}</span>
+                {#if cell.p.continues_next}<span class="arrow" aria-hidden="true">›</span>{/if}
+                {#if cell.p.continues_prev}<span class="arrow pre" aria-hidden="true">‹</span>{/if}
               </button>
             {/each}
           {/each}
@@ -739,8 +874,11 @@
     border-right: 1px solid var(--divider);
     overflow: hidden;
   }
+  .sidebar-rows { position: absolute; inset: 0; will-change: transform; }
   .side-axis {
+    position: relative; z-index: 3;
     display: flex; align-items: center; padding-left: 12px;
+    background: var(--bg-app);
     color: var(--text-2); font-size: var(--fs-11);
     border-bottom: 1px solid var(--divider);
   }

@@ -112,30 +112,6 @@ pub fn output_name_for_url(url: &str, id: &str) -> String {
     raw
 }
 
-fn unique_path(path: PathBuf) -> PathBuf {
-    if !path.exists() {
-        return path;
-    }
-    let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("hls")
-        .to_string();
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("mp4")
-        .to_string();
-    for n in 1..10_000u32 {
-        let cand = parent.join(format!("{stem}-{n}.{ext}"));
-        if !cand.exists() {
-            return cand;
-        }
-    }
-    path
-}
-
 /// 仅诊断/测试用：解析 `Duration: 00:01:02.500` → 微秒。
 pub fn parse_duration_us(line: &str) -> Option<u64> {
     let idx = line.find("Duration:")?;
@@ -239,6 +215,10 @@ fn run_ffmpeg(task: &Arc<Task>, ffmpeg: &Path) -> Result<u64, String> {
         .map_err(|e| format!("启动 FFmpeg 失败（{}）：{e}", ffmpeg.display()))?;
     if let Ok(mut p) = task.pid.lock() {
         *p = Some(child.id());
+    }
+    // cancel 落在 spawn 之后、pid 落表之前：cancel 当时没 pid 可杀，这里补一刀。
+    if task.cancel.load(Ordering::SeqCst) {
+        external_task::kill_pid(child.id());
     }
     let duration_us = Arc::new(Mutex::new(0u64));
     let last_err: Arc<Mutex<VecDeque<String>>> = Arc::new(Mutex::new(VecDeque::new()));
@@ -357,6 +337,9 @@ fn run_external(task: &Arc<Task>, bin: &Path) -> Result<u64, String> {
     if let Ok(mut p) = task.pid.lock() {
         *p = Some(child.id());
     }
+    if task.cancel.load(Ordering::SeqCst) {
+        external_task::kill_pid(child.id());
+    }
     let status = child
         .wait()
         .map_err(|e| format!("等待 fluxdown 失败：{e}"))?;
@@ -381,6 +364,16 @@ fn run_external(task: &Arc<Task>, bin: &Path) -> Result<u64, String> {
 }
 
 fn run_task(task: Arc<Task>, external: Option<PathBuf>, ffmpeg: Option<PathBuf>) {
+    // 线程起来前已取消：不再启动 FFmpeg / fluxdown 进程。
+    if task.cancel.load(Ordering::SeqCst) || task.state() == State::Cancelled {
+        if let Ok(mut g) = task.inner.lock() {
+            g.state = State::Cancelled;
+            g.updated_ms = now_ms();
+        }
+        let _ = std::fs::remove_file(&task.save_path);
+        fluxhub::elog!("[fluxdown] cancelled id={}（启动前已取消）", task.id);
+        return;
+    }
     let result = if let Some(bin) = external {
         run_external(&task, &bin)
     } else if let Some(ff) = ffmpeg {
@@ -489,7 +482,7 @@ pub fn start(args: &Value) -> Result<Value, String> {
             }
         }
     };
-    let save_path = unique_path(save_path);
+    let save_path = external_task::unique_save_path(save_path, &mgr.reserved_paths());
     let file_name = save_path
         .file_name()
         .and_then(|s| s.to_str())
@@ -503,9 +496,14 @@ pub fn start(args: &Value) -> Result<Value, String> {
         save_path.display()
     );
     let t = task.clone();
-    external_task::spawn_worker(&ENGINE, &id, move || {
+    if let Err(e) = external_task::spawn_worker(&ENGINE, &id, move || {
         run_task(t, engines.external, engines.ffmpeg)
-    })?;
+    }) {
+        if let Ok(mut g) = manager().lock() {
+            g.tasks.retain(|x| x.id != id);
+        }
+        return Err(e);
+    }
     Ok(task_json(&task, &ENGINE))
 }
 
@@ -530,6 +528,26 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn run_task_ignores_pre_cancelled_task() {
+        let dir = std::env::temp_dir().join(format!("fluxhub-fx-precancel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("live.mp4");
+        std::fs::write(&out, b"half").unwrap();
+        let task = Task::new(
+            "fx-precancel".into(),
+            "http://127.0.0.1:1/live.m3u8".into(),
+            "live.mp4".into(),
+            out.clone(),
+        );
+        task.set_state(State::Cancelled);
+        run_task(task.clone(), None, None);
+        assert_eq!(task.state(), State::Cancelled);
+        assert!(!out.exists(), "启动前已取消应清理半截输出");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn duration_and_output_name_parsing() {
@@ -565,6 +583,9 @@ mod tests {
                 while !stop2.load(Ordering::SeqCst) {
                     match l.accept() {
                         Ok((mut s, _)) => {
+                            // Windows 上 accept 出的 socket 会继承监听端的非阻塞模式，
+                            // 不显式切回阻塞会导致 read 立刻返回 WouldBlock、回 404。
+                            let _ = s.set_nonblocking(false);
                             let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(2)));
                             let mut buf = [0u8; 2048];
                             let n = s.read(&mut buf).unwrap_or(0);

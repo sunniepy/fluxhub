@@ -10,12 +10,16 @@
    *   3. **不猜存储**：`storageInfo` 是宿主回包的事实（persistent/ephemeral + 路径），
    *      界面照抄；拿不到就说「未知」，不写「已自动保存」。
    */
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import type { PluginMeta } from '../bridge/types';
   import { fieldDefault } from '../pluginConfig';
   import { settings, setSettings, SETTINGS_DEFAULTS, settingsOrigin, bootInjected, type DeepPartial, type AppSettings, type SettingsOrigin } from '../stores/settingsStore';
+  import { favorites, importFavorites } from '../stores/favoritesStore';
+  import { playlistLibrary, importPlaylistLibrary, libraryImportNote } from '../stores/playlistLibrary';
+  import { buildSettingsBackup, parseSettingsBackup, settingsBackupSizeError, IMPORT_GROUP_TEXT } from '../stores/settingsBackup';
   import { storageInfo, reconcileNow } from '../stores/settingsSync';
-  import { pluginStore, pluginError, pluginConfigs, pluginConfigError, pluginStateStorage, scanPlugins, loadPluginConfigs, clearPluginConfig, setPluginEnabled, readPluginConfig, savePluginConfig, exportPluginConfigs, importPluginConfigs } from '../stores/pluginStore';
+  import { pluginStore, pluginError, pluginConfigs, pluginConfigError, pluginStateStorage, scanPlugins, loadPluginConfigs, clearPluginConfig, setPluginEnabled, readPluginConfig, savePluginConfig, exportPluginConfigs, importPluginConfigs, PLUGIN_BACKUP_MAX_BYTES } from '../stores/pluginStore';
+  import { downloadJson } from '../download';
   import { bridgeStore } from '../stores/bridgeStore';
   import { queryRemoteState, type RemoteState } from '../stores/remote';
   import { bridge } from '../bridge';
@@ -59,6 +63,8 @@
   // 语音播报（P0-C）：试听与熔断状态都来自宿主 `announcement_*`，前端不猜是否可用。
   let voiceTrial = $state<'idle' | 'testing'>('idle');
   let voiceTrialMsg = $state('');
+  // 试听文案：默认一句固定测试语，也可改成自己要听的长句/专有名词来核对音色与语速。
+  let voiceTrialText = $state('语音播报测试');
   let voiceProbe = $state<{
     active: boolean;
     available: boolean;
@@ -67,7 +73,32 @@
     lastOutcome: string;
     quietActive: boolean;
     quietEnabled: boolean;
+    state: string;
+    queueLen: number;
+    recentErrors: string[];
   } | null>(null);
+
+  // 播报音色列表来自宿主 `tts_voices`（SAPI 已装音色 + 离线神经模型是否可用）；取不到时只留「系统默认」，不挡其它设置。
+  type AnnounceVoice = { name: string; culture?: string };
+  let announceVoices = $state<AnnounceVoice[]>([]);
+  let announceVoicesReady = $state(false);
+  // 离线神经模型是否就绪；null = 尚未探测（旧宿主/预览桥没回该字段）。
+  let announceNeuralReady = $state<boolean | null>(null);
+
+  async function loadAnnounceVoices(): Promise<void> {
+    try {
+      const v = await bridge.sendCommand<{ voices?: AnnounceVoice[]; neural?: boolean }>('tts_voices', {});
+      announceVoices = Array.isArray(v?.voices)
+        ? v.voices.filter((x) => x && typeof x.name === 'string' && x.name.trim() !== '')
+        : [];
+      announceNeuralReady = typeof v?.neural === 'boolean' ? v.neural : null;
+    } catch {
+      announceVoices = [];
+      announceNeuralReady = null;
+    } finally {
+      announceVoicesReady = true;
+    }
+  }
 
   async function refreshVoiceProbe(): Promise<void> {
     try {
@@ -83,10 +114,46 @@
         lastOutcome: typeof c.lastOutcome === 'string' ? c.lastOutcome : 'idle',
         quietActive: qh.active === true,
         quietEnabled: qh.enabled === true,
+        state: typeof s?.state === 'string' ? s.state : 'idle',
+        queueLen: Number(s?.queueLen ?? 0) || 0,
+        recentErrors: Array.isArray(s?.recentErrors)
+          ? (s.recentErrors as unknown[]).filter((x): x is string => typeof x === 'string').slice(-3)
+          : [],
       };
     } catch {
       voiceProbe = null;
     }
+  }
+
+  // 试听提交后异步起播：短轮询几次把「播报中 / 排队 / 空闲」刷出来，离开设置页即停。
+  let voicePollTimer: ReturnType<typeof setTimeout> | undefined;
+  function stopVoicePoll(): void {
+    if (voicePollTimer) clearTimeout(voicePollTimer);
+    voicePollTimer = undefined;
+  }
+  function startVoicePoll(rounds = 14): void {
+    stopVoicePoll();
+    let left = rounds;
+    const step = async (): Promise<void> => {
+      await refreshVoiceProbe();
+      left--;
+      if (left > 0) voicePollTimer = setTimeout(() => void step(), 600);
+      else voicePollTimer = undefined;
+    };
+    voicePollTimer = setTimeout(() => void step(), 450);
+  }
+  async function stopVoiceTrial(): Promise<void> {
+    stopVoicePoll();
+    try {
+      await bridge.sendCommand('tts_stop', {});
+      voiceTrialMsg = '已停止播报';
+    } catch (e) {
+      const msg = String((e as Error)?.message ?? e);
+      voiceTrialMsg = /(unknown command|not supported|unsupported)/i.test(msg)
+        ? '当前宿主不支持停止播报'
+        : `停止失败：${msg}`;
+    }
+    await refreshVoiceProbe();
   }
 
   // 桌宠（P2）：真值在 pet.json（桌宠进程与主程序共享，主程序关着也生效），不进 settings store。
@@ -130,6 +197,13 @@
   let petMonitor = $state('');
   let petNote = $state('');
   let petBusy = $state(false);
+  // 桌宠卡片抬头状态：一眼看清显隐 / 音色 / 大小 / 语音，不用往下翻整张表。
+  const petSummary = $derived.by(() => {
+    if (!petInstalled) return '未安装 · 桌宠组件缺失';
+    const sizeLabel = PET_SIZES.find((s) => s.v === petSize)?.label ?? '大';
+    const toneLabel = PET_VOICE_TONES.find((t) => t.v === petVoiceTone)?.label ?? '柔和';
+    return `${petVisible ? '显示中' : '已隐藏'} · ${toneLabel} · ${sizeLabel}号 · ${petVoice ? '语音开' : '静音'}`;
+  });
 
   type PetView = {
     installed?: boolean;
@@ -143,6 +217,7 @@
     passThrough?: boolean;
     walk?: boolean;
     monitor?: string;
+    previewed?: boolean;
   };
 
   function applyPetView(r: PetView): void {
@@ -187,6 +262,27 @@
       petNote = note;
     } catch (e) {
       petNote = `保存失败：${String((e as Error)?.message ?? e)}`;
+    } finally {
+      petBusy = false;
+    }
+  }
+
+  /** 桌宠音色试听：把当前音色随写入一起提交，宿主转成 pet.preview 让桌宠念一句样例。 */
+  async function previewPetTone(): Promise<void> {
+    if (petBusy) return;
+    petBusy = true;
+    try {
+      const toneLabel = petVoiceTone === 'child' ? '儿童' : '柔和';
+      const r = await bridge.sendCommand<PetView>('pet_settings_set', {
+        voiceTone: petVoiceTone,
+        preview: true,
+      });
+      applyPetView(r);
+      petNote = r?.previewed
+        ? `已让桌宠用「${toneLabel}」音色念了一句样例。`
+        : '桌宠当前未运行或已隐藏：显示桌宠后再试听。';
+    } catch (e) {
+      petNote = `试听失败：${String((e as Error)?.message ?? e)}`;
     } finally {
       petBusy = false;
     }
@@ -250,11 +346,16 @@
     voiceTrial = 'testing';
     voiceTrialMsg = '';
     try {
+      // 先立即下发当前语音策略再试听：settings_set 有 400ms 防抖，刚改完音色/语速就点试听时避免念成旧配置。
+      await bridge
+        .sendCommand('announcement_config_update', { settings: $settings })
+        .catch(() => {});
       const r = await bridge.sendCommand<{ accepted?: boolean; decision?: string; reason?: string }>(
         'announcement_test',
-        { force: true },
+        { force: true, text: voiceTrialText.trim() || '语音播报测试' },
       );
       voiceTrialMsg = r?.accepted ? '已提交试听' : `未播报：${r?.reason || r?.decision || '未知原因'}`;
+      if (r?.accepted) startVoicePoll();
     } catch (e) {
       const msg = String((e as Error)?.message ?? e);
       voiceTrialMsg = /(unknown command|not supported|unsupported)/i.test(msg)
@@ -274,10 +375,47 @@
     void refreshRemote();
     void refreshRelayProbe();
     void refreshVoiceProbe();
+    void loadAnnounceVoices();
     void refreshPet();
     void refreshAiStatus();
     void refreshAiUsage();
     void refreshTranslationBackend();
+    // 设置页左栏分组导航：跟随主区滚动容器（App 的 <main>）高亮当前分组。
+    // bind:this 与 onMount 的时序在个别壳里可能晚一拍，等一帧再解析滚动宿主并挂监听。
+    requestAnimationFrame(() => {
+      if (!root?.isConnected) return;
+      scrollHost = resolveScrollHost();
+      scrollHost?.addEventListener('scroll', onSettingsScroll, { passive: true });
+      scrollHost?.addEventListener('wheel', cancelJumpScroll, { passive: true });
+      scrollHost?.addEventListener('touchstart', cancelJumpScroll, { passive: true });
+      window.addEventListener('resize', onSettingsScroll, { passive: true });
+      // 回到设置页时恢复上次停留的分组（会话内记忆），避免每次都从顶部重新找。
+      const saved = readRememberedGroup();
+      if (saved && scrollHost && saved !== 'appearance' && !filtering) {
+        const card = groupCard(saved);
+        if (card && !card.hasAttribute('data-hide')) {
+          const top =
+            card.getBoundingClientRect().top - scrollHost.getBoundingClientRect().top + scrollHost.scrollTop - 8;
+          scrollHost.scrollTop = Math.max(0, top);
+        }
+      }
+      updateActiveGroup();
+    });
+  });
+  onDestroy(() => {
+    stopVoicePoll();
+    scrollHost?.removeEventListener('scroll', onSettingsScroll);
+    scrollHost?.removeEventListener('wheel', cancelJumpScroll);
+    scrollHost?.removeEventListener('touchstart', cancelJumpScroll);
+    window.removeEventListener('resize', onSettingsScroll);
+    if (scrollRaf) {
+      cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+    }
+    if (jumpRaf) {
+      cancelAnimationFrame(jumpRaf);
+      jumpRaf = 0;
+    }
   });
 
   /** 配置体积按 B/KiB 显示：几百字节时写 "412B" 比 "0.4KB" 更清楚。 */
@@ -387,13 +525,7 @@
   async function downloadBackup(): Promise<void> {
     try {
       const payload = await exportPluginConfigs();
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'fluxhub-config.json';
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadJson('fluxhub-config.json', payload);
       backupNote = `已导出 ${(payload.configs as unknown[] | undefined)?.length ?? 0} 项配置。`;
     } catch {
       backupNote = '导出失败，见上方错误。';
@@ -405,9 +537,13 @@
     const file = input.files?.[0];
     if (!file) return;
     try {
+      if (file.size > PLUGIN_BACKUP_MAX_BYTES) throw new Error('文件过大（插件配置备份应小于 2MB）');
       const text = await readTextFile(file);
-      const payload = JSON.parse(text) as Record<string, unknown>;
-      const result = await importPluginConfigs(payload);
+      const payload = JSON.parse(text) as unknown;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        throw new Error('不是 FluxHub 插件配置备份（应为 JSON 对象）');
+      }
+      const result = await importPluginConfigs(payload as Record<string, unknown>);
       const skipped = result.skipped.length
         ? `，跳过 ${result.skipped.length} 项（${result.skipped.map((s) => s.pluginId).join('、')}）`
         : '';
@@ -489,6 +625,37 @@
     { v: 'important', label: '重要' },
     { v: 'all', label: '全部' },
   ] as const;
+  // 播报语速档位（0.5–2.0）：与阅读器同刻度，映射到 SAPI Rate（对数），写进 voice.announcements.rate。
+  const VOICE_RATES = [
+    { v: 0.5, label: '0.5×' },
+    { v: 0.75, label: '0.75×' },
+    { v: 1, label: '1.0×' },
+    { v: 1.25, label: '1.25×' },
+    { v: 1.5, label: '1.5×' },
+    { v: 2, label: '2.0×' },
+  ] as const;
+  const NEURAL_VOICES = [
+    { v: 'neural:soft', label: '离线神经 · 柔声', short: '神经·柔声' },
+    { v: 'neural:child', label: '离线神经 · 童声', short: '神经·童声' },
+  ] as const;
+  // 语音播报卡片抬头摘要：一眼看清总开关 / 预设 / 当前音色 / 语速 / 静音提示。
+  const voiceSummary = $derived.by(() => {
+    const a = $settings.voice.announcements;
+    const preset = VOICE_PRESETS.find((p) => p.v === a.preset)?.label ?? '重要';
+    const neural = NEURAL_VOICES.find((v) => v.v === a.voice);
+    const voice = neural
+      ? announceNeuralReady === false
+        ? `${neural.short}·回退`
+        : neural.short
+      : a.voice === 'default'
+        ? '系统默认'
+        : a.voice.length > 16
+          ? `${a.voice.slice(0, 15)}…`
+          : a.voice;
+    const parts = [a.enabled ? preset : '自动播报关闭', voice, `${a.rate}×`];
+    if (a.volume === 0) parts.push('音量 0');
+    return parts.join(' · ');
+  });
   /** 场景开关（与宿主 `normalize_scene` 四档一致）；test 为试听旁路，不在此列。 */
   const VOICE_SCENES = [
     { v: 'task', label: '任务', desc: '下载 / 任务完成' },
@@ -862,6 +1029,212 @@
   let searchInput = $state<HTMLInputElement | null>(null);
   let query = $state('');
   let onlyChanged = $state(false);
+
+  // ── 左栏分组导航：快速跳转 + 当前分组高亮；窄屏（≤1279）收起为可展开分组条 ──
+  type NavGroupId = 'appearance' | 'playback' | 'voice' | 'pet' | 'reader' | 'translation' | 'plugin' | 'storage';
+  const SETTINGS_GROUPS: Array<{ id: NavGroupId; label: string }> = [
+    { id: 'appearance', label: '外观' },
+    { id: 'playback', label: '播放' },
+    { id: 'voice', label: '语音播报' },
+    { id: 'pet', label: '桌宠' },
+    { id: 'reader', label: '阅读' },
+    { id: 'translation', label: '翻译与 AI' },
+    { id: 'plugin', label: '插件' },
+    { id: 'storage', label: '存储与诊断' },
+  ];
+  let activeGroup = $state<NavGroupId>('appearance');
+  let navCompactOpen = $state(false);
+  let navToggle = $state<HTMLButtonElement | null>(null);
+  let groupHits = $state<Record<string, number>>({});
+  const GROUP_MEMORY_KEY = 'fluxhub.settings.group';
+  let scrollHost: HTMLElement | null = null;
+  let scrollRaf = 0;
+  let jumpRaf = 0;
+  const filtering = $derived(!!query.trim() || onlyChanged);
+  const activeNavLabel = $derived(SETTINGS_GROUPS.find((g) => g.id === activeGroup)?.label ?? '设置');
+  function navChanged(id: NavGroupId): number {
+    if (id === 'appearance' || id === 'playback' || id === 'voice' || id === 'reader' || id === 'translation') {
+      return diffCount(id);
+    }
+    if (id === 'storage') return diffCount('privacy');
+    return 0;
+  }
+  function readRememberedGroup(): NavGroupId | null {
+    try {
+      const v = sessionStorage.getItem(GROUP_MEMORY_KEY);
+      return SETTINGS_GROUPS.some((g) => g.id === v) ? (v as NavGroupId) : null;
+    } catch {
+      return null;
+    }
+  }
+  function rememberGroup(id: NavGroupId): void {
+    try {
+      sessionStorage.setItem(GROUP_MEMORY_KEY, id);
+    } catch {
+      // sessionStorage 不可用（隐私模式/无存储权限）时不记忆，不影响跳转。
+    }
+  }
+  function groupCard(id: NavGroupId): HTMLElement | null {
+    const head = root?.querySelector<HTMLElement>(`#grp-${id}`);
+    return head?.closest<HTMLElement>('section.card') ?? null;
+  }
+  /** 解析真正可滚动的宿主：优先 App 的 <main>，否则向上找第一个可滚动祖先。 */
+  function resolveScrollHost(): HTMLElement | null {
+    if (scrollHost?.isConnected) return scrollHost;
+    const main = root?.closest('main');
+    if (main instanceof HTMLElement) {
+      scrollHost = main;
+      return main;
+    }
+    let el = root?.parentElement ?? null;
+    while (el) {
+      const overflowY = getComputedStyle(el).overflowY;
+      if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1) {
+        scrollHost = el;
+        return el;
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+  function visibleGroupIds(): NavGroupId[] {
+    const out: NavGroupId[] = [];
+    for (const g of SETTINGS_GROUPS) {
+      if (g.id === 'pet' && !petKnown) continue;
+      const card = groupCard(g.id);
+      if (!card || card.hasAttribute('data-hide')) continue;
+      out.push(g.id);
+    }
+    return out;
+  }
+  /** 滚动高亮：卡片顶端越过滚动容器顶部 + 96px 的最后一个分组为当前分组；滚到底激活最后一项。 */
+  function updateActiveGroup(): void {
+    if (!root) return;
+    const ids = visibleGroupIds();
+    if (ids.length === 0) return;
+    const host = resolveScrollHost();
+    let hostTop = 0;
+    let atEnd = false;
+    if (host) {
+      hostTop = host.getBoundingClientRect().top;
+      atEnd = host.scrollTop + host.clientHeight >= host.scrollHeight - 4;
+    } else {
+      atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+    }
+    let current = ids[0];
+    if (atEnd) {
+      current = ids[ids.length - 1];
+    } else {
+      const probe = hostTop + 96;
+      for (const id of ids) {
+        const card = groupCard(id);
+        if (card && card.getBoundingClientRect().top <= probe) current = id;
+        else break;
+      }
+    }
+    if (activeGroup !== current) {
+      activeGroup = current;
+      rememberGroup(current);
+    }
+  }
+  /** 用户滚轮/触摸接管滚动时立刻停止程序化动画，避免和用户抢滚动条。 */
+  function cancelJumpScroll(): void {
+    if (!jumpRaf) return;
+    cancelAnimationFrame(jumpRaf);
+    jumpRaf = 0;
+    updateActiveGroup();
+  }
+  function onSettingsScroll(): void {
+    // 程序化滚动期间保持点击目标的高亮，动画结束后再统一按位置校准。
+    if (jumpRaf || scrollRaf) return;
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0;
+      updateActiveGroup();
+    });
+  }
+  /** 左栏内方向键/Home/End 快速移动并跳转；窄屏 Esc 收起分组列表并回焦切换按钮。 */
+  function onNavKeydown(e: KeyboardEvent, id: NavGroupId): void {
+    if (e.key === 'Escape') {
+      if (navCompactOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        navCompactOpen = false;
+        navToggle?.focus();
+      }
+      return;
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+    const nav = (e.currentTarget as HTMLElement | null)?.closest('.settings-nav');
+    if (!nav) return;
+    const items = Array.from(nav.querySelectorAll<HTMLButtonElement>('.sn-item:not(:disabled)'));
+    const idx = items.findIndex((el) => el.dataset.group === id);
+    if (idx < 0 || items.length === 0) return;
+    let next = idx;
+    if (e.key === 'ArrowDown') next = (idx + 1) % items.length;
+    else if (e.key === 'ArrowUp') next = (idx - 1 + items.length) % items.length;
+    else if (e.key === 'Home') next = 0;
+    else next = items.length - 1;
+    e.preventDefault();
+    const target = items[next];
+    target.focus();
+    const nid = target.dataset.group as NavGroupId | undefined;
+    if (nid && nid !== id) jumpToGroup(nid);
+  }
+  /** 手写 rAF 缓动滚动：个别 WebView/自动化环境会忽略 scrollTo({behavior:'smooth'})，直接设 scrollTop 最可靠。 */
+  function animateScroll(host: HTMLElement, to: number): void {
+    if (jumpRaf) {
+      cancelAnimationFrame(jumpRaf);
+      jumpRaf = 0;
+    }
+    const from = host.scrollTop;
+    const delta = to - from;
+    if (Math.abs(delta) < 2) {
+      host.scrollTop = to;
+      updateActiveGroup();
+      return;
+    }
+    const reduce =
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ||
+      document.documentElement.dataset.motion === 'reduce';
+    if (reduce) {
+      host.scrollTop = to;
+      updateActiveGroup();
+      return;
+    }
+    const started = performance.now();
+    const duration = Math.min(260, 140 + Math.abs(delta) / 24);
+    const step = (now: number): void => {
+      const t = Math.min(1, (now - started) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      host.scrollTop = from + delta * eased;
+      if (t < 1) {
+        jumpRaf = requestAnimationFrame(step);
+      } else {
+        jumpRaf = 0;
+        host.scrollTop = to;
+        updateActiveGroup();
+      }
+    };
+    jumpRaf = requestAnimationFrame(step);
+  }
+  function jumpToGroup(id: NavGroupId): void {
+    const card = groupCard(id);
+    if (!card || card.hasAttribute('data-hide')) return;
+    activeGroup = id;
+    rememberGroup(id);
+    const wasCompactOpen = navCompactOpen;
+    navCompactOpen = false;
+    // 窄屏下点击分组会隐藏列表：把焦点交还切换按钮，避免落到 body。
+    if (wasCompactOpen) requestAnimationFrame(() => navToggle?.focus());
+    const host = resolveScrollHost();
+    if (host) {
+      const top =
+        card.getBoundingClientRect().top - host.getBoundingClientRect().top + host.scrollTop - 8;
+      animateScroll(host, Math.max(0, top));
+    } else {
+      card.scrollIntoView({ block: 'start', behavior: 'auto' });
+    }
+  }
   let hitCount = $state(0);
   let totalCount = $state(0);
   let settingsFile = $state<HTMLInputElement | null>(null);
@@ -869,13 +1242,9 @@
   let settingsNoteErr = $state(false);
   /** 导入设置二次确认（U10）：解析校验通过后先落这一格，点「确认导入」才写 store。
       与 resetAll 同一套原地确认口径——不用 window.confirm（QtWebKit 模态会卡消息循环）。 */
-  let pendingImport = $state<{ name: string; groups: string[]; payload: DeepPartial<AppSettings> } | null>(null);
+  let pendingImport = $state<{ name: string; groups: string[]; payload: DeepPartial<AppSettings>; favorites: unknown[] | null; favoritesInvalid: boolean; playlistLibrary: unknown[] | null; playlistLibraryInvalid: boolean } | null>(null);
   let importConfirmEl = $state<HTMLDivElement | undefined>(undefined);
   let importTrigger: HTMLElement | null = null;
-  const IMPORT_GROUP_TEXT: Record<string, string> = {
-    appearance: '外观', playback: '播放', voice: '语音播报', reader: '阅读',
-    privacy: '隐私与日志', translation: '翻译', ai: '云端 AI', playlist: '播放列表',
-  };
 
   /** 单个字段是否偏离出厂默认（键形如 `appearance.theme`，由模板 data-key 标注）。 */
   function isChangedKey(key: string): boolean {
@@ -895,9 +1264,12 @@
     if (!root) return;
     const needle = query.trim().toLowerCase();
     const changedOnly = onlyChanged;
+    const filteringNow = !!needle || changedOnly;
     let hits = 0;
     let total = 0;
-    for (const card of Array.from(root.querySelectorAll<HTMLElement>(':scope > .card'))) {
+    const nextGroupHits: Record<string, number> = {};
+    for (const card of Array.from(root.querySelectorAll<HTMLElement>('.settings-cards > .card'))) {
+      const gid = (card.getAttribute('aria-labelledby') ?? '').replace(/^grp-/, '');
       const fields = Array.from(card.querySelectorAll<HTMLElement>(':scope > .field'));
       if (fields.length === 0) {
         // 插件卡没有 .field：整卡算一项；它不属于设置组，所以「只看已改」下不显示。
@@ -905,7 +1277,10 @@
         const ok = okQ && !changedOnly;
         card.toggleAttribute('data-hide', !ok);
         total += 1;
-        if (ok) hits += 1;
+        if (ok) {
+          hits += 1;
+          nextGroupHits[gid] = (nextGroupHits[gid] ?? 0) + 1;
+        }
         continue;
       }
       let cardHit = false;
@@ -920,12 +1295,28 @@
         if (ok) {
           hits += 1;
           cardHit = true;
+          nextGroupHits[gid] = (nextGroupHits[gid] ?? 0) + 1;
         }
       }
       card.toggleAttribute('data-hide', !cardHit);
     }
+    groupHits = nextGroupHits;
     hitCount = hits;
     totalCount = total;
+    // 搜索/只看已改把当前分组隐藏时，高亮回落到第一个可见分组。
+    if (filteringNow) {
+      const visible = SETTINGS_GROUPS.filter(
+        (g) => (g.id !== 'pet' || petKnown) && (nextGroupHits[g.id] ?? 0) > 0,
+      ).map((g) => g.id);
+      if (visible.length > 0 && !visible.includes(activeGroup)) {
+        activeGroup = visible[0];
+        rememberGroup(visible[0]);
+      }
+    }
+    // 卡片显隐变了，滚动位置对应的当前分组也可能变；等 DOM 更新后重新校准高亮。
+    requestAnimationFrame(() => {
+      if (!jumpRaf) updateActiveGroup();
+    });
   }
 
   $effect(() => {
@@ -972,56 +1363,33 @@
     settingsNoteErr = false;
   }
 
-  function saveJson(name: string, payload: unknown): void {
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  /** 导出设置（E）：只导设置各组，不含插件配置（那份在「插件」卡里单独导出）。
+  /** 导出设置（E）：设置各组 + 收藏一并导出（插件配置仍在「插件」卡单独导出）。
    *  「最近导入」是本机路径（含用户名/目录结构），导出前剥掉，避免随文件外发。 */
   function exportSettings(): void {
-    saveJson('fluxhub-settings.json', {
-      exportedAt: new Date().toISOString(),
-      version: __APP_VERSION__,
-      settings: { ...$settings, playlist: { ...$settings.playlist, recents: [] } },
-    });
-    settingsNote = `已导出设置（保存于 ${$settings.rev === 0 ? '—' : new Date($settings.rev).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}）→ fluxhub-settings.json`;
+    downloadJson('fluxhub-settings.json', buildSettingsBackup($settings, $favorites, __APP_VERSION__, undefined, $playlistLibrary));
+    settingsNote = `已导出设置、${$favorites.length} 条收藏与 ${$playlistLibrary.length} 个播放列表来源（保存于 ${$settings.rev === 0 ? '—' : new Date($settings.rev).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}）→ fluxhub-settings.json`;
     settingsNoteErr = false;
   }
 
-  /** 导入设置：走 setSettings（深合并 + 逐字段校验 + 重打 rev），坏值回默认而不是整份作废。 */
+  /** 导入设置：走 setSettings（深合并 + 逐字段校验 + 重打 rev），坏值回默认而不是整份作废；
+   *  随文件附带的收藏在确认后独立校验、按 URL 去重合并，坏收藏数据不影响设置导入也不清空现有收藏。 */
   async function pickSettings(event: Event): Promise<void> {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
     try {
+      const sizeErr = settingsBackupSizeError(file.size);
+      if (sizeErr) throw new Error(sizeErr);
       const text = await readTextFile(file);
-      const parsed = JSON.parse(text) as unknown;
-      const body =
-        parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'settings' in parsed
-          ? (parsed as { settings: unknown }).settings
-          : parsed;
-      if (!body || typeof body !== 'object' || Array.isArray(body) || !('appearance' in body) || !('playback' in body)) {
-        throw new Error('缺少 appearance / playback 字段，不是 FluxHub 设置文件');
-      }
-      // 导入时忽略对方文件里的「最近导入」：那是别人机器上的路径，不能覆盖本机记录。
-      const imported = { ...(body as Record<string, unknown>) };
-      if (imported.playlist && typeof imported.playlist === 'object' && !Array.isArray(imported.playlist)) {
-        const pl = { ...(imported.playlist as Record<string, unknown>) };
-        delete pl.recents;
-        if (Object.keys(pl).length > 0) imported.playlist = pl;
-        else delete imported.playlist;
-      }
-      const groups = Object.keys(imported).filter((k) => k in IMPORT_GROUP_TEXT);
+      const parsed = parseSettingsBackup(JSON.parse(text));
       pendingImport = {
         name: file.name,
-        groups: groups.length > 0 ? groups.map((k) => IMPORT_GROUP_TEXT[k]) : ['设置'],
-        payload: imported as DeepPartial<AppSettings>,
+        groups: parsed.groups.length > 0 ? parsed.groups.map((k) => IMPORT_GROUP_TEXT[k]) : ['设置'],
+        payload: parsed.payload,
+        favorites: parsed.favorites,
+        favoritesInvalid: parsed.favoritesInvalid,
+        playlistLibrary: parsed.playlistLibrary,
+        playlistLibraryInvalid: parsed.playlistLibraryInvalid,
       };
       settingsNote = '';
       settingsNoteErr = false;
@@ -1042,7 +1410,37 @@
     if (!p) return;
     pendingImport = null;
     setSettings(p.payload);
-    settingsNote = `已从 ${p.name} 导入设置：未知字段保留、坏值按校验回默认，并写回内核库`;
+    const notes = [`已从 ${p.name} 导入设置：未知字段保留、坏值按校验回默认，并写回内核库`];
+    if (p.favorites) {
+      try {
+        const res = importFavorites(p.favorites);
+        const extra = [
+          res.duplicate ? `跳过重复 ${res.duplicate}` : '',
+          res.invalid ? `跳过无效 ${res.invalid}` : '',
+          res.overflow ? `超出上限 ${res.overflow}` : '',
+        ].filter(Boolean);
+        notes.push(
+          res.added > 0
+            ? `收藏合并 +${res.added}（现有收藏未清空，共 ${res.total} 条${extra.length ? `；${extra.join(' / ')}` : ''}）`
+            : `收藏未新增${extra.length ? `（${extra.join(' / ')}）` : ''}，现有收藏未改动`,
+        );
+      } catch (error) {
+        notes.push(`收藏导入失败：${String((error as Error)?.message ?? error)}（现有收藏未改动）`);
+      }
+    } else if (p.favoritesInvalid) {
+      notes.push('文件中的 favorites 不是数组，已跳过（现有收藏未改动）');
+    }
+    if (p.playlistLibrary) {
+      try {
+        const res = importPlaylistLibrary(p.playlistLibrary);
+        notes.push(`播放列表库：${libraryImportNote(res)}（现有库未清空）`);
+      } catch (error) {
+        notes.push(`播放列表库导入失败：${String((error as Error)?.message ?? error)}（现有库未改动）`);
+      }
+    } else if (p.playlistLibraryInvalid) {
+      notes.push('文件中的 playlistLibrary 不是数组，已跳过（现有播放列表库未改动）');
+    }
+    settingsNote = notes.join('；');
     settingsNoteErr = false;
   }
 
@@ -1120,7 +1518,7 @@
         <p>设置只写一份、即时生效、换壳可带走；各组可单独恢复默认。技术口径默认收在这里，需要时再展开。</p>
         <dl>
           <dt>快捷键</dt><dd>Ctrl+K 搜索设置项（如 主题 / 音量 / 日志）、F 只看已改、E 导出设置、R 恢复全部默认。全局：Ctrl+1…9 / Ctrl+Shift+1…4 切换视图、Ctrl+, 打开设置、Ctrl+Shift+T 循环主题、? 打开快捷键面板。</dd>
-          <dt>导入导出</dt><dd>导出各组设置到 fluxhub-settings.json；导入同名整份覆盖。</dd>
+          <dt>导入导出</dt><dd>导出各组设置与收藏到 fluxhub-settings.json；导入时同名设置整份覆盖，收藏按 URL 去重合并（不覆盖现有收藏）。</dd>
           <dt>字号</dt><dd>只放大文字，按钮与页签命中尺寸不变——44 / 48 是手指与遥控的下限。</dd>
           <dt>设置真值</dt><dd>一份真值、一处写入；壳启动时注入库里的设置，浏览器预览读本地默认。</dd>
           <dt>插件与配置</dt><dd>启停改的是宿主进程级启用集，停用名单落到 app.plugins；config.json 导出全部插件配置（含原始时间），导入整份覆盖同名插件，未装载插件默认拒绝；「清空」不可撤销。</dd>
@@ -1150,8 +1548,8 @@
     </div>
     <span class="bar-acts">
       <button class="ghost" class:on={onlyChanged} aria-pressed={onlyChanged} onclick={toggleOnlyChanged} use:tip={{ text: '只显示与出厂默认不同的字段', key: 'F', placement: 'bottom' }}><UiIcon name="filter" size={13} /> 只看已改{changedTotal > 0 ? ` ${changedTotal}` : ''} <kbd>F</kbd></button>
-      <button class="ghost" onclick={exportSettings} use:tip={{ text: '导出各组设置到 fluxhub-settings.json', key: 'E', placement: 'bottom' }}><UiIcon name="download" size={13} /> 导出设置 <kbd>E</kbd></button>
-      <button class="ghost" onclick={() => settingsFile?.click()} use:tip={{ text: '导入 fluxhub-settings.json（整份覆盖同名组）', placement: 'bottom' }}><UiIcon name="upload" size={13} /> 导入设置</button>
+      <button class="ghost" onclick={exportSettings} use:tip={{ text: '导出各组设置、收藏与播放列表来源到 fluxhub-settings.json', key: 'E', placement: 'bottom' }}><UiIcon name="download" size={13} /> 导出设置 <kbd>E</kbd></button>
+      <button class="ghost" onclick={() => settingsFile?.click()} use:tip={{ text: '导入 fluxhub-settings.json（整份覆盖同名组；收藏与播放列表来源按来源去重合并）', placement: 'bottom' }}><UiIcon name="upload" size={13} /> 导入设置</button>
       <input bind:this={settingsFile} type="file" accept=".json,application/json" onchange={(e) => void pickSettings(e)} hidden />
     </span>
   </div>
@@ -1166,7 +1564,7 @@
   {#if pendingImport}
     <div class="v-banner confirm-import" role="alertdialog" aria-label="确认导入设置" bind:this={importConfirmEl}>
       <span>
-        「{pendingImport.name}」含 {pendingImport.groups.length} 组设置（{pendingImport.groups.join('、')}）：
+        「{pendingImport.name}」含 {pendingImport.groups.length} 组设置（{pendingImport.groups.join('、')}）{#if pendingImport.favorites}，附带 {pendingImport.favorites.length} 条收藏（按 URL 去重合并，不覆盖现有收藏）{:else if pendingImport.favoritesInvalid}，收藏字段格式无效将被跳过（不覆盖现有收藏）{/if}{#if pendingImport.playlistLibrary}，附带 {pendingImport.playlistLibrary.length} 个播放列表来源（按来源去重合并，不覆盖现有库）{:else if pendingImport.playlistLibraryInvalid}，播放列表库字段格式无效将被跳过（不覆盖现有库）{/if}：
         确认后覆盖本机同名组并写回内核库，不可撤销。
       </span>
       <button class="ghost" onclick={confirmImport}>确认导入</button>
@@ -1177,6 +1575,53 @@
     <p class="op-note" class:errline={settingsNoteErr} role="status">{settingsNote}</p>
   {/if}
 
+  <div class="settings-layout">
+    <div class="settings-nav-wrap">
+      <button
+        class="settings-nav-toggle focus-corner"
+        type="button"
+        bind:this={navToggle}
+        aria-expanded={navCompactOpen}
+        aria-controls="settings-nav-list"
+        aria-label={`分组导航，当前 ${activeNavLabel}`}
+        onclick={() => (navCompactOpen = !navCompactOpen)}
+      >分组导航 · {activeNavLabel} <span class="sn-caret" aria-hidden="true">{navCompactOpen ? '▴' : '▾'}</span></button>
+      <nav id="settings-nav-list" class="settings-nav" class:open={navCompactOpen} aria-label="设置分组">
+        <p class="sn-title" aria-hidden="true">设置分组</p>
+        {#each SETTINGS_GROUPS as g (g.id)}
+          {#if g.id !== 'pet' || petKnown}
+            {@const hits = groupHits[g.id] ?? 0}
+            {@const changed = navChanged(g.id)}
+            {@const dim = filtering && hits === 0}
+            <button
+              class="sn-item focus-corner"
+              class:on={activeGroup === g.id}
+              type="button"
+              disabled={dim}
+              data-group={g.id}
+              aria-current={activeGroup === g.id ? 'location' : undefined}
+              aria-label={filtering
+                ? `${g.label}，命中 ${hits} 项`
+                : changed > 0 ? `${g.label}，已改 ${changed} 项` : g.label}
+              onclick={() => jumpToGroup(g.id)}
+              onkeydown={(e) => onNavKeydown(e, g.id)}
+              title={filtering
+                ? `${g.label} · 命中 ${hits} 项`
+                : changed > 0 ? `${g.label} · 已改 ${changed} 项` : g.label}
+            >
+              <span class="sn-name">{g.label}</span>
+              {#if filtering}
+                {#if hits > 0}<span class="sn-count num">{hits}</span>{/if}
+              {:else if changed > 0}
+                <span class="sn-count num" title={`已改 ${changed} 项`}>{changed}</span>
+              {/if}
+            </button>
+          {/if}
+        {/each}
+      </nav>
+    </div>
+    <div class="settings-main">
+      <div class="settings-cards">
   <!-- ── 外观 ─────────────────────────────────────────────── -->
   <section class="card" aria-labelledby="grp-appearance">
     <header class="card-head">
@@ -1378,6 +1823,7 @@
     <header class="card-head">
       <h4 id="grp-voice">语音播报</h4>
       <div class="head-acts">
+        <span class="badge" class:live={$settings.voice.announcements.enabled} class:zero={!$settings.voice.announcements.enabled}>{voiceSummary}</span>
         <span class="badge" class:zero={diffCount('voice') === 0}>已改 {diffCount('voice')} 项</span>
         <button class="ghost" onclick={() => resetGroup('voice')} disabled={diffCount('voice') === 0}>恢复本组默认</button>
       </div>
@@ -1480,9 +1926,64 @@
       <p class="note">按本机本地时间判定；起止时间相同视为未启用。试听不受免打扰限制。</p>
     </div>
 
+    <div class="field" data-key="voice.announcements.voice">
+      <label class="label" for="va-voice">播报音色</label>
+      <div class="probe-row">
+        <select
+          id="va-voice"
+          value={$settings.voice.announcements.voice}
+          onchange={(e) => setSettings({ voice: { announcements: { voice: e.currentTarget.value } } })}
+        >
+          <option value="default">系统默认（SAPI）</option>
+          {#each NEURAL_VOICES as nv (nv.v)}
+            <option value={nv.v}>{nv.label}（更自然）</option>
+          {/each}
+          {#if $settings.voice.announcements.voice !== 'default' && !NEURAL_VOICES.some((nv) => nv.v === $settings.voice.announcements.voice) && !announceVoices.some((v) => v.name === $settings.voice.announcements.voice)}
+            <option value={$settings.voice.announcements.voice}>{$settings.voice.announcements.voice}（当前）</option>
+          {/if}
+          {#each announceVoices as v (v.name)}
+            <option value={v.name}>{v.name}{v.culture ? ` · ${v.culture}` : ''}</option>
+          {/each}
+        </select>
+        <button class="link-btn" onclick={() => void loadAnnounceVoices()} disabled={!announceVoicesReady}>
+          刷新音色列表
+        </button>
+        {#if announceVoicesReady}
+          <span class="hit">已读取 {announceVoices.length} 个系统音色{announceNeuralReady === true ? ' · 离线神经可用' : ''}</span>
+        {/if}
+      </div>
+      {#if announceNeuralReady === false}
+        <p class="note" role="status">未找到离线神经模型（tools/pet-tts）：选择离线神经音色会自动回退系统默认语音，补齐模型后点「刷新音色列表」恢复。</p>
+      {/if}
+      <p class="note">
+        离线神经语音使用 VITS aishell3 多说话人模型，音色更自然，适合短通知；超过 400 字、模型缺失或合成失败时自动回退系统语音。其余音色来自本机 SAPI。
+      </p>
+    </div>
+
+    <div class="field" data-key="voice.announcements.rate">
+      <span class="label" id="lbl-va-rate">播报语速</span>
+      <div class="seg" role="radiogroup" aria-labelledby="lbl-va-rate">
+        {#each VOICE_RATES as r (r.v)}
+          <button
+            class="focus-corner"
+            role="radio"
+            aria-checked={Math.abs($settings.voice.announcements.rate - r.v) < 0.005}
+            tabindex={Math.abs($settings.voice.announcements.rate - r.v) < 0.005 ? 0 : -1}
+            class:on={Math.abs($settings.voice.announcements.rate - r.v) < 0.005}
+            onclick={() => setSettings({ voice: { announcements: { rate: r.v } } })}
+            onkeydown={(e) => rove(e, VOICE_RATES.map((x) => x.v as number), $settings.voice.announcements.rate, (v) => setSettings({ voice: { announcements: { rate: v } } }))}
+          >{r.label}</button>
+        {/each}
+      </div>
+      <p class="note">1.0× 为原速；0.5–2.0× 对 SAPI 按对数映射 Rate，对离线神经按等比伸缩语速；慢速适合听清长通知，快速适合短提醒。</p>
+    </div>
+
     <div class="field" data-key="voice.announcements.volume">
       <span class="label" for="va-vol">播报音量 <em class="num">{$settings.voice.announcements.volume}</em></span>
       <p class="note">系统语音实例音量（0–100），与播放器压低比例分开，互不覆盖（D12）。</p>
+      {#if $settings.voice.announcements.volume === 0}
+        <p class="note">音量为 0 时播报不会出声（视觉提示仍在），试听同样无声。</p>
+      {/if}
       <input
         id="va-vol"
         type="range"
@@ -1490,7 +1991,7 @@
         max="100"
         step="1"
         value={$settings.voice.announcements.volume}
-        onchange={(e) => setSettings({ voice: { announcements: { volume: Number(e.currentTarget.value) } } })}
+        oninput={(e) => setSettings({ voice: { announcements: { volume: Number(e.currentTarget.value) } } })}
         onkeydown={(e) => {
           if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') e.stopPropagation();
         }}
@@ -1522,7 +2023,7 @@
         step="5"
         disabled={!$settings.voice.announcements.duckPlayback}
         value={$settings.voice.announcements.duckPercent}
-        onchange={(e) => setSettings({ voice: { announcements: { duckPercent: Number(e.currentTarget.value) } } })}
+        oninput={(e) => setSettings({ voice: { announcements: { duckPercent: Number(e.currentTarget.value) } } })}
         onkeydown={(e) => {
           if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') e.stopPropagation();
         }}
@@ -1541,9 +2042,30 @@
         {:else}
           <span class="v-pill warn">TTS 不可用{voiceProbe.unavailableReason ? ` · ${voiceProbe.unavailableReason}` : ''}</span>
         {/if}
+        {#if voiceProbe}
+          <span class="v-pill" class:warn={voiceProbe.state !== 'idle' || voiceProbe.queueLen > 0} class:ok={voiceProbe.state === 'idle' && voiceProbe.queueLen === 0}>
+            {voiceProbe.state === 'speaking' ? '播报中' : voiceProbe.queueLen > 0 ? `排队 ${voiceProbe.queueLen} 条` : '空闲'}
+          </span>
+        {/if}
+        {#if voiceProbe && (voiceProbe.state !== 'idle' || voiceProbe.queueLen > 0)}
+          <button class="link-btn" onclick={() => void stopVoiceTrial()}>停止播报</button>
+        {/if}
         <button class="link-btn" onclick={() => void refreshVoiceProbe()}>刷新</button>
       </p>
-      <div class="head-acts">
+      {#if voiceProbe && voiceProbe.recentErrors.length > 0}
+        <p class="note" role="status">最近未播原因：{voiceProbe.recentErrors.join('；')}</p>
+      {/if}
+      <div class="probe-row">
+        <div class="search-box">
+          <input
+            class="search"
+            type="text"
+            aria-label="试听文案"
+            placeholder="试听文案，默认：语音播报测试"
+            maxlength="160"
+            bind:value={voiceTrialText}
+          />
+        </div>
         <button class="ghost" onclick={() => void trialVoice()} disabled={voiceTrial === 'testing'}>
           {voiceTrial === 'testing' ? '试听中…' : '试听（重置熔断并探测）'}
         </button>
@@ -1551,7 +2073,7 @@
       {#if voiceTrialMsg}
         <p class="note" role="status">{voiceTrialMsg}</p>
       {/if}
-      <p class="note">连续失败 3 次熔断 30 秒；试听会先重置熔断重新探测系统语音。</p>
+      <p class="note">连续失败 3 次熔断 30 秒；试听会先重置熔断重新探测系统语音，并按当前音色、语速与音量念一句。</p>
     </div>
   </section>
 
@@ -1561,7 +2083,7 @@
       <header class="card-head">
         <h4 id="grp-pet">桌宠</h4>
         <div class="head-acts">
-          <span class="badge">独立进程 · pet.json</span>
+          <span class="badge" class:live={petVisible && petInstalled} class:zero={!petVisible || !petInstalled}>{petSummary}</span>
         </div>
       </header>
 
@@ -1665,7 +2187,7 @@
       <div class="field row">
         <div>
           <span class="label" id="lbl-pet-voice">语音提示</span>
-          <p class="note">桌宠用本机系统语音念自己的短提示（任务完成 / 失败提醒 / 安排到期），以及 FluxHub 启动问候与退出告别；关闭后立即静音，启动与退出也不再发声。</p>
+          <p class="note">桌宠念自己的短提示（任务完成 / 失败提醒 / 安排到期 / 按住对话回复），以及 FluxHub 启动问候与退出告别：常见短句播预录语音包，动态内容走离线 VITS aishell3 神经语音，失败再回落本机系统语音。关闭后立即静音，启动与退出也不再发声。</p>
         </div>
         <button
           class="switch focus-corner"
@@ -1680,21 +2202,28 @@
 
       <div class="field" data-key="pet.voiceTone">
         <span class="label" id="lbl-pet-voicetone">桌宠音色</span>
-        <div class="seg" role="radiogroup" aria-labelledby="lbl-pet-voicetone" aria-describedby="pet-voicetone-note">
-          {#each PET_VOICE_TONES as t (t.v)}
-            <button
-              class="focus-corner"
-              role="radio"
-              aria-checked={petVoiceTone === t.v}
-              tabindex={petVoiceTone === t.v ? 0 : -1}
-              class:on={petVoiceTone === t.v}
-              disabled={!petInstalled || petBusy}
-              onclick={() => void setPetField({ voiceTone: t.v }, `桌宠音色已切到「${t.label}」。`)}
-              onkeydown={(e) => rove(e, PET_VOICE_TONES.map((x) => x.v), petVoiceTone, (v) => void setPetField({ voiceTone: v }, `桌宠音色已切到「${v}」。`))}
-            >{t.label}</button>
-          {/each}
+        <div class="probe-row">
+          <div class="seg" role="radiogroup" aria-labelledby="lbl-pet-voicetone" aria-describedby="pet-voicetone-note">
+            {#each PET_VOICE_TONES as t (t.v)}
+              <button
+                class="focus-corner"
+                role="radio"
+                aria-checked={petVoiceTone === t.v}
+                tabindex={petVoiceTone === t.v ? 0 : -1}
+                class:on={petVoiceTone === t.v}
+                disabled={!petInstalled || petBusy}
+                onclick={() => void setPetField({ voiceTone: t.v }, `桌宠音色已切到「${t.label}」。`)}
+                onkeydown={(e) => rove(e, PET_VOICE_TONES.map((x) => x.v), petVoiceTone, (v) => void setPetField({ voiceTone: v }, `桌宠音色已切到「${v}」。`))}
+              >{t.label}</button>
+            {/each}
+          </div>
+          <button
+            class="ghost focus-corner"
+            disabled={!petInstalled || petBusy || !petVoice || !petVisible}
+            onclick={() => void previewPetTone()}
+          >试听</button>
         </div>
-        <p class="note" id="pet-voicetone-note">柔和（默认）放低基频、放慢语速、略收音量，温柔不刺耳；儿童是清亮的高音童声。只改同一句提示的念法（音高语速与尾句语气），不改音源与显示文案；记在 pet.json 的 voiceTone，重启保持。</p>
+        <p class="note" id="pet-voicetone-note">柔和（默认）温柔耐听，儿童是清亮童声。语音播放优先用预录短句语音包，未收录的动态文案交给离线 VITS aishell3 神经语音合成，模型不可用时回落本机系统语音；两档音色在语音包里直接换音色，在神经合成里换说话人与语速。试听需先显示桌宠并开启语音提示；选择记在 pet.json 的 voiceTone，重启保持。</p>
       </div>
 
       <div class="field row">
@@ -2244,13 +2773,74 @@
     </button>
     <p class="note">只重置各组设置；插件配置、播放记录、节目单数据都不动。</p>
   </div>
+      </div>
+    </div>
+  </div>
 </section>
 
 <style>
-  .settings { margin-top: 4px; max-width: 820px; }
+  .settings { margin-top: 4px; max-width: 1018px; }
   /* 搜索过滤用属性切换可见性；.field.row 的 display:flex 优先级高于 UA 的 [hidden]，所以用 !important。
      属性名是运行时由 applyFilter 挂的，不是写在模板里，故走 :global。 */
   .settings :global([data-hide]) { display: none !important; }
+
+  /* 左栏分组导航：桌面 176px 常驻目录（吸顶跟随滚动），内容列保持 820px 阅读宽度。 */
+  .settings-layout {
+    display: grid;
+    grid-template-columns: 176px minmax(0, 1fr);
+    gap: 4px 18px;
+    align-items: start;
+  }
+  .settings-nav-wrap { position: sticky; top: 0; align-self: start; min-width: 0; }
+  .settings-nav-toggle {
+    display: none; align-items: center; gap: 6px; width: 100%;
+    min-height: 32px; padding: 0 10px;
+    border: 1px solid var(--btn-border); border-radius: 8px;
+    background: var(--btn-bg); color: var(--text-1); font: inherit; font-size: var(--fs-12);
+    cursor: pointer; text-align: left;
+  }
+  .settings-nav-toggle:hover { border-color: var(--accent); }
+  .sn-caret { margin-left: auto; color: var(--text-2); font-size: var(--fs-11); }
+  .settings-nav {
+    display: flex; flex-direction: column; gap: 2px; padding: 8px;
+    border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg);
+  }
+  .sn-title {
+    margin: 2px 8px 4px; color: var(--text-2);
+    font-size: var(--fs-11); font-weight: 600; letter-spacing: .06em;
+  }
+  .sn-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px;
+    border: 0; border-left: 2px solid transparent; border-radius: 7px;
+    background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-12);
+    text-align: left; cursor: pointer;
+    transition: background-color 120ms var(--ease), color 120ms var(--ease), border-color 120ms var(--ease);
+  }
+  .sn-item:hover:not(:disabled) { background: var(--surface-1); color: var(--text-1); }
+  .sn-item.on {
+    background: var(--accent-soft); border-left-color: var(--accent);
+    color: var(--text-1); font-weight: 600;
+  }
+  .sn-item:disabled { opacity: .45; cursor: not-allowed; }
+  .sn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sn-count {
+    flex: none; margin-left: auto; min-width: 16px; padding: 0 4px; border-radius: 999px;
+    background: var(--chip-bg); color: var(--text-2);
+    font-size: var(--fs-11); line-height: 1.5; text-align: center; font-variant-numeric: tabular-nums;
+  }
+  .sn-item.on .sn-count { background: var(--surface-1); color: var(--text-1); }
+  .settings-main { min-width: 0; max-width: 820px; }
+  .settings-cards { min-width: 0; }
+  @media (max-width: 1279px) {
+    .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .settings-nav-wrap { position: sticky; top: 0; z-index: 6; padding: 4px 0; background: var(--bg-app); }
+    .settings-nav-toggle { display: inline-flex; }
+    .settings-nav { display: none; margin-top: 6px; }
+    .settings-nav.open { display: flex; }
+    .settings-main { max-width: none; }
+    .sn-item, .settings-nav-toggle { min-height: var(--ctl-h); }
+    .sn-title { display: none; }
+  }
 
   /* 页头减层：标题 + 一句摘要 + 说明气泡；技术口径集中放进轻量面板。 */
   .settings-head { position: relative; align-items: center; margin-bottom: 8px; }
@@ -2331,6 +2921,7 @@
     font: var(--fs-11)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap;
   }
   .badge.zero { background: var(--chip-bg); color: var(--fg-2); }
+  .badge.live { background: var(--ok-soft); color: var(--ok-fg); }
 
   .card {
     background: var(--card-bg);

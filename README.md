@@ -112,14 +112,38 @@ cargo test --offline         # installer_gate：往返/全装/篡改拒装/防�
   unbound 有 handler / 命名空间归一（禁 vendor.*）/ 装 profile 后核心动作 diff=0 /
   设备断开注销零残留 / 抢占链 E_KERNEL_INVARIANT（K-008）/ 真实 .fxp 安装默认禁用
 
-测试基线（2026-12-28 本机 `stable-x86_64-pc-windows-gnu --offline` 实测）：
+测试基线（2026-12-29 本机 `stable-x86_64-pc-windows-gnu` 实测，P1+P2+第三至二十轮优化后）：
 
-- `fluxhub` 内核库（`--no-default-features --lib`）：**347 passed / 0 failed**（新增 `hit_regions` 共享几何单测）
-- `windows-shell`（`--bin fluxhub -- --test-threads=1`）：**396 passed / 0 failed / 15 ignored**（新增原生菜单计划、窗口 region 几何等单测）
-- `pet-shell`：**7 passed / 0 failed**
-- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / vite build）通过；`probe-windows-contract.mjs` **265 passed / 0 failed**（新增 4 条）、`probe-pet.mjs` 25 passed / 0 failed、`probe-playlist`、`settings-sync-probe` 全绿
+- `fluxhub` 内核库（`--no-default-features --lib`）：**349 passed / 0 failed**
+- `windows-shell`（`--bin fluxhub -- --test-threads=1`）：**413 passed / 0 failed / 15 ignored**（含神经语音磁盘缓存/LRU/音色隔离、孤儿临时文件清理，以及下载同名路径避让、启动前取消、订阅地址导入与任务层边界单测；release 构建 0 warning）
+- `pet-shell`：**13 passed / 0 failed**（含 `ipc` 日志轮转、语音参数契约、TTS 缓存前缀隔离与损坏重建单测）
+- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / vite build）通过；`probe-windows-contract.mjs` **286 passed / 0 failed**、`probe-pet.mjs` 27 passed / 0 failed、`probe-playlist` ALL PASS、`probe-stores` **113 项 ALL PASS**、`settings-sync-probe` ALL PASS
+- 工具基线：`npm run bench:playlist`（5000/10000 条纯模型基准，10000 条全场景 < 6ms）；`npm run verify:pet-tts-assets`（含 `--installed` 校验）通过
 
 > 下方各历史章节里的测试数字记录的是当时里程碑；当前总量以本基线为准。
+
+### 我的播放列表：来源库与备份（当前）
+
+- 库条目只存**来源引用**（本地 m3u 路径 / 媒体目录 / http(s) 订阅地址，上限 20 个），不存频道副本；打开时由宿主重新读取，移除记录不删源文件。
+- 面板可导出/导入 `fluxhub-playlists.json`（`app: 'FluxHub'`、`kind: 'playlist-library'`，上限 256KB）；导入按 `kind+source` 去重合并、不覆盖现有条目，也可选择**覆盖恢复**替换整库。
+- 含 token/密钥参数的订阅地址会被识别为敏感：导入时默认仅本次使用；**导出前先确认**明文落盘；覆盖恢复需**二次确认**并提示将被移除的现有来源数。
+- 设置备份 `fluxhub-settings.json` 附带同一份来源元数据，导入时合并进现有库；收藏仍走独立的 `fluxhub-favorites.json`。
+
+### Windows 离线神经语音资源（VITS aishell3）
+
+主程序语音播报的「离线神经 · 柔声 / 童声」与桌宠动态 TTS 复用 `tools/pet-tts/` 下的 6 个文件：
+`sherpa-onnx-offline-tts.exe`、`onnxruntime.dll`、`onnxruntime_providers_shared.dll`、`model.onnx`、`lexicon.txt`、`tokens.txt`（合计约 47MB）。
+该目录在 `.gitignore` 中，不随仓库分发；PE 打包时通过 `windows-shell/tauri.conf.json` 的 `bundle.resources` 映射进安装包。
+新环境克隆后、打包前请运行预检：
+
+```powershell
+npm run verify:pet-tts-assets
+# 可选：顺带校验安装目录
+npm run verify:pet-tts-assets -- --installed "$env:LOCALAPPDATA\Programs\FluxHub"
+```
+
+预检会校验 6 个文件存在且大小合理，并核对 `tauri.conf.json` 的 resources 映射；缺少时明确失败并给出补齐路径。
+短时缺失不会阻止前端构建，但离线神经语音会自动回退系统 SAPI（设置页会显示缺失提示）。
 
 ## S0 桌面壳（Linux WebKitGTK / Windows Tauri2 已落地 · Linux Qt6 未编译）
 
@@ -983,14 +1007,14 @@ S11 共 9 项：本机可真实闭环的四项已落地，其余四项受环境�
   内核门槛/分类/权限/信任/摘要/体积/重复 id/自依赖，一次报全而非短路）+ semver（数字序、
   预发布低于正式、build 忽略、拒前导零）+ 浏览（分类、大小写不敏感搜索、评分/下载/名称三排序，
   恒以 id 收尾保确定性）+ 可装性判定（**不降级** / 内核门槛 / 缺依赖 / 冲突）+ 下载完整性
-  （体积 + sha256，进安装链之前拦）。8 库单测 + `tests/market_gate.rs` 14 条：真实 10 个插件
+  （体积 + sha256，进安装链之前拦）。8 库单测 + `tests/market_gate.rs` 14 条：真实 13 个插件
   派生索引零问题、本地仓库端到端（索引 → 包 → 完整性 → 九步安装 → `market.catalog` 版本登记
   → 再判「已是最新」）、同长改字节被 sha256 拦、前端同构与产物内嵌。前端 `marketModel.ts` +
   `MarketView.svelte`（§661：220 侧栏 / 3 列 / 42 图标 / 未信任 2px 黄条 / 虚线 `.fxp` 卡）。
   真机 `docs/market-screenshot.png`、滚动态 `docs/market-scrolled.png`。
   实测缺陷：① 卡片底部按钮压住评分与下载量 → 改两行布局 + 下载量缩写；② 关闭态开关轨道
   对比度不足 → 提亮。诚实边界：索引元数据仍是本地静态 JSON（未接公网仓库与 CDN）；**安装/更新
-  已接真链路**（`shell/market_repo.rs` 编译期嵌入 10 个真实 `.fxp`，宿主命令 `plugin_repo_list` /
+  已接真链路**（`shell/market_repo.rs` 编译期嵌入 13 个真实 `.fxp`，宿主命令 `plugin_repo_list` /
   `plugin_install_inspect`（①–⑥）/ `plugin_install_commit`（⑦–⑨）调 `kernel::installer`，
   同 id 更高版本走 `commit_replace` 保留启停与配置，装完落 `app.plugins/installed` 重启仍在；
   含危险权限/未签名/主版本更新弹确认条；`runtime != builtin` 的包如实报 `E_KERNEL` 不绕过）；

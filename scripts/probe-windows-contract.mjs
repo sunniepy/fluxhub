@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
  * Windows 壳跨语言契约静态探针（不需要 Rust / MSVC / Tauri 运行时）。
  *
@@ -148,7 +148,7 @@ check('play_open resolves outside player lock', playerRs.includes('enum Slot') &
 check('stop cancels in-flight load and recovery counter restarts per episode', playerRs.includes('让它的取消检查点立刻收手') && playerView.split('recoveryAttempt = 0;').length - 1 >= 2, 'stop bumps PLAY_GEN; liveFault resets attempt');
 const shellCss = read('src/shell.css');
 const actionIcon = read('src/lib/components/ActionIcon.svelte');
-check('recents can be removed and stay out of exports', playlistImport.includes('removeRecent') && playlistImport.includes('clearRecents') && playlistImport.includes('清空记录') && playlistImport.includes('isHiddenRecentPath') && settingsStore.includes('isHiddenRecentPath') && settingsView.includes('recents: []') && settingsView.includes('delete pl.recents'), 'PlaylistImport + SettingsView + settingsStore');
+check('recents can be removed and stay out of exports', playlistImport.includes('removeRecent') && playlistImport.includes('clearRecents') && playlistImport.includes('清空记录') && playlistImport.includes('isHiddenRecentPath') && settingsStore.includes('isHiddenRecentPath') && read('src/lib/stores/settingsBackup.ts').includes('recents: []') && read('src/lib/stores/settingsBackup.ts').includes('delete pl.recents'), 'PlaylistImport + settingsBackup + settingsStore');
 check('error terminal shows 出错 instead of 已结束', playerView.includes("error ? '出错'") && playerView.includes('statusText') && shellCss.includes('.v-pill.err') && playerView.includes("error ? '无法播放' : '播放结束'"), 'PlayerView status pill + placeholder');
 check('no color-mix stays in component styles', !read('src/lib/components/SettingsView.svelte').includes('color-mix(in') && !read('src/lib/components/StateMemoryDemo.svelte').includes('color-mix(in') && !read('src/lib/components/ThemeDemo.svelte').includes('color-mix(in') && shellCss.includes('--accent-soft:') && shellCss.includes('--accent-edge:'), 'shell.css explicit rgba tokens');
 check('views drop css clamp()', !stripCssComments(read('src/lib/components/FluxField.svelte')).includes('clamp(') && !stripCssComments(read('src/lib/components/ChronoRail.svelte')).includes('clamp('), 'min/max-height fallback');
@@ -256,7 +256,7 @@ check('media drawer: channels / local files / favorites / recent, in-place load'
   playerView.includes('class="md-groups" role="listbox" aria-label="频道分组"') &&
   playerView.includes("const groupList = $derived.by(() => {") &&
   playerView.includes('const drawerChannels = $derived(drawerGroup === null ? channelItems : channelItems.filter((it) => channelGroupName(it) === drawerGroup));') &&
-  playerView.includes("{#each favItems as f, i (f.url + '#' + i)}") &&
+  playerView.includes('{#each favShown as f, i (f.url)}') &&
   playerView.includes("{#each watchItems as w, i (w.url + '#' + i)}") &&
   !playerView.includes('{#each channelItems as it (it.id)}') &&
   playerView.includes('.md-tabs {\r\n    flex: 0 0 auto;'),
@@ -264,11 +264,10 @@ check('media drawer: channels / local files / favorites / recent, in-place load'
 check(
   'favorite star lives on each playlist row right side (not in player top bar)',
   !playerView.includes('class:star-on={isFavNow}') &&
-    !playerView.includes('aria-pressed={isFavNow}') &&
     !playerView.includes('onclick={() => toggleFavorite(activeUrl, title)}') &&
     playerView.includes('在「播放列表」每条频道右侧点星标') &&
     playlistImport.includes("import { favorites, toggleFavorite } from '../stores/favoritesStore';") &&
-    playlistImport.includes('{@const fav = $favorites.some((f) => f.url === item.url)}') &&
+    playlistImport.includes('{@const fav = favUrls.has(item.url)}') &&
     playlistImport.includes('class="fav-btn"') &&
     playlistImport.includes('aria-pressed={fav}') &&
     playlistImport.includes('toggleFavorite(item.url, item.title || item.url)') &&
@@ -277,6 +276,443 @@ check(
     playlistImport.includes('grid-template-columns: 20px 28px minmax(0, 1fr) auto; align-items: start;') &&
     playlistImport.includes('grid-template-columns: 20px 28px minmax(0, 1fr) auto; column-gap: 7px;'),
   'PlayerView 顶栏去掉收藏星标；PlaylistImport 每条频道右侧常显星标（aria-pressed，点击切换 favoritesStore，行布局 4 列 auto 含手机选中态）',
+);
+
+check('favorites drawer supports search, count meta and armed clear-all',
+  playerView.includes('const favShown = $derived.by(') &&
+    playerView.includes('搜索收藏标题或地址') &&
+    playerView.includes('清空全部收藏') &&
+    playerView.includes('const f = favShown[listIdx];') &&
+    playerView.includes('if (drawerTab === \'favorites\') return favShown.length;') &&
+    read('src/lib/stores/favoritesStore.ts').includes('export function clearFavorites(): void') &&
+    playerView.includes('class="md-fav-current focus-corner"') &&
+    playerView.includes('function toggleCurrentFavorite(): void') &&
+    playerView.includes('已收藏当前') &&
+    playerView.includes('.md-fav-current.on {') &&
+    playerView.includes('<FavoritesBackupTools />') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('function exportFavoritesFile(): void') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('async function pickFavoritesFile(event: Event): Promise<void>') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('导出收藏') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('导入收藏') &&
+    read('src/lib/stores/favoritesStore.ts').includes('export function exportFavoritesJson(): string') &&
+    read('src/lib/stores/favoritesStore.ts').includes('export function importFavorites(raw: unknown): FavoritesImportResult') &&
+    playlistImport.includes('{@const fav = favUrls.has(item.url)}'),
+  'PlayerView + FavoritesBackupTools + favoritesStore：收藏面板支持标题/地址搜索、计数、二次确认清空、收藏当前、JSON 备份导入导出（去重合并）；播放列表行内收藏用 Set O(1) 查询',
+);
+
+check('playlist favorites-only filter narrows list, group counts and queue consistently',
+  playlistImport.includes('let favOnly = $state(restored?.favOnly ?? false);') &&
+    playlistImport.includes("class=\"v-btn sm fav-toggle\"") &&
+    playlistImport.includes('setFavOnly(!favOnly)') &&
+    playlistImport.includes('showAllFromFavEmpty') &&
+    playlistImport.includes('favOnly,') &&
+    read('src/lib/stores/playlistModel.ts').includes('favoriteUrls?: Set<string> | null') &&
+    read('src/lib/stores/playlistModel.ts').includes('if (favoriteUrls && !favoriteUrls.has(item.url)) continue;') &&
+    read('src/lib/stores/playlistSession.ts').includes('favOnly?: boolean;'),
+  'PlaylistImport + playlistModel + playlistSession：收藏筛选与分组计数/搜索/队列同口径，空态可一键回全部',
+);
+
+check('playlist reload preserves filters/selection and reports added/removed counts',
+  playlistImport.includes('async function reloadCurrent(): Promise<void>') &&
+    playlistImport.includes('const canReload = $derived(') &&
+    playlistImport.includes('重新加载') &&
+    playlistImport.includes('planPlaylistReload(') &&
+    read('src/lib/stores/playlistReload.ts').includes('新增 +${added} / 移除 -${removed}') &&
+    playlistImport.includes("applyResult(result, urlImport ? 'url' : 'm3u')") &&
+    playlistImport.includes("applyResult(result, 'local')") &&
+    playlistImport.includes("applyResult(result, 'file')") &&
+    read('src/lib/stores/playlistSession.ts').includes("export type PlaylistSourceKind = 'm3u' | 'local' | 'url' | 'file' | 'download';") &&
+    read('src/lib/stores/playlistSession.ts').includes('sourceKind?: PlaylistSourceKind;'),
+  'PlaylistImport + playlistSession：重新读取当前 m3u/目录，保留分组/搜索/排序/收藏/选中，失败保留旧列表',
+);
+
+check('P1 tooling: pet-tts asset preflight and playlist benchmark are wired',
+  has('scripts/verify-pet-tts-assets.mjs') &&
+    read('scripts/verify-pet-tts-assets.mjs').includes('windows-shell') &&
+    read('scripts/verify-pet-tts-assets.mjs').includes('tauri.conf.json') &&
+    has('scripts/bench-playlist.mjs') &&
+    read('scripts/bench-playlist.mjs').includes('buildPlaylistView') &&
+    read('package.json').includes('"verify:pet-tts-assets"') &&
+    read('package.json').includes('"bench:playlist"'),
+  'verify-pet-tts-assets：校验 tools/pet-tts 6 文件与 tauri resources；bench-playlist：5000/10000 条模型基准可复现',
+);
+
+check('P2: settings backup includes favorites, drawer a11y/keyboard fixes and store probes are wired',
+  read('src/lib/components/SettingsView.svelte').includes('buildSettingsBackup($settings, $favorites, __APP_VERSION__, undefined, $playlistLibrary)') &&
+    read('src/lib/components/SettingsView.svelte').includes('parseSettingsBackup(JSON.parse(text))') &&
+    read('src/lib/components/SettingsView.svelte').includes('importFavorites(p.favorites)') &&
+    read('src/lib/stores/settingsBackup.ts').includes('export function buildSettingsBackup(') &&
+    read('src/lib/stores/settingsBackup.ts').includes('favoritesInvalid') &&
+    read('src/lib/stores/playlistReload.ts').includes('export function planPlaylistReload(') &&
+    read('src/lib/components/PlaylistImport.svelte').includes('planPlaylistReload(') &&
+    playerView.includes('let drawerBtnEl = $state<HTMLButtonElement | null>(null);') &&
+    playerView.includes('bind:this={drawerBtnEl}') &&
+    playerView.includes("const onControl = !!t && !!t.closest('button, a[href], [role=\"button\"], [role=\"switch\"], [role=\"slider\"]');") &&
+    playerView.includes('if ((e.key === \'Enter\' || e.key === \' \') && onControl) return;') &&
+    playerView.includes('aria-label={isFavNow ? `已收藏当前播放，点击取消收藏：${title || activeUrl}` : `收藏当前播放：${title || activeUrl}`}') &&
+    playerView.includes('aria-label={clearFavArmed ? \'确认清空全部收藏\' : \'清空全部收藏（需再点一次确认）\'}') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('tabindex="-1"') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('role="group" aria-label="收藏备份"') &&
+    playerView.includes('aria-hidden="true">{title || activeUrl}</span>') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('aria-live="polite"') &&
+    has('scripts/stores-probe.mjs') &&
+    read('scripts/stores-probe.mjs').includes('planPlaylistReload') &&
+    read('package.json').includes('"probe:stores"'),
+  'P2：设置导出附收藏、导入独立校验去重合并；抽屉按钮 Enter/空格原生激活+关闭回焦+aria 名称完整；store 纯逻辑探针可跑',
+);
+
+check('P3: favorites backup tools extracted into standalone component, README baseline synced',
+  has('src/lib/components/FavoritesBackupTools.svelte') &&
+    read('src/lib/components/FavoritesBackupTools.svelte').includes('favoritesImportNote(res)') &&
+    read('src/lib/stores/favoritesStore.ts').includes('export function favoritesImportNote(') &&
+    playerView.includes('<FavoritesBackupTools />') &&
+    read('README.md').includes('413 passed / 0 failed / 15 ignored') &&
+    read('README.md').includes('286 passed / 0 failed') &&
+    read('README.md').includes('probe-stores') &&
+    read('README.md').includes('13 passed / 0 failed'),
+  'P3：收藏备份工具条拆为 FavoritesBackupTools，导入提示文案抽到 favoritesStore；README 基线已同步当前实测值',
+);
+
+check('R3: shared download helper (mounted anchor + deferred revoke) and backup import size/structure guards',
+  (() => {
+    const dl = read('src/lib/download.ts');
+    const settingsView = read('src/lib/components/SettingsView.svelte');
+    const favTools = read('src/lib/components/FavoritesBackupTools.svelte');
+    const themeDemo = read('src/lib/components/ThemeDemo.svelte');
+    const settingsBackup = read('src/lib/stores/settingsBackup.ts');
+    const pluginStore = read('src/lib/stores/pluginStore.ts');
+    return dl.includes('export function downloadBlob(') &&
+      dl.includes('export function downloadJson(') &&
+      dl.includes('document.body.appendChild(a)') &&
+      dl.includes('setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)') &&
+      settingsView.includes("import { downloadJson } from '../download';") &&
+      settingsView.includes("downloadJson('fluxhub-settings.json'") &&
+      settingsView.includes("downloadJson('fluxhub-config.json'") &&
+      settingsView.includes('settingsBackupSizeError(file.size)') &&
+      settingsView.includes('PLUGIN_BACKUP_MAX_BYTES') &&
+      settingsView.includes('不是 FluxHub 插件配置备份（应为 JSON 对象）') &&
+      favTools.includes("import { downloadBlob } from '../download';") &&
+      favTools.includes("downloadBlob('fluxhub-favorites.json'") &&
+      themeDemo.includes("import { downloadJson } from '../download';") &&
+      themeDemo.includes('downloadJson(`fluxhub-theme-${$theme}.json`') &&
+      !settingsView.includes('URL.revokeObjectURL(') &&
+      !favTools.includes('URL.revokeObjectURL(') &&
+      !themeDemo.includes('URL.revokeObjectURL(') &&
+      settingsBackup.includes('export const SETTINGS_BACKUP_MAX_BYTES') &&
+      settingsBackup.includes('export function settingsBackupSizeError(') &&
+      pluginStore.includes('export const PLUGIN_BACKUP_MAX_BYTES');
+  })(),
+  'R3：download.ts 统一挂载锚点+延迟 revoke 替换 4 处手写下载；设置/插件备份导入先校验体积与 JSON 对象结构',
+);
+
+check('R4: TTS cache tests isolated from real LOCALAPPDATA cache; main shell sweeps stale foreign temp files',
+  (() => {
+    const neuralTts = read('windows-shell/src/neural_tts.rs');
+    const petTts = read('pet-shell/src/tts.rs');
+    const tts = read('windows-shell/src/tts.rs');
+    return neuralTts.includes('fn synth_to_wav_in(') &&
+      neuralTts.includes('synth_to_wav_in("语音播报测试", "neural:soft", 1.25, 50, Some(&dir))') &&
+      !neuralTts.includes('cache_file_path(&cache_dir(), &key).is_file()') &&
+      petTts.includes('fn synth_in(') &&
+      petTts.includes('synth_in("我没听清呀，靠近一点再说一次好吗？", "soft", Some(&dir))') &&
+      petTts.includes('assert_eq!(again["cached"], true);') &&
+      tts.includes('const ORPHAN_TEMP_MAX_AGE: Duration = Duration::from_secs(24 * 3600);') &&
+      tts.includes('fn is_tts_temp_name(') &&
+      tts.includes('fn cleanup_removes_own_temp_and_only_stale_foreign_temps()') &&
+      read('README.md').includes('413 passed / 0 failed / 15 ignored');
+  })(),
+  'R4：神经/宠物 TTS 真实合成测试改用临时缓存目录（不污染用户 tts-cache）；主壳清理本进程临时文件并顺带清 24h 前的他进程孤儿',
+);
+
+// 插件市场打磨（第五轮）：仓库 13 个包全部有展示元数据；浏览条件跨视图保留；
+// 仓库加载防陈旧覆盖 + 失败可重试；确认条互斥；详情关闭回焦；空态一键清筛选。
+check('R5: market catalog covers all repo packages, keeps query across views, guards stale/confirm/focus',
+  (() => {
+    const repoRs = read('src-tauri/src/shell/market_repo.rs');
+    const repoIds = [...new Set([...repoRs.matchAll(/"(com\.acme\.[a-z0-9-]+)"/g)].map((m) => m[1]))];
+    const marketView = read('src/lib/components/MarketView.svelte');
+    const session = read('src/lib/stores/marketSession.ts');
+    return repoIds.length === 13 &&
+      repoIds.every((id) => marketView.includes(`'${id}': {`)) &&
+      session.includes('export function defaultMarketQuery(') &&
+      session.includes('export function normalizeMarketQuery(') &&
+      session.includes('export function rememberMarketQuery(') &&
+      session.includes('export const marketQuery = writable<MarketQuery>(') &&
+      marketView.includes("from '../stores/marketSession'") &&
+      marketView.includes('const restoredQuery = get(marketQuery);') &&
+      marketView.includes('rememberMarketQuery({ category: cat, text, sort, filter });') &&
+      marketView.includes('const seq = ++repoSeq;') &&
+      marketView.includes('if (seq !== repoSeq) return;') &&
+      marketView.includes('if (seq === repoSeq) repoLoading = false;') &&
+      marketView.includes('disabled={repoLoading}>重新加载</button>') &&
+      marketView.includes("notify('请先处理上方的安装确认条（确认或取消），再操作其他插件', true);") &&
+      marketView.includes('if (busy || pending) {') &&
+      marketView.includes('let detailReturn: HTMLElement | null = null;') &&
+      marketView.includes('function rememberDetailTrigger(): void {') &&
+      marketView.includes('function closeDetail(restoreFocus = true): void {') &&
+      marketView.includes('closeDetail(false);') &&
+      marketView.includes('onclick={() => closeDetail()}') &&
+      marketView.includes('function resetFilters(): void {') &&
+      (marketView.match(/onclick=\{\(\) => resetFilters\(\)\}/g) || []).length === 2 &&
+      read('README.md').includes('13 个真实 `.fxp`');
+  })(),
+  'R5：13 个仓库包均有 INDEX_COPY；marketSession 保留搜索/分类/排序/筛选；repoSeq 防陈旧覆盖+重试、确认条互斥、详情回焦、空态清筛选',
+);
+
+// 插件市场宿主扫描缓存（第六轮）：编译期仓库列表只解析/摘一次；本机目录源按文件指纹缓存扫描，
+// 文件变化自动重扫；市场分类计数改为一次遍历 derived。
+check('R6: host repo/local scan caches + single-pass market category counts',
+  (() => {
+    const repoRs = read('src-tauri/src/shell/market_repo.rs');
+    const localRs = read('src-tauri/src/shell/local_repo.rs');
+    const view = read('src/lib/components/MarketView.svelte');
+    return repoRs.includes('static LIST_CACHE: OnceLock<Vec<RepoPackageInfo>> = OnceLock::new();') &&
+      repoRs.includes('LIST_CACHE.get_or_init(build_list).clone()') &&
+      repoRs.includes('fn list_is_cached_and_covers_all_embedded_packages()') &&
+      localRs.includes('struct ScanCache {') &&
+      localRs.includes('static SCAN_CACHE: OnceLock<Mutex<Option<ScanCache>>> = OnceLock::new();') &&
+      localRs.includes('fn list_cached(dir: &Path, excluded: &[String]) -> Vec<LocalPackage> {') &&
+      localRs.includes('Some(d) => list_cached(&d, excluded),') &&
+      localRs.includes('files: sigs,') &&
+      localRs.includes('fn cached_list_reuses_scan_and_invalidates_on_file_change()') &&
+      localRs.includes('本地仓库已上架的 13 个') &&
+      view.includes('let categoryCounts = $derived.by(() => {') &&
+      view.includes('return key === null ? demo.length + localEntries.length : (categoryCounts.get(key) ?? 0);');
+  })(),
+  'R6：market_repo::list 静态 OnceLock 缓存；local_repo 目录指纹缓存（排除名单过滤不污染缓存）；市场分类计数一次遍历',
+);
+
+// 下载链路健壮性（第七轮）：三引擎同名落盘自动避让、线程启动前取消不回写状态、面板轮询只认最新响应。
+check('R7: downloads dedupe save paths, honor pre-spawn cancel, and poll only the latest list refresh',
+  (() => {
+    const ext = read('windows-shell/src/external_task.rs');
+    const dl = read('windows-shell/src/download.rs');
+    const flux = read('windows-shell/src/fluxdown.rs');
+    const gal = read('windows-shell/src/gallery_dl.rs');
+    const panel = read('src/lib/components/DownloadPanel.svelte');
+    return ext.includes('pub fn reserved_paths(&self) -> Vec<PathBuf>') &&
+      ext.includes('pub fn unique_save_path(path: PathBuf, reserved: &[PathBuf]) -> PathBuf') &&
+      ext.includes('fn unique_save_path_avoids_existing_and_reserved_paths()') &&
+      dl.includes('external_task::unique_save_path(base_path, &mgr.reserved_paths())') &&
+      dl.includes('if task.state() == State::Cancelled || task.cancel.load(Ordering::SeqCst) {') &&
+      dl.includes('fn run_task_ignores_pre_cancelled_task()') &&
+      dl.includes('fn same_name_downloads_get_unique_paths()') &&
+      dl.includes('g.tasks.retain(|x| x.id != id);') &&
+      flux.includes('external_task::unique_save_path(save_path, &mgr.reserved_paths())') &&
+      !flux.includes('fn unique_path(') &&
+      flux.includes('fn run_task_ignores_pre_cancelled_task()') &&
+      flux.includes('fluxhub::elog!("[fluxdown] cancelled id={}（启动前已取消）", task.id);') &&
+      gal.includes('g.tasks.retain(|x| x.id != id);') &&
+      panel.includes('let refreshSeq = 0;') &&
+      panel.includes('async function fetchList(cmd: string, seq: number)') &&
+      panel.includes('const seq = ++refreshSeq;') &&
+      panel.includes('if (!alive || seq !== refreshSeq) return;') &&
+      panel.includes('if (seq === refreshSeq && cmd === \'download_list\')') &&
+      read('README.md').includes('413 passed / 0 failed / 15 ignored');
+  })(),
+  'R7：直链/FluxDown 落盘路径按磁盘+在途任务去重（同名追加 -1/-2）；启动线程前已取消不再重置取消位/拉起进程；spawn 失败回收任务；下载面板 refreshSeq 防陈旧覆盖',
+);
+
+// 设置页左栏分组导航（第八轮）：桌面常驻吸顶分组目录、快速跳转+滚动高亮；窄屏收起为可展开条；
+// 搜索/只看已改时按卡片命中过滤分组并回落高亮。
+check('R8: settings left column group nav with scroll spy and compact collapse',
+  (() => {
+    const sv = read('src/lib/components/SettingsView.svelte');
+    return sv.includes("type NavGroupId = 'appearance' | 'playback' | 'voice' | 'pet' | 'reader' | 'translation' | 'plugin' | 'storage';") &&
+      sv.includes("const SETTINGS_GROUPS: Array<{ id: NavGroupId; label: string }> = [") &&
+      sv.includes('class="settings-layout"') &&
+      sv.includes('class="settings-nav-wrap"') &&
+      sv.includes('id="settings-nav-list"') &&
+      sv.includes('aria-label="设置分组"') &&
+      sv.includes('function jumpToGroup(id: NavGroupId): void {') &&
+      sv.includes('function animateScroll(host: HTMLElement, to: number): void {') &&
+      sv.includes('function resolveScrollHost(): HTMLElement | null {') &&
+      sv.includes('host.scrollTop = from + delta * eased;') &&
+      sv.includes("aria-current={activeGroup === g.id ? 'location' : undefined}") &&
+      sv.includes('function updateActiveGroup(): void {') &&
+      sv.includes('function onSettingsScroll(): void {') &&
+      sv.includes("scrollHost?.addEventListener('scroll', onSettingsScroll, { passive: true });") &&
+      sv.includes("scrollHost?.removeEventListener('scroll', onSettingsScroll);") &&
+      sv.includes("root.querySelectorAll<HTMLElement>('.settings-cards > .card')") &&
+      !sv.includes("root.querySelectorAll<HTMLElement>(':scope > .card')") &&
+      sv.includes('groupHits = nextGroupHits;') &&
+      sv.includes('const filtering = $derived(!!query.trim() || onlyChanged);') &&
+      sv.includes('aria-expanded={navCompactOpen}') &&
+      sv.includes('aria-controls="settings-nav-list"') &&
+      sv.includes('bind:this={navToggle}') &&
+      sv.includes("aria-label={`分组导航，当前 ${activeNavLabel}`}") &&
+      sv.includes('data-group={g.id}') &&
+      sv.includes('onkeydown={(e) => onNavKeydown(e, g.id)}') &&
+      sv.includes('function onNavKeydown(e: KeyboardEvent, id: NavGroupId): void {') &&
+      sv.includes("const GROUP_MEMORY_KEY = 'fluxhub.settings.group';") &&
+      sv.includes('function readRememberedGroup(): NavGroupId | null {') &&
+      sv.includes('function rememberGroup(id: NavGroupId): void {') &&
+      sv.includes('function cancelJumpScroll(): void {') &&
+      sv.includes("scrollHost?.addEventListener('wheel', cancelJumpScroll, { passive: true });") &&
+      sv.includes('aria-label={filtering') &&
+      sv.includes('if (nid && nid !== id) jumpToGroup(nid);') &&
+      sv.includes('grid-template-columns: 176px minmax(0, 1fr);') &&
+      sv.includes('@media (max-width: 1279px)') &&
+      sv.includes('.settings-nav.open { display: flex; }') &&
+      sv.includes('min-height: var(--ctl-h);') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R8：设置页左栏分组导航（外观/播放/语音播报/桌宠/阅读/翻译与 AI/插件/存储与诊断）；点击跳转+滚动高亮+已改/命中计数；窄屏收起为可展开条；搜索过滤同步分组命中',
+);
+
+// 全局左导航分组（第十轮）：分组可折叠并持久化、搜索按组命中计数、←/→/PgUp/PgDn 分组键控、
+// 快捷键跳到折叠组自动展开、竖屏抽屉与手机「全部视图」同源分组。
+check('R9: global left nav groups collapse, remember, and support group keyboard navigation',
+  (() => {
+    return app.includes("const NAV_COLLAPSE_KEY = 'fluxhub.nav.collapsed';") &&
+      app.includes('function readCollapsedGroups(): string[] {') &&
+      app.includes('let collapsedGroups = $state<string[]>(readCollapsedGroups());') &&
+      app.includes('function toggleGroup(group: string): void {') &&
+      app.includes('function expandGroup(group: string): void {') &&
+      app.includes('let navGroupedAll = $derived(') &&
+      app.includes('let railGrouped = $derived.by(() => {') &&
+      app.includes('let railEntries = $derived.by(() => {') &&
+      app.includes("type RailEntry = { key: string; group: string; kind: 'group' | 'item'; id?: ViewId };") &&
+      app.includes('function onRailKey(e: KeyboardEvent, key: string) {') &&
+      app.includes("if (e.key === 'PageDown' || e.key === 'PageUp') {") &&
+      app.includes("if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {") &&
+      app.includes('aria-expanded={!g.collapsed}') &&
+      app.includes('id={`nav-grp-${g.gi}`}') &&
+      app.includes('if (target) expandGroup(target.group);') &&
+      app.includes('class="sheet-group"') &&
+      (app.match(/\{#each navGroupedAll as g \(g\.group\)\}/g) ?? []).length >= 2 &&
+      app.includes('.rail-group-btn {') &&
+      app.includes('.sheet-group {') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R9：左导航分组可折叠（localStorage 记忆）；折叠组显示隐藏数量与当前视图标记；←/→ 折叠展开、PgUp/PgDn 按组跳、Home/End、方向键统一 roving；快捷键进折叠组自动展开；竖屏抽屉与手机底部「全部视图」使用同一分组数据（顶栏搜索已升级为全局搜索，不再过滤左栏）',
+);
+
+// 导航与搜索细节（第十一轮）：搜索相关度排序+切走清空、折叠组隐藏计数/当前视图标记、
+// 抽屉/手机全部视图打开滚到当前行并首选当前行、去插件设置可靠缓动滚动、状态栏分组键位提示。
+check('R10: collapsed-group indicators, active-row modal scroll, reliable plugin scroll',
+  (() => {
+    return app.includes("if (query) query = '';") &&
+      app.includes("'grp:'") &&
+      app.includes('function scrollMainToElement(el: HTMLElement, offset = 8): void {') &&
+      app.includes("const head = document.getElementById('grp-plugin');") &&
+      app.includes('host.scrollTop = from + delta * (1 - Math.pow(1 - t, 3));') &&
+      app.includes('active: g.items.some((n) => n.id === view)') &&
+      app.includes("aria-label={`${g.group}，${g.count} 个视图，${g.collapsed ? '已折叠' : '已展开'}${g.active ? '，含当前视图' : ''}`}") &&
+      app.includes('class="rg-active-dot"') &&
+      app.includes('title={`${g.count} 个视图`}') &&
+      app.includes("use:modalFocus={{ initial: '.drawer-row.active' }}") &&
+      app.includes("use:modalFocus={{ initial: '.sheet-row.active' }}") &&
+      app.includes("drawer === 'nav' ? '.nav-drawer .drawer-row.active' : '.sheet .sheet-row.active'") &&
+      app.includes('<kbd>PgUp</kbd><kbd>PgDn</kbd><span>换组</span>') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R10：切视图收口全局搜索；折叠分组显示隐藏数量与当前视图标记；竖屏抽屉/手机全部视图按当前行落焦并滚入视野；goSettingsPlugins 手写 rAF 缓动滚动；状态栏补 ←/→ 与 PgUp/PgDn 提示',
+);
+
+// EpgGrid 性能（第十二轮）：二维虚拟化 + 滚动状态节流 + 当前节目预缓存。
+check('R11: EpgGrid renders visible rows and x-window only, batches scroll updates, caches current map',
+  (() => {
+    const epg = read('src/lib/components/EpgGrid.svelte');
+    return epg.includes('let viewportW = $state(900);') &&
+      epg.includes('let scrollLeftState = $state(0);') &&
+      epg.includes('let sidebarRowsEl: HTMLDivElement | undefined = $state();') &&
+      epg.includes('let currentByChannel = $derived.by(() => {') &&
+      epg.includes('return currentByChannel.get(channelId);') &&
+      epg.includes('let cellsByChannel = $derived.by(() => {') &&
+      epg.includes("timeText: `${fmt(p.start_ms)}–${fmt(p.stop_ms)}`,") &&
+      epg.includes('let rowCache = new Map<string, EpgRowView>();') &&
+      epg.includes('const cacheKey = `${ch.id}:${row}`;') &&
+      epg.includes('let visibleRows = $derived.by(() => {') &&
+      epg.includes('if (cell.g.x + cell.g.width >= left && cell.g.x <= right) programmes.push(cell);') &&
+      epg.includes("let selectedKey = $derived(selected ? key(selected) : '');") &&
+      epg.includes('function onGridScroll(event: Event): void {') &&
+      epg.includes('if (sidebarRowsEl) sidebarRowsEl.style.transform = `translateY(${-el.scrollTop}px)`;') &&
+      epg.includes('const key = `${f}:${l}`;') &&
+      epg.includes('const bx = Math.floor(el.scrollLeft / 60);') &&
+      epg.includes('onscroll={onGridScroll}') &&
+      epg.includes('bind:clientWidth={viewportW}') &&
+      epg.includes('<div class="sidebar-rows" bind:this={sidebarRowsEl}>') &&
+      epg.includes('{#each visibleRows as rowData (rowData.ch.id)}') &&
+      epg.includes('{#each rowData.programmes as cell (cell.k)}') &&
+      epg.includes('.sidebar-rows { position: absolute; inset: 0; will-change: transform; }') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R11：节目单二维虚拟化（纵向可视行±3、横向视口±1h）；节目块几何/时间文案按频道预计算，行视图按「频道:绝对行号+横向窗口」缓存复用，纵向滚动只创建新进入行；滚动只在行窗口/60px 横向分桶变化时更新状态，左栏 transform 同步；当前节目预缓存 Map；模板不再逐行 find / 重复算几何/重复 fmt',
+);
+
+// 全局搜索（第十三轮）：顶栏跨模块统一搜索 + 键盘/手机入口 + 深跳目标视图。
+check('R12: global search spans views, playlist, favorites, EPG, VOD, history, plugins, settings, sources, books',
+  (() => {
+    const model = read('src/lib/stores/globalSearchModel.ts');
+    const index = read('src/lib/stores/globalSearch.ts');
+    const playlist = read('src/lib/components/PlaylistImport.svelte');
+    const market = read('src/lib/components/MarketView.svelte');
+    const epg = read('src/lib/components/EpgGrid.svelte');
+    return model.includes('export function searchGlobal(') &&
+      model.includes('export const SETTINGS_SEARCH_INDEX: SettingsSearchSeed[] = [') &&
+      model.includes('export const KIND_ORDER: GlobalKind[] =') &&
+      model.includes("| { type: 'epg'; channelId: string; startMs?: number }") &&
+      model.includes("| { type: 'book'; bookId: string; chapterId: string; offset: number }") &&
+      index.includes('export const globalSearchIndex = derived(') &&
+      index.includes("sendCommand<RepoSearchInfo[]>('plugin_repo_list')") &&
+      index.includes('if (data !== lastPlaylistData) {') &&
+      index.includes('export function epgSearchEntries(chs: EpgChannel[], progs: EpgProgramme[]): GlobalEntry[] {') &&
+      index.includes('const minuteLabels = new Map<number, string>();') &&
+      app.includes('if (!gsearchOpen && !query.trim()) return base;') &&
+      app.includes('return [...base, ...epgSearchEntries($epgChannels, $epgProgrammes)];') &&
+      index.includes('export function requestGlobalJump') &&
+      index.includes('export function takeGlobalJump') &&
+      app.includes('const GLOBAL_VIEW_ENTRIES: GlobalEntry[] = NAV.map') &&
+      app.includes('const globalResult = $derived.by(() => {') &&
+      app.includes('KIND_META, KIND_ORDER, normalizeRecentQueries, pushRecentQuery, searchGlobal') &&
+      app.includes('function onGlobalSearchKey(e: KeyboardEvent): void {') &&
+      app.includes("} else if (e.key === 'Enter') {") &&
+      app.includes('async function executeGlobalAction(action: GlobalAction): Promise<void> {') &&
+      model.includes("| { type: 'favorite'; url: string; title: string }") &&
+      read('src/lib/stores/playlistModel.ts').includes('export function planFavoriteJump(') &&
+      index.includes("action: { type: 'favorite', url: f.url, title } satisfies GlobalAction,") &&
+      index.includes("| { seq: number; kind: 'playlist'; query: string; url?: string }") &&
+      app.includes("case 'favorite':") &&
+      app.includes('requestGlobalJump({ kind: \'playlist\', query: action.title, url: action.url });') &&
+      playlist.includes('const plan = planFavoriteJump(data?.items ?? null, j.url, j.query);') &&
+      playlist.includes('if (pos >= 0) await focusRow(target, pos);') &&
+      app.includes('async function goSettingsGroup(groupId: string): Promise<void> {') &&
+      app.includes("requestGlobalJump({ kind: 'epg', channelId: action.channelId, startMs: action.startMs })") &&
+      app.includes('void runVodSearch(action.query);') &&
+      app.includes("id=\"phone-search-btn\"") &&
+      app.includes('class="phone-search-layer"') &&
+      app.includes('class="gsearch-panel" id="gsearch-panel" role="listbox"') &&
+      app.includes('role="combobox"') &&
+      app.includes('aria-autocomplete="list"') &&
+      app.includes('class="gs-row focus-corner"') &&
+      app.includes('{#each gsearchHl(item.title) as part}') &&
+      model.includes('export const EXPANDED_SEARCH_LIMIT = 100;') &&
+      model.includes('export function normalizeRecentQueries(raw: unknown): string[] {') &&
+      model.includes('export function pushRecentQuery(list: string[], raw: string): string[] {') &&
+      model.includes('const titleLowerCache = new WeakMap<GlobalEntry, string>();') &&
+      app.includes("const GSEARCH_RECENT_KEY = 'fluxhub.gsearch.recent';") &&
+      app.includes('let gsearchExpanded = $state<GlobalKind | null>(null);') &&
+      app.includes('class="gs-recent"') &&
+      app.includes('onclick={clearRecentSearches}') &&
+      app.includes('onclick={() => useRecentQuery(q)}') &&
+      app.includes('class="gs-more"') &&
+      app.includes('显示全部 {group.total} 条') &&
+      app.includes('class="search-clear" aria-label="清空搜索词"') &&
+      app.includes('onclick={clearSearchQuery}') &&
+      app.includes('gsearchRecent = pushRecentQuery(gsearchRecent, picked);') &&
+      app.includes('for (const e of gsearchAllEntries) counts.set(e.kind') &&
+      app.includes('onpointerdown={onGlobalSearchPointer}') &&
+      playlist.includes("if ($globalJump?.kind === 'playlist') {") &&
+      playlist.includes("takeGlobalJump('playlist')") &&
+      market.includes("if ($globalJump?.kind === 'market') {") &&
+      market.includes("takeGlobalJump('market')") &&
+      epg.includes("if ($globalJump?.kind === 'epg') {") &&
+      epg.includes("takeGlobalJump('epg')") &&
+      epg.includes('if ($epgChannels.length && globalFocusSeq === 0) jumpNow();') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R12：顶栏全局搜索覆盖 视图/播放列表/收藏/节目单/点播/观看记录/插件/设置/直播源/阅读；空白态显示最近搜索与范围计数，结果按分类分组+高亮；分类「显示全部/收起」（展开上限 100）与输入框 × 清空；↑↓/Home/End/Enter/Esc/Tab 与 combobox ARIA 完整；深跳设置分组/播放列表筛选/市场筛选/节目单定位/点播搜索/阅读进度；手机顶栏放大镜打开全屏搜索层；左导航不再被搜索过滤',
 );
 
 check('immersive chrome auto-hide: 3s idle while playing, any pointer/key wakes',
@@ -847,6 +1283,41 @@ check(
     settingsView.includes('当前处于免打扰时段') &&
     settingsView.includes('const VOICE_SCENES = ['),
   'SettingsView.svelte::场景开关 + 免打扰时段',
+);
+check(
+  'announce voice/rate/volume wired from settings to Speak action',
+  announceRs.includes('pub voice: String,') &&
+    announceRs.includes('pub rate: f32,') &&
+    announceRs.includes('pub volume: i32,') &&
+    announceRs.includes('rate: self.config.rate,') &&
+    announceRs.includes('voice: self.config.voice.clone(),') &&
+    announceRs.includes('volume: self.config.volume,') &&
+    announceRs.includes('"voice": self.voice,') &&
+    settingsView.includes('voice.announcements.voice') &&
+    settingsView.includes('voice.announcements.rate') &&
+    settingsView.includes('loadAnnounceVoices') &&
+    settingsView.includes("'tts_voices'") &&
+    settingsView.includes('const VOICE_RATES = [') &&
+    settingsView.includes('const voiceSummary = $derived.by') &&
+    settingsView.includes('voiceTrialText') &&
+    settingsView.includes('aria-label="试听文案"') &&
+    settingsView.includes('最近未播原因') &&
+    settingsView.includes('startVoicePoll') &&
+    settingsView.includes('stopVoiceTrial') &&
+    settingsView.includes("'tts_stop'") &&
+    settingsView.includes("'announcement_config_update'") &&
+    settingsView.includes('音量 0') &&
+    settingsView.includes('neural:soft') &&
+    settingsView.includes('neural:child') &&
+    ttsRs.includes('crate::neural_tts::synth_to_wav') &&
+    ttsRs.includes('pub fn play_wav_script') &&
+    ttsRs.includes('"neural": crate::neural_tts::available()') &&
+    settingsView.includes('announceNeuralReady') &&
+    settingsView.includes('离线神经可用') &&
+    settingsView.includes('未找到离线神经模型') &&
+    has('windows-shell/src/neural_tts.rs') &&
+    read('windows-shell/src/neural_tts.rs').includes('sherpa-onnx-offline-tts.exe'),
+  'PolicyConfig 解析 voice/rate/volume → Action::Speak；设置页音色下拉(含离线神经) + 语速分段 + 自定义试听文案 + 抬头摘要实时生效',
 );
 check(
   'settings store keeps scene switches and quiet hours defaults',
@@ -2111,5 +2582,174 @@ check('single local model 8080 Qwen3 serves translation and aux (no 8081 Hy-MT3 
   aiVoiceSrc.includes('backend_router::prod().local_cfg()') &&
   !aiVoiceSrc.includes('aux_local_cfg'),
   'default_local_cfg→8080 Qwen3 单实例；翻译与 aux 同走 local；无 aux_local 独立通道/双口探活/auxLocal；ai_voice 回到 prod().local_cfg()');
+
+// 我的播放列表（第十七轮）：永久保存「来源引用」而非频道副本；路径/目录默认保存、拖入文件仅本次；
+// 重启恢复最近打开、失效标记、重命名/移除（只删记录）、重新加载同步条数。
+check('R13: playlist library stores source refs (not channels), temp opt-out, restore and failure marks',
+  (() => {
+    const lib = read('src/lib/stores/playlistLibrary.ts');
+    const playlist = read('src/lib/components/PlaylistImport.svelte');
+    const probe = read('scripts/stores-probe.mjs');
+    return lib.includes("export const LIBRARY_STORAGE_KEY = 'fluxhub.playlist.library';") &&
+      lib.includes('export const LIBRARY_MAX = 20;') &&
+      lib.includes('export function normalizeLibrary(') &&
+      lib.includes('export function upsertLibraryEntry(') &&
+      lib.includes('export function removeLibraryEntry(') &&
+      lib.includes('export function renameLibraryEntry(') &&
+      lib.includes('export function markLibraryOpened(') &&
+      lib.includes('export function markLibraryFailed(') &&
+      lib.includes('export function syncLibraryCount(') &&
+      lib.includes('export const playlistLibrary = writable<PlaylistLibraryEntry[]>(loadLibrary());') &&
+      lib.includes('export function savePlaylistToLibrary(') &&
+      lib.includes('export function deletePlaylistFromLibrary(') &&
+      playlist.includes("from '../stores/playlistLibrary'") &&
+      playlist.includes('let saveToLibrary = $state(true);') &&
+      playlist.includes('let libAutoRestored = false;') &&
+      playlist.includes('const first = get(playlistLibrary)[0];') &&
+      playlist.includes('if (first) void openLibraryEntry(first);') &&
+      playlist.includes("kind: urlImport ? 'url' : 'm3u',") &&
+      playlist.includes("savePlaylistToLibrary({ kind: 'local', source: libSource, count: result.count })") &&
+      playlist.includes('syncPlaylistLibraryCount(') &&
+      playlist.includes('markPlaylistLibraryOpened(entry.id, result.count)') &&
+      playlist.includes('markPlaylistLibraryFailed(entry.id, reason)') &&
+      playlist.includes('renamePlaylistInLibrary(id, next)') &&
+      playlist.includes('deletePlaylistFromLibrary(entry.id)') &&
+      playlist.includes('仅本次使用：拖入/选择的文件没有固定路径；永久保存请用路径或目录导入') &&
+      playlist.includes('class="lib-panel"') &&
+      playlist.includes('我的播放列表') &&
+      playlist.includes('源不可用') &&
+      playlist.includes('源文件未删除') &&
+      playlist.includes('class="lib-save"') &&
+      playlist.includes('bind:checked={saveToLibrary}') &&
+      playlist.includes('openLibraryEntry(entry)') &&
+      probe.includes("lib/stores/playlistLibrary") &&
+      probe.includes('M.normalizeLibrary(') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R13：playlistLibrary 存来源引用（m3u/local 路径、上限 20、去重排序、坏数据隔离、失效标记、重命名/移除只删记录）；PlaylistImport 默认保存 + 可取消勾选仅本次使用、拖入 File 仅本次提示、重启自动恢复最近一条、打开失败标「源不可用」不清当前列表、重新加载同步条数');
+
+// 播放列表库续（第十八轮）：网络订阅地址存 URL 引用（不存频道）；敏感 token 默认仅本次；
+// 当前项标记与刷新复用重新加载；上限 20 淘汰最久未打开时提示；Windows 壳 WinHTTP 下载 + 同一解析器。
+check('R14: playlist library supports URL subscriptions, sensitive-token opt-out, active refresh and eviction notice',
+  (() => {
+    const lib = read('src/lib/stores/playlistLibrary.ts');
+    const playlist = read('src/lib/components/PlaylistImport.svelte');
+    const session = read('src/lib/stores/playlistSession.ts');
+    const bridge = read('src/lib/bridge/index.ts');
+    const mainRs = read('windows-shell/src/main.rs');
+    const m3uUrl = read('windows-shell/src/m3u_url.rs');
+    const net = read('windows-shell/src/net_transport.rs');
+    return lib.includes("export type PlaylistLibKind = 'm3u' | 'local' | 'url';") &&
+      lib.includes('export function isPlaylistUrl(') &&
+      lib.includes('export function isSensitivePlaylistUrl(') &&
+      lib.includes("if (kind === 'url') return '订阅地址';") &&
+      lib.includes("if (kind === 'url' && !isPlaylistUrl(source)) return null;") &&
+      lib.includes('export interface SavePlaylistResult') &&
+      lib.includes('evicted: evicted?.name ?? null,') &&
+      session.includes("export type PlaylistSourceKind = 'm3u' | 'local' | 'url' | 'file' | 'download';") &&
+      playlist.includes('isPlaylistUrl(') &&
+      playlist.includes('isSensitivePlaylistUrl(') &&
+      playlist.includes("urlImport ? 'm3u_url_import' : 'm3u_import'") &&
+      playlist.includes("'m3u_url_import', { url: sourcePath }") &&
+      playlist.includes("'m3u_url_import', { url: source }") &&
+      playlist.includes('仅本次使用：地址含 token/密钥参数，默认不保存到我的播放列表') &&
+      playlist.includes('已移除最久未打开的') &&
+      playlist.includes('function isActiveEntry(') &&
+      playlist.includes('function onLibraryClick(') &&
+      playlist.includes('class:current={active}') &&
+      playlist.includes('lib-current') &&
+      playlist.includes('粘贴播放列表路径或 http(s) 订阅地址…') &&
+      bridge.includes("name === 'm3u_url_import'") &&
+      bridge.includes('private previewPlaylist(path: string)') &&
+      mainRs.includes('mod m3u_url;') &&
+      mainRs.includes('"m3u_url_import" => m3u_url::fetch_and_import(&args),') &&
+      m3uUrl.includes('download_bytes_with(url, "FluxHub/1.0", MAX_BYTES as usize, true)') &&
+      m3uUrl.includes('from_bytes(url, &bytes)') &&
+      m3uUrl.includes('fn fetches_and_parses_m3u_from_http_url()') &&
+      net.includes('pub fn download_bytes_with(') &&
+      net.includes('fn fetch_following_with<F>(') &&
+      read('scripts/stores-probe.mjs').includes('isSensitivePlaylistUrl') &&
+      read('scripts/stores-probe.mjs').includes('evicted') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R14：PlaylistImport/playlistLibrary 支持订阅地址（url 类型、名称取路径末段、敏感 token 默认仅本次、当前项标记与刷新、20 上限淘汰提示）；windows-shell m3u_url_import 走 WinHTTP + 内核同一 m3u 解析；浏览器预览同形 mock');
+
+// 播放列表库再续（第十九轮）：库备份导出/合并导入（按来源去重、不覆盖现有、上限不挤占）；
+// 设置备份只附带来源元数据（不含频道副本），旧文件兼容、坏字段跳过；合并导入后现有库不变。
+check('R15: playlist library backup export/merge import and settings-backup metadata (no channel copies)',
+  (() => {
+    const lib = read('src/lib/stores/playlistLibrary.ts');
+    const playlist = read('src/lib/components/PlaylistImport.svelte');
+    const settingsBackup = read('src/lib/stores/settingsBackup.ts');
+    const settingsView = read('src/lib/components/SettingsView.svelte');
+    const probe = read('scripts/stores-probe.mjs');
+    return lib.includes('export const LIBRARY_BACKUP_MAX_BYTES = 256 * 1024;') &&
+      lib.includes('export interface PlaylistLibraryBackup') &&
+      lib.includes("kind: 'playlist-library';") &&
+      lib.includes('export function buildLibraryBackup(') &&
+      lib.includes('export function mergeLibraryEntries(') &&
+      lib.includes('export function libraryImportNote(') &&
+      lib.includes('export function importPlaylistLibrary(raw: unknown): LibraryImportResult') &&
+      lib.includes('export interface LibraryImportResult') &&
+      playlist.includes('buildLibraryBackup(list, __APP_VERSION__)') &&
+      playlist.includes("downloadJson('fluxhub-playlists.json',") &&
+      playlist.includes('importPlaylistLibrary(p.raw)') &&
+      playlist.includes('libraryImportNote(res)') &&
+      playlist.includes('async function pickLibraryFile(') &&
+      playlist.includes('LIBRARY_BACKUP_MAX_BYTES') &&
+      playlist.includes('class="lib-tools"') &&
+      playlist.includes('导出我的播放列表到 fluxhub-playlists.json（只含来源引用元数据）') &&
+      playlist.includes('导入 fluxhub-playlists.json（按来源去重合并，不覆盖现有库）') &&
+      settingsBackup.includes('playlistLibrary: PlaylistLibraryEntry[];') &&
+      settingsBackup.includes('playlistLibrary: unknown[] | null;') &&
+      settingsBackup.includes('playlistLibraryInvalid: boolean;') &&
+      settingsBackup.includes("'playlistLibrary' in rec") &&
+      settingsView.includes('importPlaylistLibrary(p.playlistLibrary)') &&
+      settingsView.includes('播放列表库：${libraryImportNote(res)}（现有库未清空）') &&
+      settingsView.includes('playlistLibraryInvalid') &&
+      settingsView.includes('附带 {pendingImport.playlistLibrary.length} 个播放列表来源（按来源去重合并，不覆盖现有库）') &&
+      probe.includes('M.mergeLibraryEntries(') &&
+      probe.includes('M.importPlaylistLibrary(') &&
+      probe.includes('M.buildLibraryBackup(') &&
+      read('README.md').includes('286 passed / 0 failed');
+  })(),
+  'R15：playlistLibrary 备份/合并导入纯函数 + 落盘；PlaylistImport 面板导出/导入 fluxhub-playlists.json（256KB 限制、去重、不覆盖、不挤占）；settingsBackup 附带来源元数据且旧文件/坏字段兼容，SettingsView 确认后合并导入');
+
+// 播放列表库备份验收（第二十轮）：含 token/密钥地址的备份导出前先确认明文落盘；
+// 覆盖恢复二次确认并提示将被移除的现有来源；读取备份期间禁用面板；确认条关闭后焦点回归。
+check('R16: playlist library backup export/restore confirmations and focus handling',
+  (() => {
+    const lib = read('src/lib/stores/playlistLibrary.ts');
+    const playlist = read('src/lib/components/PlaylistImport.svelte');
+    const probe = read('scripts/stores-probe.mjs');
+    return lib.includes('export function sensitiveLibraryCount(') &&
+      lib.includes('export function libraryExportNote(') &&
+      lib.includes('export function libraryReplaceImpact(') &&
+      lib.includes('export function libraryRestoreNote(') &&
+      lib.includes('function entriesForMerge(') &&
+      playlist.includes('libExportConfirm') &&
+      playlist.includes('libReplaceConfirm') &&
+      playlist.includes('armLibConfirmReset') &&
+      playlist.includes('role="alertdialog" aria-label="确认导出我的播放列表"') &&
+      playlist.includes('个订阅地址带 token/密钥参数，请妥善保管备份文件') &&
+      playlist.includes('sensitiveLibraryCount(list) > 0 && !libExportConfirm') &&
+      playlist.includes('libPending.replaceDropped') &&
+      playlist.includes('确认覆盖') &&
+      playlist.includes('if (!libReplaceConfirm) {') &&
+      playlist.includes('libBusy') &&
+      playlist.includes('async function focusLibraryImport(') &&
+      playlist.includes('bind:this={libImportBtn}') &&
+      playlist.includes('bind:this={libToggleBtn}') &&
+      playlist.includes('(libToggleBtn ?? helpBtn)?.focus()') &&
+      playlist.includes('<div class="banner ok" role="status">{notice}</div>') &&
+      playlist.includes('if (libExportConfirm || libReplaceConfirm) {') &&
+      probe.includes('M.libraryExportNote(') &&
+      probe.includes('M.libraryReplaceImpact(') &&
+      probe.includes('M.libraryRestoreNote(') &&
+      probe.includes('M.sensitiveLibraryCount(') &&
+      read('README.md').includes('286 passed / 0 failed') &&
+      read('README.md').includes('113 项 ALL PASS');
+  })(),
+  'R16：库备份导出前敏感确认（token 明文）、覆盖恢复二次确认与移除数提示、读取备份禁用面板、确认条焦点回归与通知 role=status；纯函数 + 探针锁定');
 
 finish();

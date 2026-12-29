@@ -80,6 +80,9 @@ export async function savePluginConfig(
   await loadPluginConfigs();
 }
 
+/** 插件配置备份（fluxhub-config.json）大小上限：与设置备份同口径，避免误选大文件整份读入。 */
+export const PLUGIN_BACKUP_MAX_BYTES = 2 * 1024 * 1024;
+
 /** 取宿主生成的备份对象；下载成 JSON 文件由界面负责（store 不碰 DOM）。 */
 export async function exportPluginConfigs(): Promise<Record<string, unknown>> {
   try {

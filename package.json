@@ -1,7 +1,7 @@
 {
   "name": "fluxhub-desktop",
   "private": true,
-  "version": "0.6.96",
+  "version": "0.6.97",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,9 +11,12 @@
     "check": "node scripts/sync-version.mjs --check && tsc --noEmit && vite build",
     "probe:sync": "node scripts/settings-sync-probe.mjs",
     "probe:playlist": "node scripts/playlist-probe.mjs",
+    "probe:stores": "node scripts/stores-probe.mjs",
     "probe:win": "node scripts/probe-windows-contract.mjs",
     "probe:pet": "node scripts/probe-pet.mjs",
     "probe:voice-gesture": "node scripts/voice-gesture-report.mjs",
+    "verify:pet-tts-assets": "node scripts/verify-pet-tts-assets.mjs",
+    "bench:playlist": "node scripts/bench-playlist.mjs",
     "build:pet": "vite build --config vite.pet.config.ts"
   },
   "devDependencies": {

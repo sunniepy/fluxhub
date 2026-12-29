@@ -32,6 +32,7 @@
   import { denyPlayback, clearPlaybackDenied } from '../stores/playbackDenied';
   import { setPlayQueue, clearPlayQueue } from '../stores/playQueue';
   import { favorites, toggleFavorite } from '../stores/favoritesStore';
+  import { globalJump, takeGlobalJump } from '../stores/globalSearch';
   import UiIcon from './UiIcon.svelte';
   import { tooltip as tip } from '../a11y/tooltip';
   import { fileTooLargeMessage, readBase64 } from '../format';
@@ -44,13 +45,45 @@
     rememberPlaylist,
     clearPlaylistSession,
     type PlaylistImportResult,
+    type PlaylistSourceKind,
   } from '../stores/playlistSession';
+  import { planPlaylistReload } from '../stores/playlistReload';
+  import {
+    playlistLibrary,
+    libraryKindLabel,
+    librarySourceName,
+    isPlaylistUrl,
+    isSensitivePlaylistUrl,
+    savePlaylistToLibrary,
+    syncPlaylistLibraryCount,
+    markPlaylistLibraryOpened,
+    markPlaylistLibraryFailed,
+    renamePlaylistInLibrary,
+    deletePlaylistFromLibrary,
+    buildLibraryBackup,
+    mergeLibraryEntries,
+    importPlaylistLibrary,
+    planRestoreLibrary,
+    restorePlaylistLibrary,
+    libraryImportNote,
+    libraryExportNote,
+    libraryReplaceImpact,
+    libraryRestoreNote,
+    sensitiveLibraryCount,
+    LIBRARY_MAX,
+    LIBRARY_NAME_MAX,
+    LIBRARY_BACKUP_MAX_BYTES,
+    type PlaylistLibraryEntry,
+    type PlaylistLibKind,
+  } from '../stores/playlistLibrary';
+  import { downloadJson } from '../download';
   import {
     baseName,
     buildPlaylistView,
     createHighlighter,
     isHiddenRecentPath,
     itemInitial,
+    planFavoriteJump,
     splitPath,
     splitTerms,
     SORT_LABELS,
@@ -98,7 +131,43 @@
   let selectedIndex = $state<number | null>(restored?.selectedIndex ?? null);
   // 用户主动取消选中（点列表空白处）：此时不再自动落回第一条，直到筛选 / 选中发生变化。
   let deselected = $state(restored?.deselected ?? false);
+  // 只看已收藏频道：与分组/搜索/排序叠加，分组计数与播放队列都按同一口径收窄。
+  let favOnly = $state(restored?.favOnly ?? false);
+  // 当前列表来源（m3u 路径 / 本地目录 / 拖拽文件 / 下载入库）：只有可重读磁盘的来源才出「重新加载」。
+  let sourceKind = $state<PlaylistSourceKind | null>(restored?.sourceKind ?? null);
+  let reloading = $state(false);
+  let reloadSeq = 0;
   let notice = $state('');
+  /** 路径/目录导入成功后是否保存到「我的播放列表」（只存来源引用，默认开）。 */
+  let saveToLibrary = $state(true);
+  const initialLibrary = get(playlistLibrary);
+  let libOpen = $state(initialLibrary.length > 0 && !restored?.data);
+  let libEditingId = $state<string | null>(null);
+  let libEditName = $state('');
+  let libError = $state('');
+  let openingLibraryId = $state<string | null>(null);
+  let libFileInput = $state<HTMLInputElement | null>(null);
+  type LibPendingImport = {
+    name: string;
+    raw: unknown;
+    merge: { added: number; duplicate: number; invalid: number; overflow: number };
+    replace: { imported: number; duplicate: number; invalid: number; overflow: number };
+    /** 覆盖恢复时会移除的现有来源数（只删记录，不删源文件）。 */
+    replaceDropped: number;
+  };
+  let libPending = $state.raw<LibPendingImport | null>(null);
+  /** 导出前确认：含 token/密钥地址时先提示「明文落盘」，确认后才写文件。 */
+  let libExportConfirm = $state(false);
+  /** 覆盖恢复二次确认：第一次点击只进入确认态，再点才替换整库。 */
+  let libReplaceConfirm = $state(false);
+  /** 读取备份文件期间禁用面板工具，避免重复选文件。 */
+  let libBusy = $state(false);
+  let libConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  let libImportBtn = $state<HTMLButtonElement | null>(null);
+  let libToggleBtn = $state<HTMLButtonElement | null>(null);
+  /** 库为空时「收起」会让切换按钮一并卸载：焦点回落到页头「说明」按钮。 */
+  let helpBtn = $state<HTMLButtonElement | null>(null);
+  let libAutoRestored = false;
   let playing = $state<number | null>(null);
   /** 起播请求序号：取消/被顶替后晚到的 `play_open` 结果不再改界面。 */
   let playSeq = 0;
@@ -143,9 +212,11 @@
 
   // ── 派生视图 ──────────────────────────────────────────────
   const hasGroups = $derived((data?.groups.length ?? 0) > 1);
+  const favUrls = $derived(new Set($favorites.map((f) => f.url)));
+  const favCount = $derived(data ? data.items.filter((it) => favUrls.has(it.url)).length : 0);
   const view = $derived(
     data
-      ? buildPlaylistView(data.items, data.groups, group, queryApplied, sortBy)
+      ? buildPlaylistView(data.items, data.groups, group, queryApplied, sortBy, favOnly ? favUrls : null)
       : { visible: [] as Item[], allHits: 0, groups: [] },
   );
   const visible = $derived(view.visible);
@@ -164,17 +235,34 @@
   const rowTabStop = $derived(
     rendered.some((v) => v.index === selectedIndex) ? selectedIndex : (rendered[0]?.index ?? -1),
   );
+  const baseTotal = $derived(favOnly ? favCount : total);
   const hitLabel = $derived(
     queryApplied.trim()
-      ? `命中 ${visible.length}/${total}`
+      ? `命中 ${visible.length}/${baseTotal}`
       : group !== null
         ? `组内 ${visible.length}`
-        : `命中 ${visible.length}/${total}`,
+        : favOnly
+          ? `收藏 ${visible.length}`
+          : `命中 ${visible.length}/${total}`,
   );
-  const groupAllCount = $derived(queryApplied.trim() ? view.allHits : total);
+  const groupAllCount = $derived(queryApplied.trim() || favOnly ? view.allHits : total);
   const currentGroupName = $derived(group ?? '全部');
   const driverOff = $derived($pluginStore.some((p) => p.playDriver && !p.enabled));
   const recents = $derived($settings.playlist.recents);
+  const canReload = $derived(
+    !!data && !data.preview && (sourceKind === 'm3u' || sourceKind === 'local' || sourceKind === 'url'),
+  );
+  const pathIsUrl = $derived(isPlaylistUrl(path));
+  const pathSensitive = $derived(pathIsUrl && isSensitivePlaylistUrl(path));
+  const pathLabel = $derived(path ? (isPlaylistUrl(path) ? librarySourceName(path) : baseName(path)) : '');
+  let pathSensitivePrev = false;
+  // 带 token/密钥的订阅地址默认仅本次使用；离开敏感地址后恢复默认保存。
+  $effect(() => {
+    const sensitive = pathSensitive;
+    if (sensitive && !pathSensitivePrev) saveToLibrary = false;
+    else if (!sensitive && pathSensitivePrev) saveToLibrary = true;
+    pathSensitivePrev = sensitive;
+  });
 
   // 工作台快照同步到会话 store：清空 / 换源 / 导入失败统一在这里落成 null。
   $effect(() => {
@@ -191,6 +279,8 @@
       query: queryApplied,
       selectedIndex,
       deselected,
+      favOnly,
+      sourceKind: sourceKind ?? undefined,
     });
   });
 
@@ -243,6 +333,50 @@
     return () => ro?.disconnect();
   });
 
+  // 全局搜索结果跳转：普通播放列表结果按标题/关键词过滤；收藏结果优先按 URL 精确选中并滚到所在行。
+  $effect(() => {
+    if ($globalJump?.kind === 'playlist') {
+      const j = takeGlobalJump('playlist');
+      if (j) {
+        group = null;
+        favOnly = false;
+        deselected = false;
+        playError = null;
+        if (j.url) {
+          const plan = planFavoriteJump(data?.items ?? null, j.url, j.query);
+          queryInput = plan.query;
+          queryApplied = plan.query;
+          notice = plan.notice;
+          if (plan.mode === 'url' && plan.index !== null) {
+            const target = plan.index;
+            selectedIndex = target;
+            void (async () => {
+              await tick();
+              const pos = visible.findIndex((it) => it.index === target);
+              if (pos >= 0) await focusRow(target, pos);
+            })();
+          } else {
+            selectedIndex = null;
+            resetScroll();
+          }
+        } else {
+          queryInput = j.query;
+          queryApplied = j.query;
+          selectedIndex = null;
+        }
+      }
+    }
+  });
+
+  // 启动恢复上次打开：会话没有播放列表时自动重读「我的播放列表」最近一条；只尝试一次。
+  $effect(() => {
+    if (libAutoRestored || !$bridgeStore.ready) return;
+    libAutoRestored = true;
+    if (data) return;
+    const first = get(playlistLibrary)[0];
+    if (first) void openLibraryEntry(first);
+  });
+
   onMount(() => {
     if ($bridgeStore.ready && get(pluginStore).length === 0) void scanPlugins();
     const mq = window.matchMedia('(max-width: 767px)');
@@ -273,6 +407,10 @@
         }
         if (clearConfirm) {
           clearConfirm = false;
+          return;
+        }
+        if (libExportConfirm || libReplaceConfirm) {
+          resetLibConfirms();
           return;
         }
         if (playError) {
@@ -332,6 +470,22 @@
   function setSort(next: PlaylistSort): void {
     sortBy = next;
     sortOpen = false;
+    deselected = false;
+    resetScroll();
+  }
+
+  function setFavOnly(next: boolean): void {
+    favOnly = next;
+    deselected = false;
+    resetScroll();
+  }
+
+  /** 收藏筛选空态：一键退出收藏筛选并清掉分组/搜索，回到全部频道。 */
+  function showAllFromFavEmpty(): void {
+    favOnly = false;
+    group = null;
+    queryInput = '';
+    queryApplied = '';
     deselected = false;
     resetScroll();
   }
@@ -396,7 +550,7 @@
 
   // ── 导入 ──────────────────────────────────────────────────
   function normalizeReason(raw: string): string {
-    return raw.replace(/^m3u_import:\s*/, '').trim() || raw;
+    return raw.replace(/^(?:m3u_import|m3u_url_import|local_scan):\s*/, '').trim() || raw;
   }
 
   function clearTransient(): void {
@@ -404,17 +558,23 @@
     errorTitle = '';
     notice = '';
     playError = null;
+    libError = '';
   }
 
-  function applyResult(result: ImportResult): void {
+  function applyResult(result: ImportResult, kind: PlaylistSourceKind): void {
+    reloadSeq++;
+    reloading = false;
+    sourceKind = kind;
     data = result;
     logoFailed = {};
     group = null;
     queryInput = '';
     queryApplied = '';
     sortBy = 'original';
+    favOnly = false;
     selectedIndex = result.items[0]?.index ?? null;
     deselected = false;
+    libOpen = false;
     clearTransient();
     clearPlayQueue();
     clearLastPlayed();
@@ -457,9 +617,11 @@
     const p = target.trim();
     if (!p) {
       errorTitle = '无法导入';
-      error = '请先填播放列表路径（例如 ~/直播源.m3u）';
+      error = '请先填播放列表路径或 http(s) 订阅地址（例如 ~/直播源.m3u）';
       return;
     }
+    const urlImport = isPlaylistUrl(p);
+    const sensitive = urlImport && isSensitivePlaylistUrl(p);
     path = p;
     const seq = ++importSeq;
     loading = true;
@@ -470,19 +632,38 @@
     playError = null;
     const slow = startSlowTimer(seq);
     try {
-      const result = await bridge.sendCommand<ImportResult>('m3u_import', { path: p });
+      const result = await bridge.sendCommand<ImportResult>(
+        urlImport ? 'm3u_url_import' : 'm3u_import',
+        urlImport ? { url: p } : { path: p },
+      );
       if (seq !== importSeq) return;
-      applyResult(result);
-      remember(p);
+      applyResult(result, urlImport ? 'url' : 'm3u');
+      if (!sensitive) remember(p);
       lastAttempt = { kind: 'path', path: p };
+      const libSource = result.path || p;
+      if (saveToLibrary && !sensitive && !isHiddenRecentPath(p)) {
+        const saved = savePlaylistToLibrary({
+          kind: urlImport ? 'url' : 'm3u',
+          source: libSource,
+          count: result.count,
+        });
+        const tail = saved.evicted
+          ? `；已达上限 ${LIBRARY_MAX}，已移除最久未打开的「${saved.evicted}」`
+          : '';
+        notice = `已保存到我的播放列表：${librarySourceName(libSource)}（打开时重新${urlImport ? '读取订阅地址' : '读取源文件'}）${tail}`;
+      } else {
+        notice = sensitive
+          ? '仅本次使用：地址含 token/密钥参数，默认不保存到我的播放列表'
+          : '仅本次使用：未保存到我的播放列表';
+      }
     } catch (e) {
       if (seq !== importSeq) return;
       data = null;
-      errorTitle = `无法导入 ${baseName(p)}`;
+      errorTitle = `无法导入 ${urlImport ? librarySourceName(p) : baseName(p)}`;
       error = normalizeReason(String((e as Error)?.message ?? e));
       lastAttempt = { kind: 'path', path: p };
       // 最近导入里的旧路径若已被移走/删除，这次失败后自动从记录里剔除，不再反复点空。
-      if (looksLikeMissingFile(error)) removeRecent(p);
+      if (!urlImport && looksLikeMissingFile(error)) removeRecent(p);
     } finally {
       clearTimeout(slow);
       if (seq === importSeq) {
@@ -511,9 +692,22 @@
     try {
       const result = await bridge.sendCommand<ImportResult>('local_scan', { path: p });
       if (seq !== importSeq) return;
-      applyResult(result);
-      if (result.truncated) notice = '目录条目超过上限，已截断：缩小扫描目录或减少层级后再试。';
+      applyResult(result, 'local');
       lastAttempt = null;
+      const parts: string[] = [];
+      if (result.truncated) parts.push('目录条目超过上限，已截断：缩小扫描目录或减少层级后再试。');
+      const libSource = result.path || p;
+      if (saveToLibrary && !isHiddenRecentPath(p)) {
+        const saved = savePlaylistToLibrary({ kind: 'local', source: libSource, count: result.count });
+        parts.push(
+          saved.evicted
+            ? `已保存到我的播放列表（已达上限 ${LIBRARY_MAX}，已移除最久未打开的「${saved.evicted}」）`
+            : '已保存到我的播放列表',
+        );
+      } else {
+        parts.push('仅本次使用：未保存到我的播放列表');
+      }
+      notice = parts.join(' ');
     } catch (e) {
       if (seq !== importSeq) return;
       data = null;
@@ -540,8 +734,16 @@
     const incoming = result.items ?? [];
     if (!incoming.length) throw new Error('文件不在播放列表支持的类型内');
     if (!data) {
-      applyResult(result);
-      notice = `已入库：${incoming[0].title}`;
+      applyResult(result, 'local');
+      const libSource = result.path || p;
+      if (saveToLibrary && !isHiddenRecentPath(p)) {
+        const saved = savePlaylistToLibrary({ kind: 'local', source: libSource, count: result.count });
+        notice = saved.evicted
+          ? `已入库：${incoming[0].title} · 已保存到我的播放列表（已达上限 ${LIBRARY_MAX}，已移除「${saved.evicted}」）`
+          : `已入库：${incoming[0].title} · 已保存到我的播放列表`;
+      } else {
+        notice = `已入库：${incoming[0].title}（仅本次使用）`;
+      }
       return;
     }
     const seen = new Set(data.items.map((it) => it.url));
@@ -560,6 +762,8 @@
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     data = { ...data, items, count: items.length, total: items.length, groups };
+    // 混入下载文件后不再是原始单源，隐藏「重新加载」避免刷新后丢掉刚入库的条目。
+    sourceKind = 'download';
     selectedIndex = data.items.length - 1;
     deselected = false;
     notice = `已入库：${fresh.map((it) => it.title).join('、')}（共 ${items.length} 条）`;
@@ -597,10 +801,11 @@
         fileName: file.name,
       });
       if (seq !== importSeq) return;
-      applyResult(result);
+      applyResult(result, 'file');
       // 拖拽/选文件不写进「最近」（没有可复用的路径），只把文件名显示在路径位。
       path = file.name;
       lastAttempt = { kind: 'file', file };
+      notice = '仅本次使用：拖入/选择的文件没有固定路径；永久保存请用路径或目录导入';
     } catch (e) {
       if (seq !== importSeq) return;
       data = null;
@@ -651,6 +856,57 @@
     importSeq++;
     loading = false;
     loadingSlow = false;
+  }
+
+  /**
+   * 重新读取当前 m3u 文件 / 本地目录 / 订阅地址：保留分组、搜索、排序、收藏筛选与选中（按 URL 找回），
+   * 成功后提示条目增删；失败时保留旧列表并在卡片内给错误条，不把工作台清空。
+   */
+  async function reloadCurrent(): Promise<void> {
+    if (!data || reloading || !canReload) return;
+    const prev = data;
+    const sourcePath = prev.path;
+    const kind = sourceKind;
+    const prevUrl = selected?.url ?? null;
+    const seq = ++reloadSeq;
+    reloading = true;
+    error = '';
+    errorTitle = '';
+    notice = '';
+    playError = null;
+    try {
+      const result =
+        kind === 'local'
+          ? await bridge.sendCommand<ImportResult>('local_scan', { path: sourcePath })
+          : kind === 'url'
+            ? await bridge.sendCommand<ImportResult>('m3u_url_import', { url: sourcePath })
+            : await bridge.sendCommand<ImportResult>('m3u_import', { path: sourcePath });
+      if (seq !== reloadSeq) return;
+      const plan = planPlaylistReload(
+        { items: prev.items, group, selectedUrl: prevUrl, deselected },
+        { items: result.items, groups: result.groups, count: result.count },
+      );
+      data = result;
+      logoFailed = {};
+      group = plan.group;
+      selectedIndex = plan.selectedIndex;
+      notice = plan.notice;
+      const libKind = kind === 'local' ? 'local' : kind === 'url' ? 'url' : 'm3u';
+      syncPlaylistLibraryCount(libKind, result.path || sourcePath, result.count);
+      syncPlaylistLibraryCount(libKind, sourcePath, result.count);
+    } catch (e) {
+      if (seq !== reloadSeq) return;
+      const reason = normalizeReason(String((e as Error)?.message ?? e));
+      errorTitle = `无法重新加载 ${kind === 'url' ? librarySourceName(sourcePath) : baseName(sourcePath)}`;
+      error = reason;
+      const libKind = kind === 'local' ? 'local' : kind === 'url' ? 'url' : 'm3u';
+      const hit = get(playlistLibrary).find(
+        (entry) => entry.kind === libKind && (entry.source === sourcePath || entry.source === sourcePath.trim()),
+      );
+      if (hit) markPlaylistLibraryFailed(hit.id, reason);
+    } finally {
+      if (seq === reloadSeq) reloading = false;
+    }
   }
 
   // ── 播放 / 复制 ───────────────────────────────────────────
@@ -763,12 +1019,293 @@
     }, 1600);
   }
 
+  // ── 我的播放列表（来源引用） ──────────────────────────────
+  function resetLibConfirms(): void {
+    libExportConfirm = false;
+    libReplaceConfirm = false;
+    if (libConfirmTimer) {
+      clearTimeout(libConfirmTimer);
+      libConfirmTimer = null;
+    }
+  }
+
+  /** 确认态 5 秒后自动收回：避免误点后一直停在「确认导出 / 确认覆盖」。 */
+  function armLibConfirmReset(): void {
+    if (libConfirmTimer) clearTimeout(libConfirmTimer);
+    libConfirmTimer = setTimeout(() => {
+      libExportConfirm = false;
+      libReplaceConfirm = false;
+      libConfirmTimer = null;
+    }, 5000);
+  }
+
+  /** 确认条关闭后焦点回到「导入」按钮，避免落到 body。 */
+  async function focusLibraryImport(): Promise<void> {
+    await tick();
+    libImportBtn?.focus();
+  }
+
+  function toggleLibrary(): void {
+    const next = !libOpen;
+    libOpen = next;
+    libError = '';
+    resetLibConfirms();
+    if (!next) {
+      libEditingId = null;
+      libEditName = '';
+      libPending = null;
+      void tick().then(() => (libToggleBtn ?? helpBtn)?.focus());
+    }
+  }
+
+  function startRename(entry: PlaylistLibraryEntry): void {
+    libEditingId = entry.id;
+    libEditName = entry.name;
+    libError = '';
+  }
+
+  function cancelRename(): void {
+    libEditingId = null;
+    libEditName = '';
+  }
+
+  function commitRename(id: string): void {
+    const next = libEditName.trim().slice(0, LIBRARY_NAME_MAX);
+    if (!next) {
+      cancelRename();
+      return;
+    }
+    renamePlaylistInLibrary(id, next);
+    cancelRename();
+  }
+
+  function removeLibrary(entry: PlaylistLibraryEntry): void {
+    deletePlaylistFromLibrary(entry.id);
+    if (libEditingId === entry.id) cancelRename();
+    libError = '';
+    notice =
+      entry.kind === 'url'
+        ? `已从我的播放列表移除：${entry.name}（仅移除记录，不影响订阅源）`
+        : `已从我的播放列表移除：${entry.name}（源文件未删除）`;
+  }
+
+  function exportLibrary(): void {
+    const list = get(playlistLibrary);
+    if (list.length === 0) {
+      libError = '还没有可导出的播放列表来源';
+      return;
+    }
+    // 含 token/密钥地址时先确认：备份是明文 JSON，导出前必须让用户知情。
+    if (sensitiveLibraryCount(list) > 0 && !libExportConfirm) {
+      libExportConfirm = true;
+      libReplaceConfirm = false;
+      libError = '';
+      armLibConfirmReset();
+      return;
+    }
+    downloadJson('fluxhub-playlists.json', buildLibraryBackup(list, __APP_VERSION__));
+    resetLibConfirms();
+    libError = '';
+    notice = libraryExportNote(list);
+  }
+
+  function cancelExportLibrary(): void {
+    resetLibConfirms();
+  }
+
+  /** File.text() 在老 WebKitGTK 上不稳定，FileReader 是这套壳里验证过的路径。 */
+  function readTextFile(file: File): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error ?? new Error('读取失败'));
+      reader.readAsText(file);
+    });
+  }
+
+  function cancelLibraryImport(): void {
+    libPending = null;
+    resetLibConfirms();
+    void focusLibraryImport();
+  }
+
+  /** 读取备份文件后先预览「合并新增 / 覆盖恢复」两边计数，确认后再真正改库。 */
+  async function pickLibraryFile(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || libBusy) return;
+    libBusy = true;
+    try {
+      if (file.size > LIBRARY_BACKUP_MAX_BYTES) {
+        throw new Error('文件过大（播放列表库备份应小于 256KB）');
+      }
+      const text = await readTextFile(file);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw new Error('文件不是有效 JSON');
+      }
+      const merged = mergeLibraryEntries(get(playlistLibrary), parsed);
+      const restored = planRestoreLibrary(parsed);
+      const impact = libraryReplaceImpact(get(playlistLibrary), restored.list);
+      libPending = {
+        name: file.name,
+        raw: parsed,
+        merge: {
+          added: merged.added,
+          duplicate: merged.duplicate,
+          invalid: merged.invalid,
+          overflow: merged.overflow,
+        },
+        replace: {
+          imported: restored.imported,
+          duplicate: restored.duplicate,
+          invalid: restored.invalid,
+          overflow: restored.overflow,
+        },
+        replaceDropped: impact.dropped,
+      };
+      resetLibConfirms();
+      libError = '';
+    } catch (error) {
+      libPending = null;
+      resetLibConfirms();
+      libError = `导入我的播放列表失败：${String((error as Error)?.message ?? error)}`;
+    } finally {
+      input.value = '';
+      libBusy = false;
+    }
+  }
+
+  function confirmLibraryImport(): void {
+    const p = libPending;
+    if (!p) return;
+    libPending = null;
+    resetLibConfirms();
+    try {
+      const res = importPlaylistLibrary(p.raw);
+      libError = '';
+      notice = `我的播放列表：${libraryImportNote(res)}（现有库未清空）`;
+    } catch (error) {
+      libError = `导入我的播放列表失败：${String((error as Error)?.message ?? error)}`;
+    }
+    void focusLibraryImport();
+  }
+
+  /** 覆盖恢复会替换整库：第一次点击只进入确认态，第二次才真正恢复。 */
+  function replaceLibraryFromBackup(): void {
+    const p = libPending;
+    if (!p) return;
+    if (!libReplaceConfirm) {
+      libReplaceConfirm = true;
+      libExportConfirm = false;
+      armLibConfirmReset();
+      return;
+    }
+    libPending = null;
+    resetLibConfirms();
+    try {
+      const plan = restorePlaylistLibrary(p.raw);
+      libError = '';
+      cancelRename();
+      notice = libraryRestoreNote(plan);
+    } catch (error) {
+      libError = `恢复我的播放列表失败：${String((error as Error)?.message ?? error)}`;
+    }
+    void focusLibraryImport();
+  }
+
+  function libraryKindOfSource(): PlaylistLibKind | null {
+    if (!data || !sourceKind) return null;
+    if (sourceKind === 'local') return 'local';
+    if (sourceKind === 'url') return 'url';
+    if (sourceKind === 'm3u') return 'm3u';
+    return null;
+  }
+
+  /** 当前工作台列表是否正来自该库条目（用于面板「当前」标记与「刷新」语义）。 */
+  function isActiveEntry(entry: PlaylistLibraryEntry): boolean {
+    const kind = libraryKindOfSource();
+    return !!kind && !!data && entry.kind === kind && entry.source === data.path;
+  }
+
+  function onLibraryClick(entry: PlaylistLibraryEntry): void {
+    if (isActiveEntry(entry) && canReload) {
+      libOpen = false;
+      void reloadCurrent();
+      return;
+    }
+    void openLibraryEntry(entry);
+  }
+
+  /** 打开库里的来源：按 kind 重新读路径/目录/订阅地址，成功后顶上工作台并记录最近打开；失败只标失效，不清当前列表。 */
+  async function openLibraryEntry(entry: PlaylistLibraryEntry): Promise<void> {
+    if (loading || openingLibraryId) return;
+    const source = entry.source.trim();
+    if (!source) return;
+    const seq = ++importSeq;
+    loading = true;
+    loadingSlow = false;
+    error = '';
+    errorTitle = '';
+    notice = '';
+    playError = null;
+    libError = '';
+    openingLibraryId = entry.id;
+    const slow = startSlowTimer(seq);
+    try {
+      const result =
+        entry.kind === 'local'
+          ? await bridge.sendCommand<ImportResult>('local_scan', { path: source })
+          : entry.kind === 'url'
+            ? await bridge.sendCommand<ImportResult>('m3u_url_import', { url: source })
+            : await bridge.sendCommand<ImportResult>('m3u_import', { path: source });
+      if (seq !== importSeq) return;
+      applyResult(result, entry.kind);
+      const resolved = result.path || source;
+      if (entry.kind === 'local') {
+        localPath = resolved;
+        lastAttempt = null;
+      } else {
+        path = resolved;
+        if (!(entry.kind === 'url' && isSensitivePlaylistUrl(resolved))) remember(resolved);
+        lastAttempt = { kind: 'path', path: resolved };
+      }
+      markPlaylistLibraryOpened(entry.id, result.count);
+      notice = `已打开「${entry.name}」：${result.count} 条`;
+      libOpen = false;
+      cancelRename();
+    } catch (e) {
+      if (seq !== importSeq) return;
+      const reason = normalizeReason(String((e as Error)?.message ?? e));
+      markPlaylistLibraryFailed(entry.id, reason);
+      libError = `无法打开「${entry.name}」：${reason}`;
+      if (!data) {
+        errorTitle = `无法打开 ${entry.name}`;
+        error = reason;
+        lastAttempt = entry.kind === 'local' ? null : { kind: 'path', path: source };
+      }
+    } finally {
+      clearTimeout(slow);
+      if (seq === importSeq) {
+        loading = false;
+        loadingSlow = false;
+        openingLibraryId = null;
+      }
+    }
+  }
+
   // ── 列表操作 / 菜单 ───────────────────────────────────────
   function clearList(): void {
+    reloadSeq++;
+    reloading = false;
+    sourceKind = null;
     data = null;
     logoFailed = {};
     group = null;
     sortBy = 'original';
+    favOnly = false;
     selectedIndex = null;
     deselected = false;
     queryInput = '';
@@ -781,10 +1318,14 @@
   }
 
   function changeSource(): void {
+    reloadSeq++;
+    reloading = false;
+    sourceKind = null;
     data = null;
     logoFailed = {};
     group = null;
     sortBy = 'original';
+    favOnly = false;
     selectedIndex = null;
     deselected = false;
     queryInput = '';
@@ -877,15 +1418,33 @@
   <div class="vhead playlist-head">
     <div class="v-title">
       <h3>播放列表</h3>
-      <p class="v-sub">导入本地播放列表或媒体目录，选台播放</p>
+      <p class="v-sub">导入本地播放列表、订阅地址或媒体目录，选台播放</p>
     </div>
     <div class="v-hud playlist-hud">
+      {#if $playlistLibrary.length > 0 || libOpen}
+        <button
+          class="v-btn sm lib-toggle"
+          class:on={libOpen}
+          bind:this={libToggleBtn}
+          aria-expanded={libOpen}
+          aria-controls="playlist-library"
+          onclick={toggleLibrary}
+        >我的播放列表{$playlistLibrary.length > 0 ? ` ${$playlistLibrary.length}` : ''}</button>
+      {/if}
       {#if data}
         <span class="v-pill" class:warn={data.truncated}
           title={`${data.path} · ${data.encoding} · ${data.truncated ? `共 ${data.total} 条，已截断` : '未截断'}`}>
           {data.count} 条
         </span>
         {#if data.preview}<span class="v-pill warn">浏览器预览 · 演示数据</span>{/if}
+        {#if canReload}
+          <button
+            class="v-btn sm"
+            onclick={() => void reloadCurrent()}
+            disabled={reloading}
+            title="重新读取当前源文件/目录/订阅地址；保留分组、搜索、排序、收藏筛选与选中"
+          >{reloading ? '刷新中…' : '重新加载'}</button>
+        {/if}
         <button class="v-btn sm" onclick={() => (dlOpen = !dlOpen)} aria-expanded={dlOpen}>直链下载</button>
         <button class="v-btn sm" onclick={changeSource}>换源</button>
         <div class="menu-wrap confirm-wrap">
@@ -904,7 +1463,7 @@
       {:else if !$bridgeStore.ready}
         <span class="v-pill warn">HostBridge 未连接</span>
       {/if}
-      <button class="v-btn sm playlist-help" aria-expanded={showHelp} aria-controls="playlist-help" onclick={() => (showHelp = !showHelp)}>说明</button>
+      <button class="v-btn sm playlist-help" bind:this={helpBtn} aria-expanded={showHelp} aria-controls="playlist-help" onclick={() => (showHelp = !showHelp)}>说明</button>
     </div>
     {#if showHelp}
       <div class="info-backdrop" onclick={() => (showHelp = false)} role="presentation"></div>
@@ -913,12 +1472,14 @@
           <div><strong>使用播放列表</strong><span>导入、筛选与播放</span></div>
           <button class="help-x" onclick={() => (showHelp = false)} aria-label="关闭说明">×</button>
         </header>
-        <p>导入本地 .m3u / .m3u8 文件或扫描媒体目录后，按分组、搜索与排序选台；全程本地解析，不上传。</p>
+        <p>导入本地 .m3u / .m3u8 文件、http(s) 订阅地址或扫描媒体目录后，按分组、搜索与排序选台；本地文件全程本地解析，不上传。</p>
         <dl>
-          <dt>本地导入</dt><dd>拖入或粘贴路径；支持 ~ 开头，UTF-8 直读、GBK 转码，上限 16 MiB / 5000 条。</dd>
+          <dt>本地导入</dt><dd>拖入或粘贴路径；支持 ~ 开头，UTF-8 直读、GBK 转码，上限 16 MiB / 5000 条。也可粘贴 http(s) 订阅地址由宿主下载解析。</dd>
           <dt>媒体目录</dt><dd>填入本地目录递归扫描视频/音频（深度 4、上限 5000 条），由本地文件源插件提供。</dd>
           <dt>播放形态</dt><dd>内置在主窗口视频区播放，当前筛选组成为播放队列；外置另开独立原生窗口，关窗即停。</dd>
+          <dt>我的播放列表</dt><dd>默认只保存本地文件/目录路径或订阅地址（上限 20 个），重启后自动恢复上次列表；打开时重新读取来源。拖入或临时选择的文件仅本次使用，不保存；带 token/密钥参数的订阅地址默认仅本次使用。移除记录不会删除源文件；面板可导出/导入 fluxhub-playlists.json（含 token 地址的导出会先确认明文落盘，覆盖恢复需二次确认），设置备份也会附带来源元数据。</dd>
           <dt>直链下载</dt><dd>需要时展开下载面板，下载后可导入为播放列表。</dd>
+          <dt>重新加载</dt><dd>保留当前分组、搜索、排序、收藏筛选与选中，重新读取磁盘上的源文件、目录或订阅地址，并提示新增/移除数量。</dd>
           <dt>快捷键</dt><dd>/ 搜索、Esc 清空搜索或取消起播、方向键与 Enter 操作列表。</dd>
         </dl>
         <div class="info-acts"><button class="v-btn sm" onclick={() => (showHelp = false)}>知道了</button></div>
@@ -965,7 +1526,136 @@
         </div>
       {/if}
       {#if notice}
-        <div class="banner ok">{notice}</div>
+        <div class="banner ok" role="status">{notice}</div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if libOpen}
+    <div class="lib-panel" id="playlist-library" role="region" aria-label="我的播放列表">
+      <div class="lib-head">
+        <b>我的播放列表</b>
+        <span class="lib-sub">只保存来源路径或订阅地址（上限 {LIBRARY_MAX} 个），打开时重新读取；移除不会删除源文件</span>
+        <span class="lib-tools">
+          <button
+            class="v-btn sm ghost"
+            onclick={exportLibrary}
+            disabled={$playlistLibrary.length === 0 || libBusy}
+            aria-label="导出我的播放列表来源备份到 fluxhub-playlists.json"
+            title="导出我的播放列表到 fluxhub-playlists.json（只含来源引用元数据）"
+          >导出</button>
+          <button
+            class="v-btn sm ghost"
+            bind:this={libImportBtn}
+            onclick={() => libFileInput?.click()}
+            disabled={libBusy}
+            aria-label="从 fluxhub-playlists.json 导入我的播放列表来源"
+            title="导入 fluxhub-playlists.json（按来源去重合并，不覆盖现有库）"
+          >{libBusy ? '读取中…' : '导入'}</button>
+          <button class="v-btn sm ghost lib-close" onclick={toggleLibrary}>收起</button>
+        </span>
+        <input
+          bind:this={libFileInput}
+          type="file"
+          accept=".json,application/json"
+          onchange={(e) => void pickLibraryFile(e)}
+          hidden
+        />
+      </div>
+      {#if libExportConfirm}
+        <div class="lib-confirm" role="alertdialog" aria-label="确认导出我的播放列表">
+          <span class="lib-confirm-text">
+            备份为明文 JSON：将写入 {$playlistLibrary.length} 个来源，其中
+            <b>{sensitiveLibraryCount($playlistLibrary)}</b> 个订阅地址带 token/密钥参数，请妥善保管备份文件。
+          </span>
+          <span class="lib-tools">
+            <button class="v-btn sm primary" onclick={exportLibrary}>确认导出</button>
+            <button class="v-btn sm ghost" onclick={cancelExportLibrary}>取消</button>
+          </span>
+        </div>
+      {/if}
+      {#if libError}
+        <div class="banner err" role="alert">
+          <span class="msg"><b>我的播放列表</b><span title={libError}>{libError}</span></span>
+        </div>
+      {/if}
+      {#if libPending}
+        <div class="lib-confirm" role="alertdialog" aria-label="确认导入我的播放列表">
+          <span class="lib-confirm-text">
+            「{libPending.name}」：合并导入可新增 {libPending.merge.added} 个（重复 {libPending.merge.duplicate} / 无效 {libPending.merge.invalid} / 超限 {libPending.merge.overflow}）；
+            覆盖恢复得到 {libPending.replace.imported} 个来源（重复 {libPending.replace.duplicate} / 无效 {libPending.replace.invalid} / 超限 {libPending.replace.overflow}）{libPending.replaceDropped > 0 ? `，将移除现有 ${libPending.replaceDropped} 个来源` : ''}。覆盖不会删除源文件。
+          </span>
+          <span class="lib-tools">
+            <button class="v-btn sm primary" onclick={confirmLibraryImport} disabled={libPending.merge.added === 0}>合并导入</button>
+            <button
+              class="v-btn sm ghost lib-danger"
+              class:confirming={libReplaceConfirm}
+              onclick={replaceLibraryFromBackup}
+              disabled={libPending.replace.imported === 0}
+            >{libReplaceConfirm ? `确认覆盖${libPending.replaceDropped > 0 ? `（移除 ${libPending.replaceDropped}）` : ''}` : '覆盖恢复'}</button>
+            <button class="v-btn sm ghost" onclick={cancelLibraryImport}>取消</button>
+          </span>
+        </div>
+      {/if}
+      {#if $playlistLibrary.length === 0}
+        <p class="lib-empty">还没有保存的播放列表。用路径、目录或订阅地址导入并勾选「保存到我的播放列表」即可常驻这里。</p>
+      {:else}
+        <div class="lib-list">
+          {#each $playlistLibrary as entry (entry.id)}
+            {@const active = isActiveEntry(entry)}
+            <div class="lib-row" class:failed={!!entry.lastError} class:current={active}>
+              {#if libEditingId === entry.id}
+                <form class="lib-rename" onsubmit={(e) => { e.preventDefault(); commitRename(entry.id); }}>
+                  <input
+                    class="path lib-name-input"
+                    bind:value={libEditName}
+                    maxlength={LIBRARY_NAME_MAX}
+                    aria-label={`重命名 ${entry.name}`}
+                    onkeydown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        cancelRename();
+                      }
+                    }}
+                  />
+                  <button class="v-btn sm primary" type="submit">保存</button>
+                  <button class="v-btn sm ghost" type="button" onclick={cancelRename}>取消</button>
+                </form>
+              {:else}
+                <button
+                  class="lib-open"
+                  onclick={() => onLibraryClick(entry)}
+                  disabled={loading || reloading}
+                  title={active && canReload ? `重新读取并保留当前筛选与选中：${entry.source}` : `打开 ${entry.source}`}
+                >
+                  <span class="lib-main">
+                    <span class="lib-title">
+                      <b>{entry.name}</b>
+                      {#if active}<span class="lib-current">当前</span>{/if}
+                      <span class="lib-kind">{libraryKindLabel(entry.kind)}</span>
+                      {#if entry.lastError}
+                        <span class="lib-badge">源不可用</span>
+                      {:else if entry.lastCount !== null}
+                        <span class="lib-count">{entry.lastCount} 条</span>
+                      {/if}
+                    </span>
+                    <span class="lib-src" title={entry.source}>{entry.source}</span>
+                    {#if entry.lastError}
+                      <span class="lib-err" title={entry.lastError}>最近打开失败：{entry.lastError}</span>
+                    {/if}
+                  </span>
+                  <span class="lib-go">
+                    {openingLibraryId === entry.id ? '打开中…' : active && canReload ? '刷新' : '打开'}
+                  </span>
+                </button>
+                <div class="lib-acts">
+                  <button class="v-btn sm ghost" onclick={() => startRename(entry)} disabled={loading}>重命名</button>
+                  <button class="v-btn sm ghost lib-del" onclick={() => removeLibrary(entry)} disabled={loading}>移除</button>
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </div>
       {/if}
     </div>
   {/if}
@@ -975,7 +1665,7 @@
       {#if loading}
         <div class="sk-head">
           <b>正在解析…</b>
-          <span>{path ? baseName(path) : '拖入的文件'}</span>
+          <span>{path ? pathLabel : '拖入的文件'}</span>
         </div>
         <div class="skeleton" aria-hidden="true">
           {#each Array(4) as _, i}
@@ -1019,7 +1709,7 @@
               <circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none" />
             </svg>
           </span>
-          <b>{dragging ? '松开即可导入' : '还没有内容源，导入本地播放列表或选择文件'}</b>
+          <b>{dragging ? '松开即可导入' : '还没有内容源，导入本地播放列表、订阅地址或选择文件'}</b>
           <span class="sub">拖入文件，或点击选择</span>
         </div>
 
@@ -1037,9 +1727,9 @@
           <input
             class="path"
             bind:value={path}
-            placeholder="粘贴播放列表路径…"
+            placeholder="粘贴播放列表路径或 http(s) 订阅地址…"
             spellcheck="false"
-            aria-label="播放列表文件路径"
+            aria-label="播放列表文件路径或订阅地址"
             onkeydown={(e) => {
               if (e.key === 'Enter') void importList();
             }}
@@ -1063,6 +1753,23 @@
           <button class="v-btn sm local-btn" onclick={() => void scanLocalDir()} disabled={loading || !$bridgeStore.ready}
             title="由「本地文件源」（com.acme.local-file）递归扫描目录（深度 4、上限 5000 条）">扫描目录</button>
         </div>
+
+        <label
+          class="lib-save"
+          class:warn={pathSensitive}
+          title="只保存来源引用，不复制频道；打开时重新读取源文件/目录/订阅地址"
+        >
+          <input type="checkbox" bind:checked={saveToLibrary} />
+          <span>
+            {#if pathSensitive}
+              检测到地址含 token/密钥参数，默认仅本次使用（不写入最近导入和我的播放列表）；确认本机安全可手动勾选保存
+            {:else if pathIsUrl}
+              导入成功后保存到「我的播放列表」（只存订阅地址，最多 {LIBRARY_MAX} 个；取消勾选则仅本次使用）
+            {:else}
+              导入成功后保存到「我的播放列表」（只存来源路径，最多 {LIBRARY_MAX} 个；取消勾选则仅本次使用）
+            {/if}
+          </span>
+        </label>
 
         <DownloadPanel onImport={importDownloadedFile} />
 
@@ -1090,12 +1797,14 @@
               <button class="recent-clear focus-corner" onclick={clearRecents} title="清空最近导入记录">清空记录</button>
             </div>
             {#each recents as r (r)}
+              {@const urlRecent = isPlaylistUrl(r)}
               {@const parts = splitPath(r)}
+              {@const rName = urlRecent ? librarySourceName(r) : parts.name}
               <div class="ritem-row">
                 <button class="ritem" title={r} onclick={() => void importList(r)}>
                   <span class="rtext">
-                    <span class="rname">{parts.name}</span>
-                    {#if parts.dir}<span class="rdir">{parts.dir}</span>{/if}
+                    <span class="rname">{rName}</span>
+                    {#if urlRecent}<span class="rdir">网络订阅</span>{:else if parts.dir}<span class="rdir">{parts.dir}</span>{/if}
                   </span>
                   <span class="rgo">导入</span>
                 </button>
@@ -1103,7 +1812,7 @@
                   class="rremove focus-corner"
                   onclick={() => removeRecent(r)}
                   title="移除这条记录"
-                  aria-label={`移除最近导入：${parts.name}`}
+                  aria-label={`移除最近导入：${rName}`}
                 ><UiIcon name="close" size={12} /></button>
               </div>
             {/each}
@@ -1128,6 +1837,22 @@
             onclick={() => void copyUrl(playError.url)}
           >{copiedUrl === playError.url ? '已复制 ✓' : '复制地址'}</button>
           <button class="bx" aria-label="关闭错误提示" use:tip={{ text: '关闭', key: 'Esc', placement: 'top' }} onclick={() => (playError = null)}><UiIcon name="close" size={12} /></button>
+        </div>
+      </div>
+    {/if}
+
+    {#if error}
+      <div class="banner err stage-banner" role="alert">
+        <span class="ico" aria-hidden="true">!</span>
+        <div class="msg">
+          <b>{errorTitle || '无法重新加载'}</b>
+          <span title={error}>{error}</span>
+        </div>
+        <div class="bacts">
+          {#if canReload}
+            <button class="v-btn sm ghost" onclick={() => void reloadCurrent()}>重试</button>
+          {/if}
+          <button class="bx" aria-label="关闭错误提示" use:tip={{ text: '关闭', key: 'Esc', placement: 'top' }} onclick={clearTransient}><UiIcon name="close" size={12} /></button>
         </div>
       </div>
     {/if}
@@ -1199,6 +1924,16 @@
             {/if}
           </div>
           <span class="cnt" title="当前显示 / 列表总数">{hitLabel}</span>
+          <button
+            class="v-btn sm fav-toggle"
+            class:on={favOnly}
+            aria-pressed={favOnly}
+            title={favOnly ? '正在只看收藏，点击显示全部频道' : `只看已收藏频道（当前列表 ${favCount} 条）`}
+            onclick={() => setFavOnly(!favOnly)}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 9.8 5.9 13.8 6.5 10.9 9.3 11.6 13.3 8 11.4 4.4 13.3 5.1 9.3 2.2 6.5 6.2 5.9z" /></svg>
+            收藏{favCount > 0 ? ` ${favCount}` : ''}
+          </button>
 
           <div class="menu-wrap group-menu">
             <button class="v-btn sm" onclick={() => toggleMenu('group')}>分组：{currentGroupName} ▾</button>
@@ -1264,8 +1999,17 @@
                     <circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none" />
                   </svg>
                 </span>
-                <b>这个分组还没有频道</b>
-                {#if queryApplied.trim()}
+                <b>{favOnly ? '没有已收藏的频道' : '这个分组还没有频道'}</b>
+                {#if favOnly}
+                  <span>
+                    {group !== null || queryApplied.trim()
+                      ? '当前分组或搜索条件下没有已收藏的频道'
+                      : '还没有收藏的频道：点频道右侧的星标即可收藏'}
+                  </span>
+                  <div class="acts">
+                    <button class="v-btn sm" onclick={showAllFromFavEmpty}>查看全部频道</button>
+                  </div>
+                {:else if queryApplied.trim()}
                   <span>当前搜索「<em>{queryApplied.trim()}</em>」无匹配，清空搜索可看全部</span>
                   <div class="acts">
                     <button class="v-btn sm" onclick={clearSearch}>清空搜索 <kbd>Esc</kbd></button>
@@ -1284,7 +2028,7 @@
             <div class="rows-inner" style={`padding-top:${win.topPad}px;padding-bottom:${win.bottomPad}px`}>
               {#each rendered as item, i (item.index)}
                 {@const displayPos = win.start + i + 1}
-                {@const fav = $favorites.some((f) => f.url === item.url)}
+                {@const fav = favUrls.has(item.url)}
                 <div
                   class="row"
                   data-row={item.index}
@@ -1656,6 +2400,10 @@
   .sbox .x:hover { color: var(--text-1); }
   .cnt { flex: none; color: var(--text-2); font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .tbar .v-btn.sm { min-height: 30px; flex: none; }
+  .fav-toggle { display: inline-flex; align-items: center; gap: 4px; }
+  .fav-toggle svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+  .fav-toggle.on { border-color: var(--accent-edge); background: var(--accent-soft); color: var(--text-1); }
+  .fav-toggle.on svg { fill: var(--accent); stroke: var(--accent); }
 
   .menu-wrap { position: relative; flex: none; }
   .group-menu { display: none; }
@@ -1854,4 +2602,72 @@
     background: linear-gradient(90deg, var(--accent-soft) 0%, var(--surface-2) 45%);
   }
   .detail { transition: border-color 140ms var(--ease); }
+
+  /* ── 我的播放列表（来源引用库） ─────────────────────────── */
+  .lib-panel {
+    flex: none; display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 12px;
+    background: var(--card-bg);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+  }
+  :global([data-theme="C"]) .lib-panel { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  .lib-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .lib-head b { flex: none; font-size: var(--fs-13); font-weight: 600; }
+  .lib-sub { flex: 1 1 auto; min-width: 0; color: var(--text-2); font-size: var(--fs-11); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-close { flex: none; }
+  .lib-tools { flex: none; display: flex; align-items: center; gap: 2px; }
+  .lib-confirm {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 10px; border: 1px solid var(--warn-border, var(--card-border)); border-radius: 8px;
+    background: var(--surface-2);
+  }
+  .lib-confirm-text { flex: 1 1 220px; min-width: 0; color: var(--text-1); font-size: var(--fs-11); line-height: 1.55; }
+  .lib-danger:hover:not(:disabled) { color: var(--err-fg); }
+  .lib-danger.confirming {
+    color: var(--err-fg);
+    border-color: var(--err-border, var(--card-border-strong));
+    background: var(--err-bg, var(--surface-2));
+  }
+  .lib-empty { margin: 0; padding: 2px 2px 4px; color: var(--text-2); font-size: var(--fs-12); line-height: 1.6; }
+  .lib-list { display: flex; flex-direction: column; gap: 4px; max-height: 236px; overflow: auto; }
+  .lib-row {
+    display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 2px;
+    border: 1px solid transparent; border-radius: 8px; background: transparent;
+  }
+  .lib-row:hover { background: var(--row-hover); }
+  .lib-row.failed { border-color: var(--err-border, var(--card-border-strong)); }
+  .lib-row.current { background: var(--accent-soft); border-color: var(--accent-edge, var(--card-border)); }
+  .lib-open {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px;
+    padding: 4px 6px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--text-1); font: inherit; text-align: left; cursor: pointer;
+  }
+  .lib-open:disabled { opacity: .55; cursor: default; }
+  .lib-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .lib-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .lib-title b { min-width: 0; font-size: var(--fs-12); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-kind, .lib-count, .lib-badge, .lib-current {
+    flex: none; padding: 0 5px; border-radius: 4px; font-size: var(--fs-10); line-height: 1.6;
+    background: var(--surface-2); color: var(--text-2);
+  }
+  .lib-current { background: var(--accent); color: var(--text-on-accent); font-weight: 600; }
+  .lib-badge { background: var(--err-bg, var(--surface-2)); color: var(--err-fg, var(--text-1)); }
+  .lib-src { color: var(--text-2); font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-err { color: var(--err-fg, var(--text-2)); font-size: var(--fs-11); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-go { flex: none; color: var(--accent); font-size: var(--fs-11); font-weight: 600; }
+  .lib-acts { flex: none; display: flex; align-items: center; gap: 2px; }
+  .lib-del:hover:not(:disabled) { color: var(--err-fg); }
+  .lib-rename { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .lib-name-input { height: 30px; }
+  .lib-save {
+    flex: none; display: flex; align-items: flex-start; gap: 7px;
+    padding: 0 2px; color: var(--text-2); font-size: var(--fs-11); line-height: 1.5; cursor: pointer;
+  }
+  .lib-save input { flex: none; margin: 2px 0 0; accent-color: var(--accent); }
+  .lib-save.warn { color: var(--warn-fg, var(--warning)); }
+  .lib-save.warn input { accent-color: var(--warning); }
+  @media (max-width: 767px) {
+    .lib-sub { display: none; }
+    .lib-acts { flex-direction: column; gap: 0; }
+  }
 </style>

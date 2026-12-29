@@ -130,7 +130,7 @@ pub fn check_outbound_with(
     if !outbound_allowed_with(endpoint, allow_private, cloud) {
         return Err(GuardError::CloudDisabled);
     }
-    try_consume_with(task, endpoint, consume)
+    try_consume_with_charged(task, endpoint, consume).map(|_| ())
 }
 
 /// 回环请求不扣日账；非回环请求按 (task, host) 记账。
@@ -145,15 +145,6 @@ pub fn try_consume_with_charged(
     }
     consume(task, &endpoint_host(endpoint))?;
     Ok(true)
-}
-
-/// 回环请求不扣日账；非回环请求按 (task, host) 记账。
-pub fn try_consume_with(
-    task: &str,
-    endpoint: &str,
-    consume: impl FnOnce(&str, &str) -> Result<(), GuardError>,
-) -> Result<(), GuardError> {
-    try_consume_with_charged(task, endpoint, consume).map(|_| ())
 }
 
 /// 在真正外发前扣账，返回是否真正扣过（供重定向逐跳避免重复扣账）。

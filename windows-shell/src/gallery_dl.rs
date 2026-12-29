@@ -322,7 +322,12 @@ pub fn start(args: &Value) -> Result<Value, String> {
         dest.display()
     );
     let t = task.clone();
-    external_task::spawn_worker(&ENGINE, &id, move || run_task(t, bin))?;
+    if let Err(e) = external_task::spawn_worker(&ENGINE, &id, move || run_task(t, bin)) {
+        if let Ok(mut g) = manager().lock() {
+            g.tasks.retain(|x| x.id != id);
+        }
+        return Err(e);
+    }
     Ok(task_json(&task, &ENGINE))
 }
 

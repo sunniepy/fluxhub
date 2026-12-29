@@ -133,6 +133,13 @@
     return true;
   }
 
+  /** 气泡停留：短句用基准时长，长文案随字数延长，避免话还没念完气泡先消失。 */
+  function bubbleHoldMs(b: Bubble): number {
+    const base = b.critical ? BUBBLE_CRITICAL_MS : BUBBLE_TRANSIENT_MS;
+    const cap = b.critical ? 7800 : 6000;
+    return Math.min(cap, Math.max(base, 900 + b.text.length * 110));
+  }
+
   function presentBubble(b: Bubble) {
     clearBubbleTimer();
     const seq = ++bubbleSeq;
@@ -142,7 +149,7 @@
     void tick().then(reportHits);
     bubbleTimer = setTimeout(() => {
       if (seq === bubbleSeq) finishBubble();
-    }, cur.critical ? BUBBLE_CRITICAL_MS : BUBBLE_TRANSIENT_MS);
+    }, bubbleHoldMs(cur));
   }
 
   /** 当前气泡收尾（到期 / 手动 × / 播报结束）：排队位仍允许显示就接上。 */
@@ -385,7 +392,10 @@
       if (fellBack) return;
       fellBack = true;
       if (packAudio === audio) packAudio = null;
-      if (seq === speakSeq) fallback();
+      if (seq === speakSeq) {
+        talking = false;
+        fallback();
+      }
     };
     audio.onplay = () => {
       if (seq !== speakSeq) return;
@@ -425,7 +435,8 @@
     } catch {
       void 0;
     }
-    talking = false;
+    // 合成期间就亮起嘴边声波：动态文案首次合成约 0.5–1.5s，即时反馈不让桌宠像卡住。
+    talking = true;
     void invoke<{ ok?: boolean; audio?: string; code?: string; cached?: boolean }>('pet_tts_synth', {
       text,
       tone: voiceTone,
@@ -436,12 +447,14 @@
           petLog(`voice neural synth tag=${tag} chars=${clipped.length} cached=${r.cached ? 1 : 0}`);
           playAudioClip(r.audio, clipped, tag, 'neural', seq, () => speakWithSynth(clipped, tag));
         } else {
+          talking = false;
           petLog(`voice neural miss tag=${tag} code=${r?.code || 'none'}`);
           speakWithSynth(clipped, tag);
         }
       })
       .catch(() => {
         if (seq !== speakSeq) return;
+        talking = false;
         petLog(`voice neural error tag=${tag}`);
         speakWithSynth(clipped, tag);
       });
@@ -575,6 +588,14 @@
         } else if (state === 'busy') {
           setState('idle');
         }
+        break;
+      }
+      // 设置页音色试听：宿主把选中音色转成一句样例，桌宠按该音色念出来（短句包未收录 → 离线神经 TTS）。
+      case 'pet.preview': {
+        const tone = normalizeVoiceTone(typeof d.tone === 'string' ? d.tone : voiceTone);
+        voiceTone = tone;
+        const sample = text || `你好呀，我是果果，这是${TONE_LABEL[tone]}音色～`;
+        speakAloud(sample, 'pet.preview');
         break;
       }
       // v0.7 退出声音回应：宿主退出前留告别窗口（app.exit），念完短告别宿主再收桌宠。
@@ -1374,7 +1395,7 @@
   </div>
 
   {#if menuOpen}
-    <div bind:this={menuEl} class="menu" oncontextmenu={(e) => { e.preventDefault(); menuOpen = false; void tick().then(reportHits); }}>
+    <div bind:this={menuEl} class="menu" oncontextmenu={(e) => { e.preventDefault(); menuOpen = false; void tick().then(reportHits); }} aria-label="果果菜单">
       <button class="menu-row" onclick={menuShowMain}>
         <span>显示主界面</span>
         <kbd class="menu-key">Ctrl+Alt+M</kbd>
@@ -1383,11 +1404,12 @@
         <span>隐藏桌宠</span>
         <kbd class="menu-key">Ctrl+Alt+H</kbd>
       </button>
-      <button class="menu-row" onclick={menuLock}>
+      <button class="menu-row menu-toggle" class:on={passThrough} onclick={menuLock}>
         <span>锁定位置</span>
         <kbd class="menu-key">Ctrl+Alt+L</kbd>
       </button>
-      <button class="menu-row" onclick={menuVoice}>
+      <div class="menu-sep" aria-hidden="true"></div>
+      <button class="menu-row menu-toggle" class:on={voiceOn} onclick={menuVoice}>
         <span>{voiceOn ? '关闭语音提示' : '开启语音提示'}</span>
         <kbd class="menu-key">Ctrl+Alt+V</kbd>
       </button>
@@ -1395,10 +1417,11 @@
         <span>音色：{TONE_LABEL[voiceTone]}</span>
         <span class="menu-key">切换</span>
       </button>
-      <button class="menu-row" onclick={menuBubble}>
+      <button class="menu-row menu-toggle" class:on={bubbleOn} onclick={menuBubble}>
         <span>{bubbleOn ? '关闭气泡提示' : '开启气泡提示'}</span>
         <kbd class="menu-key">Ctrl+Alt+B</kbd>
       </button>
+      <div class="menu-sep" aria-hidden="true"></div>
       <button class="menu-row" onclick={menuSize}>
         <span>大小：{SIZE_LABEL[size]}</span>
         <kbd class="menu-key">Ctrl+Alt+S</kbd>
@@ -1409,12 +1432,16 @@
       <button class="menu-row" onclick={menuAccessory}>
         <span>配饰：{ACC_LABEL[accessory]}</span>
       </button>
-      <button class="menu-row" onclick={menuWalk}>
+      <div class="menu-sep" aria-hidden="true"></div>
+      <button class="menu-row menu-toggle" class:on={walkOn} onclick={menuWalk}>
         <span>桌面漫步：{walkOn ? '开' : '关'}</span>
         <kbd class="menu-key">Ctrl+Alt+W</kbd>
       </button>
-      <button onclick={menuAutoStart}>{autoStart ? '取消开机自启' : '随软件开机自启'}</button>
-      <button onclick={menuQuit}>退出桌宠</button>
+      <button class="menu-row menu-toggle" class:on={autoStart} onclick={menuAutoStart}>
+        <span>{autoStart ? '取消开机自启' : '随软件开机自启'}</span>
+      </button>
+      <div class="menu-sep" aria-hidden="true"></div>
+      <button class="menu-quit" onclick={menuQuit}>退出桌宠</button>
     </div>
   {/if}
 </div>
@@ -1610,21 +1637,31 @@
     background: transparent; color: var(--muted); font-size: 14px; line-height: 1; padding: 0;
   }
   .menu {
-    position: absolute; left: 50%; bottom: calc(4px + var(--pet-h, 176px) * 0.14); width: 212px; padding: 5px; box-sizing: border-box;
+    position: absolute; left: 50%; bottom: calc(4px + var(--pet-h, 176px) * 0.14); width: 220px; padding: 6px; box-sizing: border-box;
     max-height: calc(100% - 8px); overflow-y: auto;
     transform: translateX(-50%);
-    display: flex; flex-direction: column; gap: 1px;
+    display: flex; flex-direction: column; gap: 0;
     background: var(--bubble-bg); color: var(--bubble-fg); border: 0.5px solid rgba(0, 0, 0, 0.14);
-    border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   }
   .menu::-webkit-scrollbar { width: 5px; }
   .menu::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.35); border-radius: 3px; }
   .menu button {
     appearance: none; border: 0; background: transparent; color: inherit; text-align: left;
-    font: inherit; font-size: 12px; line-height: 1.25; padding: 4px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+    font: inherit; font-size: 12px; line-height: 1.25; padding: 3px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap;
   }
   .menu button:hover { background: rgba(127, 127, 127, 0.16); }
   .menu button.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  /* 开关态圆点（伪元素，不改既有文案结构）：开启时点亮桌宠主色，一眼看清语音 / 气泡 / 漫步等是否开着。 */
+  .menu button.menu-toggle > span:first-child { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+  .menu button.menu-toggle > span:first-child::before {
+    content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%;
+    background: rgba(127, 127, 127, 0.35); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+    transition: background 140ms ease-out, box-shadow 140ms ease-out;
+  }
+  .menu button.menu-toggle.on > span:first-child::before { background: var(--pet); box-shadow: 0 0 0 2px rgba(47, 168, 160, 0.2); }
+  /* 右菜单分组细线：窗口 / 提醒 / 外观 / 行为 / 退出，替代原先按子元素序号硬写的分隔。 */
+  .menu-sep { height: 1px; margin: 3px 6px; background: rgba(127, 127, 127, 0.22); }
   .menu-key { font: inherit; font-size: 10px; font-weight: 400; opacity: 0.55; letter-spacing: 0.2px; }
 
   /* 视觉打磨层：气泡 / 菜单浮层的入场、悬停与焦点反馈（只改样式，不动结构与逻辑）。 */
@@ -1659,13 +1696,8 @@
   }
   .menu button:hover { background: rgba(127, 127, 127, 0.18); }
   .menu button:focus-visible { outline: 2px solid var(--pet); outline-offset: -2px; }
-  .menu button:nth-last-child(2) { position: relative; margin-top: 4px; }
-  .menu button:nth-last-child(2)::before {
-    content: ''; position: absolute; left: 6px; right: 6px; top: -3px; height: 1px;
-    background: rgba(127, 127, 127, 0.22);
-  }
-  .menu button:last-child { color: var(--danger); }
-  .menu button:last-child:hover { background: rgba(214, 69, 69, 0.14); }
+  .menu button.menu-quit { color: var(--danger); }
+  .menu button.menu-quit:hover { background: rgba(214, 69, 69, 0.14); }
   @media (prefers-reduced-motion: reduce) {
     .pet svg, .pet.walking svg, .antenna, .antenna .wave, .antenna .halo, .eyes, .eye-star, .mouth-speak, .zzz, .sweat, .spark, .sound path, .task-ring .ring-fill, .acc-bow, .acc-crown, .crown-gem, .scarf-tail, .cape-side, .hand, .pet.walking .acc-bow, .pet.walking .acc-crown, .pet.walking .scarf-tail, .pet.walking .cape-side, .pet.walking .hand, .state-happy .hand, .bubble, .menu { animation: none; }
     .rig { transition: none; }
