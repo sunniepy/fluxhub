@@ -36,6 +36,7 @@
   import UiIcon from './UiIcon.svelte';
   import { tooltip as tip } from '../a11y/tooltip';
   import { fileTooLargeMessage, readBase64 } from '../format';
+  import { copyText } from '../clipboard';
   import DownloadPanel from './DownloadPanel.svelte';
   import {
     lastPlayed,
@@ -752,9 +753,10 @@
       notice = `列表里已有：${incoming[0].title}`;
       return;
     }
+    const baseItems = data.items;
     const items: PlaylistItem[] = [
-      ...data.items,
-      ...fresh.map((it, k) => ({ ...it, index: data.items.length + k })),
+      ...baseItems,
+      ...fresh.map((it, k) => ({ ...it, index: baseItems.length + k })),
     ];
     const counts = new Map<string, number>();
     for (const it of items) counts.set(it.group, (counts.get(it.group) ?? 0) + 1);
@@ -988,29 +990,8 @@
     if (item) void play(item);
   }
 
-  async function writeClipboard(text: string): Promise<boolean> {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        const ok = document.execCommand('copy');
-        ta.remove();
-        return ok;
-      } catch {
-        return false;
-      }
-    }
-  }
-
   async function copyUrl(url: string): Promise<void> {
-    const ok = await writeClipboard(url);
+    const ok = await copyText(url);
     if (!ok) return;
     copiedUrl = url;
     if (copyTimer) clearTimeout(copyTimer);
@@ -1834,7 +1815,9 @@
             class="v-btn sm ghost"
             class:btn-ok={copiedUrl === playError.url}
             aria-live="polite"
-            onclick={() => void copyUrl(playError.url)}
+            onclick={() => {
+              if (playError) void copyUrl(playError.url);
+            }}
           >{copiedUrl === playError.url ? '已复制 ✓' : '复制地址'}</button>
           <button class="bx" aria-label="关闭错误提示" use:tip={{ text: '关闭', key: 'Esc', placement: 'top' }} onclick={() => (playError = null)}><UiIcon name="close" size={12} /></button>
         </div>

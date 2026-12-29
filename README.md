@@ -117,7 +117,7 @@ cargo test --offline         # installer_gate：往返/全装/篡改拒装/防�
 - `fluxhub` 内核库（`--no-default-features --lib`）：**349 passed / 0 failed**
 - `windows-shell`（`--bin fluxhub -- --test-threads=1`）：**413 passed / 0 failed / 15 ignored**（含神经语音磁盘缓存/LRU/音色隔离、孤儿临时文件清理，以及下载同名路径避让、启动前取消、订阅地址导入与任务层边界单测；release 构建 0 warning）
 - `pet-shell`：**13 passed / 0 failed**（含 `ipc` 日志轮转、语音参数契约、TTS 缓存前缀隔离与损坏重建单测）
-- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / vite build）通过；`probe-windows-contract.mjs` **286 passed / 0 failed**、`probe-pet.mjs` 27 passed / 0 failed、`probe-playlist` ALL PASS、`probe-stores` **113 项 ALL PASS**、`settings-sync-probe` ALL PASS
+- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / **svelte-check --threshold error** / vite build）通过，svelte-check **0 errors**（8 条 a11y warning 不阻断）；`probe-windows-contract.mjs` **289 passed / 0 failed**、`probe-pet.mjs` 27 passed / 0 failed、`probe-playlist` ALL PASS、`probe-stores` **115 项 ALL PASS**、`settings-sync-probe` ALL PASS
 - 工具基线：`npm run bench:playlist`（5000/10000 条纯模型基准，10000 条全场景 < 6ms）；`npm run verify:pet-tts-assets`（含 `--installed` 校验）通过
 
 > 下方各历史章节里的测试数字记录的是当时里程碑；当前总量以本基线为准。

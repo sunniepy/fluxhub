@@ -9,7 +9,27 @@ export default ({ M, check, section }) => {
     { title: 'CCTV-13 新闻', url: 'http://a/13.m3u8' },
     { title: 'CCTV-13 新闻', url: 'http://c/13.m3u8' },
   ];
-  check('网络直播识别', [M.isLiveUrl('https://a/x'), M.isLiveUrl('rtmp://a/x'), M.isLiveUrl('C:/x.mp4')], [true, true, false]);
+  check(
+    '播放语义：http/rtmp 直播按直播，点播扩展与本地文件按点播',
+    [
+      M.playbackKind('https://a/x'),
+      M.playbackKind('rtmp://a/x'),
+      M.playbackKind('rtmps://a/x'),
+      M.playbackKind('https://a/x.mp4'),
+      M.playbackKind('C:/x.mp4'),
+    ],
+    ['live', 'live', 'live', 'vod', 'vod'],
+  );
+  check(
+    '起播方声明点播时 m3u8 也按点播（播完不再被当断流）',
+    [
+      M.playbackKind('https://a/movie.m3u8', true),
+      M.playbackKind('https://a/movie.mp4', true),
+      M.playbackKind('https://a/ch.m3u8', false),
+      M.playbackKind('rtsp://a/ch', true),
+    ],
+    ['vod', 'vod', 'live', 'vod'],
+  );
   check(
     '当前线路优先且同名备用去重',
     M.recoveryCandidates(channels, 'http://b/13.m3u8', 'CCTV-13 新闻').map((x) => x.url),

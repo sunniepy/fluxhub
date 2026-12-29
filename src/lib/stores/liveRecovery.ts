@@ -31,8 +31,16 @@ export function lineHealthScore(entry: LineHealthEntry | undefined): number {
   return ok * 2 - fail * 2;
 }
 
-export function isLiveUrl(url: string): boolean {
-  return /^(https?|rtsp|rtmp|udp|rtp):\/\//i.test(url);
+/** 播放语义：`live` 参与换线/卡死恢复；`vod` 走 eof/error 终态与观看记录。 */
+export type PlaybackKind = 'live' | 'vod';
+
+/**
+ * 播放语义的唯一判定入口：起播方显式声明点播（`playerContext.watch === 'vod'`）时一律按点播，
+ * 否则按协议/扩展名（`isLiveSource`）。故障恢复、eof/error/欠载分支只认它，
+ * 不再按「是否 http(s)」一刀切——否则点播 m3u8 / http mp4 播完会被当成断流重播。
+ */
+export function playbackKind(url: string, vodDeclared = false): PlaybackKind {
+  return !vodDeclared && isLiveSource(url) ? 'live' : 'vod';
 }
 
 /**
@@ -57,7 +65,7 @@ export function isLiveSource(url: string): boolean {
   }
   const p = pathname.toLowerCase();
   if (/\.(mp4|m4v|mkv|avi|mov|wmv|webm|mpg|mpeg|m2ts|mp3|flac|wav|aac|m4a|ogg|opus|wma)$/.test(p)) return false;
-  if (/\.(m3u8?|flv|ts)$/.test(p)) return true;
+  // 其余 http(s)：`.m3u8/.flv/.ts` 与无扩展名直链（常见 IPTV）都按直播。
   return true;
 }
 

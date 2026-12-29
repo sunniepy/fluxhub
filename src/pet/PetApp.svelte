@@ -17,7 +17,7 @@
     return w.__TAURI_INTERNALS__.invoke(cmd, args ?? {});
   }
 
-  let state = $state<PetState>('idle');
+  let mood = $state<PetState>('idle');
   let bubble = $state<Bubble | null>(null);
   // P2：气泡排队位（同一时刻最多 1 个当前气泡 + 1 个排队位；critical 抢占时把被顶掉的 transient 压回这里）。
   // 不参与渲染，用普通变量（$state 代理对象在状态间搬运后身份/取值不可靠，转运一律浅拷贝）。
@@ -101,10 +101,10 @@
 
   function setState(next: PetState, revertMs = 0) {
     if (stateTimer) clearTimeout(stateTimer);
-    state = next;
+    mood = next;
     if (revertMs > 0) {
       stateTimer = setTimeout(() => {
-        if (state === next) state = baseState();
+        if (mood === next) mood = baseState();
       }, revertMs);
     }
   }
@@ -112,12 +112,12 @@
   function resetIdle() {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (state === 'idle' && !taskRunning) state = 'sleeping';
+      if (mood === 'idle' && !taskRunning) mood = 'sleeping';
     }, 180_000);
   }
 
   function wake() {
-    if (state === 'sleeping') state = baseState();
+    if (mood === 'sleeping') mood = baseState();
     resetIdle();
   }
 
@@ -564,14 +564,14 @@
         showBubble(text, '播报中', false);
         break;
       case 'announce.speak.end':
-        if (state === 'speaking') setState('idle');
+        if (mood === 'speaking') setState('idle');
         if (bubble && !bubble.critical) setTimeout(() => { if (bubble && !bubble.critical) finishBubble(); }, 500);
         break;
       case 'voice.state': {
         const s = String(d.state ?? 'idle');
         if (s === 'listening') setState('listening');
         else if (s === 'thinking') setState('thinking');
-        else if (state === 'listening' || state === 'thinking') setState('idle');
+        else if (mood === 'listening' || mood === 'thinking') setState('idle');
         break;
       }
       case 'voice.result':
@@ -584,8 +584,8 @@
         taskRunning = running;
         taskPercent = pct;
         if (running) {
-          if (state === 'idle' || state === 'sleeping' || state === 'listening' || state === 'thinking') setState('busy');
-        } else if (state === 'busy') {
+          if (mood === 'idle' || mood === 'sleeping' || mood === 'listening' || mood === 'thinking') setState('busy');
+        } else if (mood === 'busy') {
           setState('idle');
         }
         break;
@@ -678,7 +678,7 @@
           }
           stopAloud();
           clearAllBubbles();
-          if (state !== 'dragging') setState('idle');
+          if (mood !== 'dragging') setState('idle');
         } else {
           // 唤回后向宿主同步一次前台态与任务态（隐藏期间事件被丢弃，这里补齐不补播）。
           void invoke('pet_request', { cmd: 'sync_state' }).catch(() => {});
@@ -1068,7 +1068,7 @@
   }
 </script>
 
-{#snippet handSide(cls)}
+{#snippet handSide(cls: string)}
   <!-- 小手套单侧（左手）；右手由外层 translate(160) scale(-1,1) 镜像复用。
        手臂胶囊 + 圆手掌 + 上侧小拇指：手掌贴在身体侧前方，手臂根部融进身体色里不描边。 -->
   <g class="hand {cls}">
@@ -1099,7 +1099,7 @@
       class="bubble"
       class:critical={bubble.critical}
       class:clickable={!bubble.critical}
-      onclick={() => { if (!bubble.critical) finishBubble(); }}
+      onclick={() => { if (bubble && !bubble.critical) finishBubble(); }}
     >
       <div class="bubble-main">
         <div class="bubble-text">{bubble.text}</div>
@@ -1113,7 +1113,7 @@
 
   <div
     bind:this={bodyEl}
-    class="pet state-{state}"
+    class="pet state-{mood}"
     class:dragging
     class:walking
     class:dir-left={walkDir < 0}
@@ -1224,7 +1224,7 @@
           <circle class="bulb-shine" cx="77.6" cy="10.2" r="2.1" />
         </g>
 
-        {#if state === 'busy'}
+        {#if mood === 'busy'}
           <!-- 下载中（P2 busy）：天线灯泡外一圈进度环；percent 已知画弧，未知（0）转圈。 -->
           <g class="task-ring" transform="rotate(-90 80 13)">
             <circle class="ring-track" cx="80" cy="13" r="12.5" />
@@ -1318,7 +1318,7 @@
           </g>
         {/if}
 
-        {#if state === 'happy'}
+        {#if mood === 'happy'}
           <!-- 开心：弯弯笑眼 + 张嘴大笑 + 小舌头 + 星星 -->
           <path class="eye-line" d="M50 90 Q 62 75 74 90" />
           <path class="eye-line" d="M86 90 Q 98 75 110 90" />
@@ -1326,13 +1326,13 @@
           <ellipse class="tongue" cx="80" cy="121" rx="6" ry="3.2" />
           <g transform="translate(17 62)"><path class="spark spark-1" d="M0 -8 L2.2 -2.2 L8 0 L2.2 2.2 L0 8 L-2.2 2.2 L-8 0 L-2.2 -2.2 Z" fill="url(#sparkGrad)" /></g>
           <g transform="translate(143 74)"><path class="spark spark-2" d="M0 -6 L1.7 -1.7 L6 0 L1.7 1.7 L0 6 L-1.7 1.7 L-6 0 L-1.7 -1.7 Z" fill="url(#sparkGrad)" /></g>
-        {:else if state === 'error'}
+        {:else if mood === 'error'}
           <!-- 委屈：> < 眼 + 波浪嘴 + 汗滴 -->
           <path class="eye-line" d="M53 82 L 67 90 L 53 98" />
           <path class="eye-line" d="M107 82 L 93 90 L 107 98" />
           <path class="mouth-pout" d="M69 115 Q 74 110 79 115 T 91 115" />
           <path class="sweat" d="M118 58 C 113 67 111 72 111 76 A 7.2 7.2 0 0 0 125.4 76 C 125.4 72 123 67 118 58 Z" fill="url(#sweatGrad)" />
-        {:else if state === 'sleeping'}
+        {:else if mood === 'sleeping'}
           <!-- 睡着：闭眼弧 + 小圆嘴 + 三个 z -->
           <path class="eye-line eye-soft" d="M52 90 Q 62 98 72 90" />
           <path class="eye-line eye-soft" d="M88 90 Q 98 98 108 90" />
@@ -1340,7 +1340,7 @@
           <text class="zzz z1" x="112" y="52">z</text>
           <text class="zzz z2" x="124" y="38">z</text>
           <text class="zzz z3" x="134" y="26">z</text>
-        {:else if state === 'thinking'}
+        {:else if mood === 'thinking'}
           <!-- 思考：眼睛向右上看 + 小圆嘴 -->
           <g class="eyes eyes-look">
             <ellipse class="eye" cx="64" cy="88" rx="7.5" ry="9.5" fill="url(#eyeGrad)" />
@@ -1349,7 +1349,7 @@
             <circle class="shine" cx="98" cy="84.5" r="2.6" />
           </g>
           <ellipse class="mouth-o" cx="84" cy="113" rx="4.2" ry="3.6" />
-        {:else if state === 'speaking'}
+        {:else if mood === 'speaking'}
           <!-- 播报：眯眼弯弯 + 开合口型（带小舌头） -->
           <path class="eye-line" d="M52 90 Q 62 79 72 90" />
           <path class="eye-line" d="M88 90 Q 98 79 108 90" />
@@ -1357,7 +1357,7 @@
             <ellipse cx="80" cy="113" rx="9.5" ry="5.5" fill="url(#mouthGrad)" stroke="#12303b" stroke-width="2" />
             <ellipse class="tongue" cx="80" cy="115.4" rx="5.2" ry="2.4" />
           </g>
-        {:else if state === 'listening'}
+        {:else if mood === 'listening'}
           <!-- 聆听：亮晶晶大眼 + 期待的小嘴 -->
           <g class="eyes eyes-wide">
             <ellipse class="eye" cx="62" cy="90" rx="10.5" ry="13" fill="url(#eyeGrad)" />

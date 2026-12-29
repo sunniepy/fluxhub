@@ -32,8 +32,8 @@ check('probe:pet wired as npm script and pet sources exist',
 
 check('pet states include listening/thinking/busy with progress ring',
   petApp.includes("type PetState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'happy' | 'error' | 'sleeping' | 'dragging' | 'busy';") &&
-  petApp.includes("{:else if state === 'listening'}") && petApp.includes("{:else if state === 'thinking'}") &&
-  petApp.includes("{#if state === 'busy'}") && petApp.includes('class="task-ring"') &&
+  petApp.includes("{:else if mood === 'listening'}") && petApp.includes("{:else if mood === 'thinking'}") &&
+  petApp.includes("{#if mood === 'busy'}") && petApp.includes('class="task-ring"') &&
   petApp.includes('class="ring-fill"') && petApp.includes('stroke-dasharray={taskPercent > 0') &&
   petApp.includes("case 'task.progress':") && petApp.includes('taskRunning = running;') &&
   petApp.includes('return taskRunning ? \'busy\' : \'idle\';'),
@@ -295,7 +295,7 @@ check('v0.10 voiceTone: soft(default)/child presets, synced from settings page i
 );
 
 check('v0.10 look: mitten hands (arm+palm+thumb+creases), foot shine, antenna socket, hand animations',
-  petApp.includes("{#snippet handSide(cls)}") && petApp.includes("{@render handSide('')}") &&
+  petApp.includes("{#snippet handSide(cls: string)}") && petApp.includes("{@render handSide('')}") &&
   petApp.includes("{@render handSide('hand-r')}") && petApp.includes('class="hand-arm"') &&
   petApp.includes('class="hand-palm"') && petApp.includes('class="hand-thumb"') &&
   petApp.includes('class="hand-crease"') && petApp.includes('class="foot-shine"') &&

@@ -722,6 +722,7 @@
         baseUrl: c.baseUrl,
         username: c.username,
         password: c.password,
+        script: '',
         label: c.label,
         priority: 0,
         enabled: true,

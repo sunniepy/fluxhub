@@ -5,6 +5,7 @@
   import { pluginStore, pluginError, scanPlugins } from './lib/stores/pluginStore';
   import { bridge } from './lib/bridge';
   import { readStorage, writeStorage } from './lib/storage';
+  import { copyText } from './lib/clipboard';
   import { modalFocus } from './lib/a11y/modalFocus';
   import { theme, cycleTheme, applyStoredAppearance, THEME_NAMES } from './lib/stores/themeStore';
   import { initSettingsSync } from './lib/stores/settingsSync';
@@ -29,11 +30,11 @@
   import PlaybackDeniedNotice from './lib/components/PlaybackDeniedNotice.svelte';
   import { installRemote, showOsd, showOsdLevel, cancelVoiceForPlayback } from './lib/stores/remote';
   import { chronoSearchRequest } from './lib/stores/chronoSearch';
-  import { globalSearchIndex, epgSearchEntries, ensureMarketSearchRepo, requestGlobalJump, type GlobalAction, type GlobalEntry } from './lib/stores/globalSearch';
+  import { globalSearchIndex, epgSearchEntries, ensureMarketSearchRepo, requestGlobalJump } from './lib/stores/globalSearch';
   import { epgChannels, epgProgrammes } from './lib/stores/epgStore';
   import {
     DEFAULT_SEARCH_LIMIT, KIND_META, KIND_ORDER, normalizeRecentQueries, pushRecentQuery, searchGlobal,
-    type GlobalKind,
+    type GlobalAction, type GlobalEntry, type GlobalKind,
   } from './lib/stores/globalSearchModel';
   import { createHighlighter } from './lib/stores/playlistModel';
   import { requestReader } from './lib/stores/readerTarget';
@@ -668,13 +669,13 @@
   }
 
   async function copyLog(): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(log.map((l) => `${l.t} ${l.text}`.trim()).join('\n'));
-      copied = true;
-      setTimeout(() => (copied = false), 1600);
-    } catch {
+    const text = log.map((l) => `${l.t} ${l.text}`.trim()).join('\n');
+    if (!(await copyText(text))) {
       record('复制失败：剪贴板不可用', true);
+      return;
     }
+    copied = true;
+    setTimeout(() => (copied = false), 1600);
   }
 
   /** 全栈快捷键：全局导航（Ctrl+数字 / Ctrl+K / Ctrl+, / Ctrl+Shift+T / ?）先于输入态判定，

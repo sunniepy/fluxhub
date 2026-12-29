@@ -168,12 +168,27 @@ pub fn command(args: &Value) -> Result<Value, String> {
     Ok(produce(kind, text))
 }
 
-/// 判定地址是否直播/网络流（与前端 `isLiveUrl` 同口径）：区分 `playback` 与 `live` 场景。
+/// 判定地址是否直播/网络流（与前端 `playbackKind` 的协议/扩展名分支同口径）：
+/// rtsp/rtmp/rtmps/udp/rtp 与 http(s) 的 `.m3u8/.flv/.ts`（含无扩展名直链）为直播；
+/// http(s) 常见点播音视频扩展与本地路径为点播。前端若已声明点播（`watch === 'vod'`），
+/// 以声明为准（壳侧只拿到地址，无法知道声明）。
 pub fn is_live_source(url: &str) -> bool {
     let u = url.trim().to_ascii_lowercase();
-    ["http://", "https://", "rtsp://", "rtmp://", "udp://", "rtp://"]
+    if ["rtsp://", "rtmp://", "rtmps://", "udp://", "rtp://"]
         .iter()
         .any(|p| u.starts_with(p))
+    {
+        return true;
+    }
+    if !(u.starts_with("http://") || u.starts_with("https://")) {
+        return false;
+    }
+    let path = u.split(|c| c == '?' || c == '#').next().unwrap_or("");
+    const VOD_EXT: [&str; 18] = [
+        ".mp4", ".m4v", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".mpg", ".mpeg", ".m2ts",
+        ".mp3", ".flac", ".wav", ".aac", ".m4a", ".ogg", ".opus", ".wma",
+    ];
+    !VOD_EXT.iter().any(|ext| path.ends_with(ext))
 }
 
 /// 播放失败的事件类型与文案（纯函数）：网络流走 `live` 场景，本地/点播走 `playback` 场景。
@@ -342,14 +357,23 @@ mod tests {
         for u in [
             "http://example.com/a.ts",
             "HTTPS://example.com/a.m3u8",
+            "https://example.com/a.m3u8?token=1",
             "rtsp://10.0.0.2/live",
             "rtmp://host/app/stream",
+            "rtmps://host/app/stream",
             "udp://@239.0.0.1:5000",
             "rtp://239.0.0.1:5000",
         ] {
             assert!(is_live_source(u), "{u} 应判为直播流");
         }
-        for u in ["C:\\media\\movie.mp4", "/tmp/a.mkv", "file:///x.mp4", "build/media/s2e_av.mp4"] {
+        for u in [
+            "C:\\media\\movie.mp4",
+            "/tmp/a.mkv",
+            "file:///x.mp4",
+            "build/media/s2e_av.mp4",
+            "http://example.com/movie.mp4",
+            "https://cdn.example.com/a.mkv?sign=1",
+        ] {
             assert!(!is_live_source(u), "{u} 应判为本地/点播");
         }
     }

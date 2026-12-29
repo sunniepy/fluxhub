@@ -13,6 +13,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import type { PluginMeta } from '../bridge/types';
   import { fieldDefault } from '../pluginConfig';
+  import { fmtBytes } from '../format';
   import { settings, setSettings, SETTINGS_DEFAULTS, settingsOrigin, bootInjected, type DeepPartial, type AppSettings, type SettingsOrigin } from '../stores/settingsStore';
   import { favorites, importFavorites } from '../stores/favoritesStore';
   import { playlistLibrary, importPlaylistLibrary, libraryImportNote } from '../stores/playlistLibrary';
@@ -418,11 +419,6 @@
     }
   });
 
-  /** 配置体积按 B/KiB 显示：几百字节时写 "412B" 比 "0.4KB" 更清楚。 */
-  function sizeText(bytes: number): string {
-    return bytes >= 1024 ? `${(bytes / 1024).toFixed(1)}KiB` : `${bytes}B`;
-  }
-
   /**
    * 停用播放驱动前先预警。"启停贯穿播放链路"后停用 core.mpv 的代价是**完全不能播**，
    * 所以这一步不能静默——但要诚实：不拦用户，确认后照停（尊重显式意图），
@@ -733,6 +729,8 @@
 
   // ── 翻译与 AI（§9.4 后端选择 / 候选 B ai_status 视图）──────────────
   type AiSnapshot = {
+    /** 在线 AI 闸门（`ai_guard::ai_status` 顶层字段）：旧宿主可能缺失，按关闭处理。 */
+    cloudAiEnabled?: boolean;
     gen?: number;
     translation?: {
       cache?: number;
@@ -1801,7 +1799,7 @@
     </div>
 
     <div class="field" data-key="playback.volume">
-      <span class="label" for="vol">音量 <em class="num">{$settings.playback.volume}</em></span>
+      <label class="label" for="vol">音量 <em class="num">{$settings.playback.volume}</em></label>
       <!-- 提交放在 change（松手）而不是 input：拖动时写 60 次 localStorage 没必要。 -->
       <input
         id="vol"
@@ -1898,7 +1896,7 @@
     </div>
 
     <div class="field" data-key="voice.announcements.quietHours.range">
-      <span class="label" for="va-quiet-start">免打扰时段</span>
+      <label class="label" for="va-quiet-start">免打扰时段</label>
       <div class="quiet-row">
         <input
           id="va-quiet-start"
@@ -1979,7 +1977,7 @@
     </div>
 
     <div class="field" data-key="voice.announcements.volume">
-      <span class="label" for="va-vol">播报音量 <em class="num">{$settings.voice.announcements.volume}</em></span>
+      <label class="label" for="va-vol">播报音量 <em class="num">{$settings.voice.announcements.volume}</em></label>
       <p class="note">系统语音实例音量（0–100），与播放器压低比例分开，互不覆盖（D12）。</p>
       {#if $settings.voice.announcements.volume === 0}
         <p class="note">音量为 0 时播报不会出声（视觉提示仍在），试听同样无声。</p>
@@ -2014,7 +2012,7 @@
     </div>
 
     <div class="field" data-key="voice.announcements.duckPercent">
-      <span class="label" for="va-duck">压低时保留 <em class="num">{$settings.voice.announcements.duckPercent}%</em></span>
+      <label class="label" for="va-duck">压低时保留 <em class="num">{$settings.voice.announcements.duckPercent}%</em></label>
       <input
         id="va-duck"
         type="range"
@@ -2314,7 +2312,7 @@
     </div>
 
     <div class="field" data-key="reader.fontScale">
-      <span class="label" for="fscale">正文字号 <em class="num">{$settings.reader.fontScale.toFixed(2)}×</em></span>
+      <label class="label" for="fscale">正文字号 <em class="num">{$settings.reader.fontScale.toFixed(2)}×</em></label>
       <input
         id="fscale"
         type="range"
@@ -2578,8 +2576,8 @@
             {#if $pluginConfigs[p.id]}
               <span
                 class="pill cfg"
-                title={`${sizeText($pluginConfigs[p.id].bytes)} · 更新于 ${new Date($pluginConfigs[p.id].updatedAt).toLocaleString()}`}
-              >已存配置 {sizeText($pluginConfigs[p.id].bytes)}</span>
+                title={`${fmtBytes($pluginConfigs[p.id].bytes)} · 更新于 ${new Date($pluginConfigs[p.id].updatedAt).toLocaleString()}`}
+              >已存配置 {fmtBytes($pluginConfigs[p.id].bytes)}</span>
               <button
                 class="ghost"
                 onclick={() => void clearPluginConfigOne(p)}

@@ -27,6 +27,7 @@ const { load, cleanup } = bundleTsModule(
     `export * from '${src}/lib/stores/globalSearchModel';`,
     `export * from '${src}/lib/stores/playlistModel';`,
     `export * from '${src}/lib/stores/playlistLibrary';`,
+    `export * from '${src}/lib/stores/liveRecovery';`,
   ].join('\n'),
 );
 
@@ -590,6 +591,24 @@ try {
     '我的播放列表已按备份恢复：1 个来源，现有库已替换（源文件未删除）');
   check('恢复提示：无效/超限也计入明细', M.libraryRestoreNote({ imported: 1, duplicate: 0, invalid: 2, overflow: 1, list: [] }),
     '我的播放列表已按备份恢复：1 个来源（跳过无效 2 / 超出上限 1），现有库已替换（源文件未删除）');
+
+  section('播放语义：直播/点播唯一判定（起播声明优先）');
+  check('协议/扩展名：http 无扩展名、rtmp、rtmps 按直播；点播扩展与本地路径按点播',
+    [
+      M.playbackKind('https://a/x'),
+      M.playbackKind('rtmp://a/x'),
+      M.playbackKind('rtmps://a/x'),
+      M.playbackKind('https://a/movie.mp4'),
+      M.playbackKind('D:\\media\\movie.mkv'),
+    ],
+    ['live', 'live', 'live', 'vod', 'vod']);
+  check('起播方声明点播时 m3u8/rtsp 也按点播；未声明时 m3u8 仍按直播',
+    [
+      M.playbackKind('https://a/movie.m3u8', true),
+      M.playbackKind('rtsp://a/ch', true),
+      M.playbackKind('https://a/ch.m3u8', false),
+    ],
+    ['vod', 'vod', 'live']);
 } catch (e) {
   boom = e;
 }

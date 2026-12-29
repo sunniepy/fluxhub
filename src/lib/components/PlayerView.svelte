@@ -37,8 +37,7 @@
   import { setPlayerContext } from '../stores/playerContext';
   import {
     isLiveStalled,
-    isLiveSource,
-    isLiveUrl,
+    playbackKind,
     LIVE_LOAD_TIMEOUT_MS,
     recoveryCandidates,
     shouldRecoverFromUnderruns,
@@ -101,7 +100,7 @@
   /** 这条视图贡献的归属插件，用于页头徽标与诊断（不猜，取插槽实际值）。 */
   const contributor = $derived(slotItem?.plugin_id ?? 'builtin');
 
-  let state = $state<PlayerState | null>(null);
+  let snap = $state<PlayerState | null>(null);
   let ready = $state(false);
   /** 播到结尾（宿主发 `player:eof`）——占位层显示「播放结束」，不再转载入圈。 */
   let ended = $state(false);
@@ -151,12 +150,12 @@
                 : '',
   );
   /* 硬解只给「开/关」结论，具体后端（d3d11va 等）放 title，不进页头文案。 */
-  const hwdecOn = $derived(!!state?.hwdec && !/^(no|false)$/i.test(String(state?.hwdec).trim()));
+  const hwdecOn = $derived(!!snap?.hwdec && !/^(no|false)$/i.test(String(snap?.hwdec).trim()));
   /* 状态 pill：出错优先于「已结束」——线路全挂/解码失败时 ended 也会置真，
      直接显示「已结束」会像正常播完；error 在 first_frame/track 时已清零，不会卡住。
      已起播时以引擎快照的 paused 为准，暂停不再误报「播放中」（0.6.74）。 */
   const statusText = $derived(
-    error ? '出错' : recovering ? '恢复中' : ended ? '已结束' : ready ? (state?.paused ? '已暂停' : '播放中') : '载入中',
+    error ? '出错' : recovering ? '恢复中' : ended ? '已结束' : ready ? (snap?.paused ? '已暂停' : '播放中') : '载入中',
   );
   let watchdogTimer: ReturnType<typeof setInterval> | null = null;
   let lastPosition = 0;
@@ -187,8 +186,14 @@
   let dragging = $state(false);
   let seekValue = $state(0);
   let fullscreen = $state(false);
-  /** 直播判定：直播没有时长/可定位进度，控制条进度行整行不渲染。 */
-  const isLive = $derived(isLiveUrl(activeUrl));
+  /**
+   * 直播判定：恢复/eof/error/欠载/进度行与通道徽标共用一个口径——起播方声明点播
+   * （`playerContext.watch === 'vod'`）时一律按点播，其余按协议/扩展名（`playbackKind`）。
+   * 直播没有时长/可定位进度，控制条进度行整行不渲染。
+   */
+  function isLivePlayback(url: string = activeUrl): boolean {
+    return playbackKind(url, ctx.watch === 'vod') === 'live';
+  }
   /** 画中画置顶小窗（壳 `player_cmd { action:'pip' }`）：状态以壳 `player:pip` 事件 / 命令回包为准。 */
   let pipOn = $state(false);
   let pipBusy = $state(false);
@@ -505,7 +510,7 @@
       // 打开前是否在播：已结束/出错/已暂停不记恢复；快照未到但已起播（ready）按在播处理。
       // 只有模态抽屉自动暂停；音轨/字幕下拉只隐藏画面，不改播放状态。
       resumeOnClose = untrack(
-        () => !ended && !error && (state ? !state.paused : ready),
+        () => !ended && !error && (snap ? !snap.paused : ready),
       );
       if (resumeOnClose) cmd('pause', true);
     }
@@ -520,22 +525,22 @@
     }
   });
 
-  let duration = $derived(state?.duration_ms ?? 0);
-  let position = $derived(dragging ? seekValue : (state?.position_ms ?? 0));
-  let volume = $derived(state?.volume ?? 100);
-  let muted = $derived(state?.muted ?? false);
-  let audioTracks = $derived((state?.tracks ?? []).filter((t) => t.kind === 'audio'));
-  let subTracks = $derived((state?.tracks ?? []).filter((t) => t.kind === 'sub'));
-  const speedNow = $derived(state?.speed && state.speed > 0 ? state.speed : 1);
+  let duration = $derived(snap?.duration_ms ?? 0);
+  let position = $derived(dragging ? seekValue : (snap?.position_ms ?? 0));
+  let volume = $derived(snap?.volume ?? 100);
+  let muted = $derived(snap?.muted ?? false);
+  let audioTracks = $derived((snap?.tracks ?? []).filter((t) => t.kind === 'audio'));
+  let subTracks = $derived((snap?.tracks ?? []).filter((t) => t.kind === 'sub'));
+  const speedNow = $derived(snap?.speed && snap.speed > 0 ? snap.speed : 1);
   const speedLabel = $derived(`${Number(speedNow.toFixed(2))}×`);
-  const streamNow = $derived(state?.stream ?? null);
+  const streamNow = $derived(snap?.stream ?? null);
   const streamText = $derived(streamSummary(streamNow));
   /** 任一 AI 子功能在开（或报错）时，右翼单个 AI 键高亮 / 红边并带圆点，不必展开也知道状态。 */
   const aiAnyOn = $derived(bilingual.on || liveDual.on || liveAsr.on || liveVoice.on);
   const aiAnyErr = $derived(!!(bilingualErr || liveDualErr || liveAsrErr || liveVoiceErr));
-  /** 直播判定（按文件类型/协议，见 liveRecovery::isLiveSource）；徽标红点只在真正播放时闪。 */
-  const liveNow = $derived(isLiveSource(activeUrl));
-  const livePlaying = $derived(ready && !!state && !state.paused && !ended && !error && !recovering);
+  /** 直播判定（同上 `isLivePlayback`）；徽标红点只在真正播放时闪。 */
+  const liveNow = $derived(isLivePlayback(activeUrl));
+  const livePlaying = $derived(ready && !!snap && !snap.paused && !ended && !error && !recovering);
   const channelItems = $derived($playlistSession?.data?.items ?? []);
   type ChannelRow = (typeof channelItems)[number];
   const channelGroupName = (it: ChannelRow): string => (it.group ?? '').trim() || '未分组';
@@ -569,11 +574,9 @@
   });
   const watchItems = $derived($watchHistory);
   const isFavNow = $derived(favItems.some((f) => f.url === activeUrl));
-  /** banner 槽内有内容才占高度（无提示时塌为 0，把高度让给画面）；OSD 出现时靠 :has(.osd) 自动让位。 */
-  const slotActive = $derived(!!playerBanner || !!aiSummary || streamInfoOpen || aiBarOpen || !!channelBanner);
   /** 自动隐藏前提：在播、未暂停、无任何浮层占位、桌面精细指针（触屏不隐藏，避免点了视频唤不回）。 */
   const canAutoHide = $derived(
-    ready && !!state && !state.paused && !ended && !error && !recovering &&
+    ready && !!snap && !snap.paused && !ended && !error && !recovering &&
       !modalOpen && !aiBarOpen && !streamInfoOpen && !trackMenuOpen && !pipOn &&
       !channelBanner && !drawerOpen && !isNarrow && finePointer,
   );
@@ -618,8 +621,8 @@
     if (s.fps > 0) parts.push(`${Number(s.fps.toFixed(2))} fps`);
     if (s.video_codec) parts.push(shortCodec(s.video_codec));
     if (s.audio_codec) parts.push(shortCodec(s.audio_codec));
-    if (state?.hwdec) parts.push(`硬解 ${state.hwdec}`);
-    if (state?.dropped) parts.push(`丢帧 ${state.dropped}`);
+    if (snap?.hwdec) parts.push(`硬解 ${snap.hwdec}`);
+    if (snap?.dropped) parts.push(`丢帧 ${snap.dropped}`);
     parts.push(`缓存 ${Number((s.cache_seconds ?? 0).toFixed(1))}s`);
     return `流信息：${parts.join(' · ')}`;
   }
@@ -682,7 +685,7 @@
 
   /** 播放/暂停（键盘空格与主键共用）：发完命令弹一次交互 OSD「播放 / 暂停」。 */
   async function togglePlay() {
-    const willPause = !(state?.paused ?? false);
+    const willPause = !(snap?.paused ?? false);
     if (await send('toggle')) feedback('toggle', true, willPause ? '暂停' : '播放');
   }
   /** 相对定位（快进/快退，键盘 ±5s、两侧动作键 ±10s）：发完命令弹一次交互 OSD。 */
@@ -908,7 +911,7 @@
       lastProgressAt = Date.now();
       ended = false;
       error = '';
-      state = state ? { ...state, position_ms: 0, duration_ms: 0, paused: false, eof: false } : state;
+      snap = snap ? { ...snap, position_ms: 0, duration_ms: 0, paused: false, eof: false } : snap;
       showChannelBannerFor(item.url, item.title);
     } catch (e) {
       if (ep === loadEpoch) error = `切换失败：${String((e as Error)?.message ?? e)}`;
@@ -1006,6 +1009,9 @@
               ? { kind: 'warn', text: `双语字幕已降级（保留原文）：${bilingual.message}`, live: 'status' as const }
               : null,
   );
+  /** banner 槽内有内容才占高度（无提示时塌为 0，把高度让给画面）；OSD 出现时靠 :has(.osd) 自动让位。
+      放在 playerBanner 之后：$derived 惰性求值，但声明顺序避免「先用后声明」的 TDZ 静态告警。 */
+  const slotActive = $derived(!!playerBanner || !!aiSummary || streamInfoOpen || aiBarOpen || !!channelBanner);
 
   async function loadActions() {
     try {
@@ -1085,8 +1091,8 @@
       lastProgressAt = Date.now();
       ended = false;
       error = '';
-      state = state ? { ...state, position_ms: 0, duration_ms: 0, paused: false, eof: false } : state;
-      if (isLiveSource(next.url)) showChannelBannerFor(next.url, next.title);
+      snap = snap ? { ...snap, position_ms: 0, duration_ms: 0, paused: false, eof: false } : snap;
+      if (isLivePlayback(next.url)) showChannelBannerFor(next.url, next.title);
     } catch (e) {
       if (ep === loadEpoch) error = `切集失败：${String((e as Error)?.message ?? e)}`;
     } finally {
@@ -1171,7 +1177,7 @@
           activeUrl = candidate.url;
           setPlayerContext({ url: candidate.url, startMs: 0 });
           if (candidate.index >= 0) setQueueIndex(candidate.index);
-          state = state ? { ...state, position_ms: 0, duration_ms: 0, paused: false, eof: false } : state;
+          snap = snap ? { ...snap, position_ms: 0, duration_ms: 0, paused: false, eof: false } : snap;
           lastPosition = 0;
           lastProgressAt = Date.now();
           recoveryTimer = setTimeout(() => {
@@ -1191,14 +1197,14 @@
     // 切台 RPC 往返期一律不判故障：此时 activeUrl 还是旧台，`nextRecovery()` 会自增 epoch
     // 顶掉 `step()` 的会话（其 finally 的 `ep === loadEpoch` 恒假 → `switching` 永久卡 true，
     // 之后 eof/error/buffer 全被早退）。故障收敛到这一个漏斗函数拦，watchdog 也走这里。
-    if (disposed || switching || !isLiveUrl(activeUrl)) return;
+    if (disposed || switching || !isLivePlayback(activeUrl)) return;
     const now = Date.now();
     // mpv 可能为同一次中断连发 error + end-file，去重避免跳过一条备用线路。
     if (now - lastFaultAt < 750) return;
     lastFaultAt = now;
     clearStableTimer();
     // 故障线路记一笔：之后换线排序把它往后放（当前线路仍先重连一次再换）。
-    if (isLiveUrl(failedUrl)) recordLineUnhealthy(failedUrl);
+    if (isLivePlayback(failedUrl)) recordLineUnhealthy(failedUrl);
     if (recovering) {
       attemptedUrls.add(activeUrl);
       nextRecovery();
@@ -1275,8 +1281,8 @@
    */
   function watchEndArgs(finished: boolean, positionOverride?: number): WatchProgressInput | null {
     if (!watchVod || !watchStarted || !activeUrl || endedSentFor === activeUrl) return null;
-    const dur = Math.max(0, Math.floor(Number(state?.duration_ms ?? 0) || 0));
-    const raw = positionOverride ?? Number(state?.position_ms ?? 0);
+    const dur = Math.max(0, Math.floor(Number(snap?.duration_ms ?? 0) || 0));
+    const raw = positionOverride ?? Number(snap?.position_ms ?? 0);
     let pos = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
     if (dur > 0) pos = Math.min(pos, dur);
     endedSentFor = activeUrl;
@@ -1291,8 +1297,8 @@
 
   /** #3 `player:eof`：正常看完；时长已知以片长收尾，未知保持当前进度（P1-3）。 */
   function watchOnEof(): void {
-    const dur = Math.max(0, Math.floor(Number(state?.duration_ms ?? 0) || 0));
-    watchEnd(true, dur > 0 ? dur : Number(state?.position_ms ?? 0));
+    const dur = Math.max(0, Math.floor(Number(snap?.duration_ms ?? 0) || 0));
+    watchEnd(true, dur > 0 ? dur : Number(snap?.position_ms ?? 0));
   }
 
   /** #2 `player:state`（10Hz）节流：位置变化 ≥5s 且距上写 ≥5s，或暂停态翻转时写一次（ended:false）。 */
@@ -1320,7 +1326,7 @@
   /** #7 `onDestroy` 兜底：正常路径 eof / close 已发过 ended 时不再补发（endedSentFor 去重）。 */
   function watchEndOnDestroy(): void {
     if (!watchVod || !watchStarted || !activeUrl || endedSentFor === activeUrl) return;
-    const a = watchEndArgs(false, Number(state?.position_ms ?? watchLastPos));
+    const a = watchEndArgs(false, Number(snap?.position_ms ?? watchLastPos));
     if (a) void reportWatchProgress(a);
   }
 
@@ -1726,9 +1732,9 @@
     offEvent = bridge.onNativeEvent((event: NativeEvent) => {
       const payload = event.payload as Record<string, unknown>;
       if (event.topic === 'player:state') {
-        state = payload as unknown as PlayerState;
-        notePlayerProgress(state?.position_ms ?? 0);
-        watchOnState(state?.position_ms ?? 0, state?.duration_ms ?? 0, Boolean(state?.paused));
+        snap = payload as unknown as PlayerState;
+        notePlayerProgress(snap?.position_ms ?? 0);
+        watchOnState(snap?.position_ms ?? 0, snap?.duration_ms ?? 0, Boolean(snap?.paused));
       } else if (event.topic === 'player:fullscreen') {
         // 全屏可能由宿主的视频区双击触发：页面本地的 fullscreen 必须跟着真值走，
         // 否则下一次点按钮/按 F 会把 value 取反成旧值。
@@ -1753,9 +1759,9 @@
         ready = true;
         ended = false;
         error = '';
-        lastPosition = state?.position_ms ?? 0;
+        lastPosition = snap?.position_ms ?? 0;
         lastProgressAt = Date.now();
-        if (isLiveUrl(activeUrl)) scheduleStableMark(activeUrl);
+        if (isLivePlayback(activeUrl)) scheduleStableMark(activeUrl);
         // 最近观看续播：首帧已出再绝对定位（loadfile 后立刻 seek 会被旧片吞掉）。
         if (pendingResumeMs > 0) {
           const seekTo = pendingResumeMs;
@@ -1792,15 +1798,15 @@
           lastProgressAt = Date.now();
           watchBegin(nextUrl, nextTitle, watchDeclared(), 0);
         }
-        state = state ? { ...state, position_ms: 0, duration_ms: 0, eof: false } : state;
+        snap = snap ? { ...snap, position_ms: 0, duration_ms: 0, eof: false } : snap;
         // 遥控/频道键调台（channelSwitch 先写队列再 load）：本页没走 step() 也能弹调台横幅。
-        if (typeof payload.url === 'string' && isLiveSource(payload.url)) {
+        if (typeof payload.url === 'string' && isLivePlayback(payload.url)) {
           showChannelBannerFor(payload.url, nextTitle);
         }
       } else if (event.topic === 'player:eof') {
         // 切台 RPC 往返期：这时的 eof 属于旧会话，不能对旧台开一轮恢复。
         if (switching) return;
-        if (isLiveUrl(activeUrl)) liveFault('直播线路已中断');
+        if (isLivePlayback(activeUrl)) liveFault('直播线路已中断');
         else {
           ready = false;
           // 点播播完与「还没出画」是两回事：不能继续转「载入中…」的圈。
@@ -1810,7 +1816,7 @@
       } else if (event.topic === 'player:error') {
         if (switching) return;
         const message = String(payload.message ?? '播放出错');
-        if (isLiveUrl(activeUrl)) liveFault(message);
+        if (isLivePlayback(activeUrl)) liveFault(message);
         // 非直播也必须落终态：否则占位层一直转「载入中…」，看不出播放已失败。
         else {
           ready = false;
@@ -1821,7 +1827,7 @@
         }
       } else if (event.topic === 'player:buffer') {
         if (switching) return;
-        if (!payload.underrun || !isLiveUrl(activeUrl) || !ready || recovering) return;
+        if (!payload.underrun || !isLivePlayback(activeUrl) || !ready || recovering) return;
         const now = Date.now();
         recentUnderruns = recentUnderruns.filter((time) => now - time <= 20_000);
         recentUnderruns.push(now);
@@ -1845,15 +1851,15 @@
       }
     });
     watchdogTimer = setInterval(() => {
-      if (disposed || switching || !state || !ready) return;
+      if (disposed || switching || !snap || !ready) return;
       // AI 摘要：直播双轨运行时每 3 秒拉一次只读视图；关掉双轨即清空，不残留上一段摘要。
       if (liveDual.on && ++aiSummaryTick % 3 === 0) void pollAiSummary();
       if (isLiveStalled({
         now: Date.now(),
         lastProgressAt,
-        position: state.position_ms,
+        position: snap.position_ms,
         lastPosition,
-        paused: state.paused,
+        paused: snap.paused,
         ready,
         recovering,
       })) {
@@ -1955,7 +1961,7 @@
     title={why ? `${label}（${why}）` : label}
     aria-label={label}
   >
-    <ActionIcon action={actionId(a)} paused={state?.paused ?? false} />
+    <ActionIcon action={actionId(a)} paused={snap?.paused ?? false} />
   </button>
 {/snippet}
 
@@ -2406,8 +2412,8 @@
         {@render actionBtn(mainAction)}
       {:else}
         <!-- 插槽解析失败时回落到内置播放键：插件层出问题不该让人连播不了。 -->
-        <button class="play focus-corner" onclick={() => void togglePlay()} aria-label={state?.paused ? '播放' : '暂停'}>
-          <ActionIcon action={MAIN_ACTION} paused={state?.paused ?? false} />
+        <button class="play focus-corner" onclick={() => void togglePlay()} aria-label={snap?.paused ? '播放' : '暂停'}>
+          <ActionIcon action={MAIN_ACTION} paused={snap?.paused ?? false} />
         </button>
       {/if}
     </div>
@@ -2490,7 +2496,7 @@
         <span class="pi-chips">
           {@render livePill()}
           <span class="v-pill" class:ok={ready && !error} class:warn={!ready && !ended && !error} class:err={!!error}>{statusText}</span>
-          {#if hwdecOn}<span class="v-pill" title={`硬件解码：${state?.hwdec}`}>硬解 开启</span>{/if}
+          {#if hwdecOn}<span class="v-pill" title={`硬件解码：${snap?.hwdec}`}>硬解 开启</span>{/if}
           {@render relayPill()}
         </span>
       </div>
@@ -2556,9 +2562,9 @@
       <summary>播放信息与手势</summary>
       <!-- 取引擎快照里的真值，不写死：没快照就显示「未上报」 -->
       <dl class="pi-stats">
-        <div><dt>引擎</dt><dd>{state?.vo ?? '未上报'}</dd></div>
-        <div><dt>硬解</dt><dd>{state?.hwdec ?? '软解'}</dd></div>
-        <div><dt>丢帧</dt><dd>{state?.dropped ?? 0}</dd></div>
+        <div><dt>引擎</dt><dd>{snap?.vo ?? '未上报'}</dd></div>
+        <div><dt>硬解</dt><dd>{snap?.hwdec ?? '软解'}</dd></div>
+        <div><dt>丢帧</dt><dd>{snap?.dropped ?? 0}</dd></div>
         <div><dt>轨道</dt><dd>{audioTracks.length} 音 / {subTracks.length} 字</dd></div>
       </dl>
 
@@ -2611,7 +2617,7 @@
       <p class="vsheet-body">页头只留标题与关键状态；中继、硬解、丢帧等诊断按需在这里查看。</p>
       <dl class="help-kv">
         <dt>状态</dt><dd>「中继 / 直连」表示本次是否走本机 FFmpeg 转发；「播放中 / 已暂停 / 恢复中 / 载入中 / 出错 / 已结束」来自播放器实时事件。</dd>
-        <dt>播放信息</dt><dd>引擎 {state?.vo ?? '未上报'} · {hwdecOn ? '硬解 开启' : '软解'} · 丢帧 {state?.dropped ?? 0} · {audioTracks.length} 音 / {subTracks.length} 字 · 视图贡献方 {contributor}</dd>
+        <dt>播放信息</dt><dd>引擎 {snap?.vo ?? '未上报'} · {hwdecOn ? '硬解 开启' : '软解'} · 丢帧 {snap?.dropped ?? 0} · {audioTracks.length} 音 / {subTracks.length} 字 · 视图贡献方 {contributor}</dd>
         <dt>快捷键</dt><dd>Esc 关闭播放（全屏时先退出全屏）、F 全屏、空格 播放/暂停、←/→ 快退/快进 5 秒。</dd>
         <dt>手机手势</dt><dd>左右滑切台 · 上下滑音量/亮度 · 双击暂停 · 长按 2×。</dd>
         <dt>字幕与翻译</dt><dd>控制条可切音轨与字幕，并按需开启双语字幕、音频转译、直播双轨、语音识别流与声音翻译；云端 AI 关闭时仅使用本地模型与回环。</dd>

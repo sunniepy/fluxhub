@@ -138,7 +138,7 @@ check('non-http source stops stale relay', playerRs.includes('非 http(s) 源不
 check('settings probes ffmpeg availability', settingsView.includes('refreshRelayProbe') && settingsView.includes('未检测到 FFmpeg') && settingsView.includes('relay-probe') && settingsView.includes('此版本不支持中继检测'), 'SettingsView.svelte single-slot chip');
 check('playlist start shows slow hint with cancel', playlistImport.includes('PLAY_SLOW_MS') && playlistImport.includes('function cancelPlay') && playlistImport.includes("'play_cancel'") && playlistImport.includes('disabled={playing !== null}'), 'PlaylistImport.svelte');
 check('view switch resets shared main scroll', app.includes('bind:this={mainEl}') && app.includes('mainEl.scrollTop = 0'), 'App.svelte go()');
-check('player header hides internal identifiers', playerView.includes("硬解 开启") && playerView.includes("播放中") && !playerView.includes('硬解 {state.hwdec}'), 'PlayerView.svelte');
+check('player header hides internal identifiers', playerView.includes("硬解 开启") && playerView.includes("播放中") && !playerView.includes('硬解 {snap.hwdec}'), 'PlayerView.svelte');
 check('playlist header and hint drop rpc/module names', !playlistImport.includes('com.fluxhub.core.m3u') && !playlistImport.includes('<code>play_open</code>'), 'PlaylistImport.svelte');
 check('relay status reports last_error and events carry relay_error', relayRs.includes('last_error_kind') && relayRs.includes('record_failure') && relayRs.includes('"last_error":') && relayRs.includes('"last_error_kind":') && playerRs.includes('"relay_error": relay_error'), 'relay_status + opened/track');
 check('player relay fallback shows host reason', playerView.includes('relayHint?.error') && playerView.includes("'timeout'") && playerView.includes('relayReason') && app.includes('relay_error'), 'PlayerView + App.svelte');
@@ -194,7 +194,7 @@ check('new control buttons: pip, speed cycle, stream info, fullscreen in right w
   playerView.includes('const SPEED_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];') &&
   playerView.includes("sendCtrl('speed', { value: next })") &&
   playerView.includes('{speedLabel}') &&
-  playerView.includes('const speedNow = $derived(state?.speed && state.speed > 0 ? state.speed : 1);') &&
+  playerView.includes('const speedNow = $derived(snap?.speed && snap.speed > 0 ? snap.speed : 1);') &&
   playerView.includes('class="banner v-banner stream-info"') &&
   playerView.includes('video_codec') && playerView.includes('cache_seconds') &&
   playerView.includes('aria-label="切换全屏"') &&
@@ -209,7 +209,7 @@ check('new control buttons: pip, speed cycle, stream info, fullscreen in right w
 check('volume slider is vertical and live hides seek row',
   playerView.includes('writing-mode: vertical-lr;') && playerView.includes('direction: rtl;') &&
   playerView.includes('width: 18px;') && playerView.includes('height: 34px;') &&
-  playerView.includes('const liveNow = $derived(isLiveSource(activeUrl));') &&
+  playerView.includes('const liveNow = $derived(isLivePlayback(activeUrl));') &&
   playerView.includes('class:no-seek={liveNow}') &&
   playerView.includes('{#if !liveNow}') &&
   playerView.includes('.controls.no-seek {'),
@@ -222,14 +222,41 @@ check('live judgement is decided by file type / protocol (isLiveSource)',
   liveRecoveryTs.includes('export function isLiveSource(url: string): boolean') &&
   liveRecoveryTs.includes("if (scheme === 'rtsp' || scheme === 'rtmp' || scheme === 'rtmps' || scheme === 'udp' || scheme === 'rtp') return true;") &&
   liveRecoveryTs.includes('mp4|m4v|mkv|avi|mov|wmv|webm|mpg|mpeg|m2ts|mp3|flac|wav|aac|m4a|ogg|opus|wma') &&
-  liveRecoveryTs.includes('m3u8?|flv|ts'),
+  liveRecoveryTs.includes('.m3u8/.flv/.ts'),
   'liveRecovery.ts: 网络 .m3u8/.flv/.ts 或 rtsp/rtmp 流=直播，常见点播扩展/本地路径=点播');
+
+check('live/vod is decided once by playbackKind (declared vod wins over URL)',
+  liveRecoveryTs.includes('export function playbackKind(url: string, vodDeclared = false): PlaybackKind') &&
+  !liveRecoveryTs.includes('export function isLiveUrl(') &&
+  playerView.includes('function isLivePlayback(url: string = activeUrl): boolean') &&
+  playerView.includes("return playbackKind(url, ctx.watch === 'vod') === 'live';") &&
+  playerView.includes("if (isLivePlayback(activeUrl)) liveFault('直播线路已中断');") &&
+  playerView.includes('if (isLivePlayback(activeUrl)) liveFault(message);') &&
+  playerView.includes('if (!payload.underrun || !isLivePlayback(activeUrl) || !ready || recovering) return;') &&
+  playerView.includes('const liveNow = $derived(isLivePlayback(activeUrl));') &&
+  !playerView.includes('isLiveUrl') && !playerView.includes('const isLive = $derived'),
+  'PlayerView + liveRecovery：eof/error/欠载/进度行同一口径；声明点播优先于扩展名');
+
+const clipboardTs = read('src/lib/clipboard.ts');
+check('shared clipboard helper: Clipboard API with execCommand fallback',
+  clipboardTs.includes('export async function copyText(text: string): Promise<boolean>') &&
+  clipboardTs.includes("document.execCommand('copy')") &&
+  app.includes("import { copyText } from './lib/clipboard';") &&
+  read('src/lib/components/PlaylistImport.svelte').includes("import { copyText } from '../clipboard';") &&
+  !read('src/lib/components/PlaylistImport.svelte').includes('function writeClipboard'),
+  'clipboard.ts：日志复制与播放列表共用同一回退链');
+
+check('settings config size uses shared fmtBytes (single unit vocabulary)',
+  read('src/lib/components/SettingsView.svelte').includes("import { fmtBytes } from '../format';") &&
+  read('src/lib/components/SettingsView.svelte').includes('fmtBytes($pluginConfigs[p.id].bytes)') &&
+  !read('src/lib/components/SettingsView.svelte').includes('function sizeText'),
+  'SettingsView：已存配置体积改用 format.ts::fmtBytes');
 
 check('live pill shows blinking solid red dot only while playing',
   playerView.includes('{#snippet livePill()}') &&
   playerView.includes('<i class="live-dot" aria-hidden="true"></i>直播') &&
   playerView.includes('class:playing={livePlaying}') &&
-  playerView.includes('const livePlaying = $derived(ready && !!state && !state.paused && !ended && !error && !recovering);') &&
+  playerView.includes('const livePlaying = $derived(ready && !!snap && !snap.paused && !ended && !error && !recovering);') &&
   playerView.includes('.v-pill.live.playing .live-dot { opacity: 1; animation: live-blink 1.2s ease-in-out infinite; }') &&
   playerView.includes('@keyframes live-blink') &&
   playerView.includes('prefers-reduced-motion: reduce') &&
@@ -367,7 +394,7 @@ check('P3: favorites backup tools extracted into standalone component, README ba
     read('src/lib/stores/favoritesStore.ts').includes('export function favoritesImportNote(') &&
     playerView.includes('<FavoritesBackupTools />') &&
     read('README.md').includes('413 passed / 0 failed / 15 ignored') &&
-    read('README.md').includes('286 passed / 0 failed') &&
+    read('README.md').includes('289 passed / 0 failed') &&
     read('README.md').includes('probe-stores') &&
     read('README.md').includes('13 passed / 0 failed'),
   'P3：收藏备份工具条拆为 FavoritesBackupTools，导入提示文案抽到 favoritesStore；README 基线已同步当前实测值',
@@ -555,7 +582,7 @@ check('R8: settings left column group nav with scroll spy and compact collapse',
       sv.includes('@media (max-width: 1279px)') &&
       sv.includes('.settings-nav.open { display: flex; }') &&
       sv.includes('min-height: var(--ctl-h);') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R8：设置页左栏分组导航（外观/播放/语音播报/桌宠/阅读/翻译与 AI/插件/存储与诊断）；点击跳转+滚动高亮+已改/命中计数；窄屏收起为可展开条；搜索过滤同步分组命中',
 );
@@ -583,7 +610,7 @@ check('R9: global left nav groups collapse, remember, and support group keyboard
       (app.match(/\{#each navGroupedAll as g \(g\.group\)\}/g) ?? []).length >= 2 &&
       app.includes('.rail-group-btn {') &&
       app.includes('.sheet-group {') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R9：左导航分组可折叠（localStorage 记忆）；折叠组显示隐藏数量与当前视图标记；←/→ 折叠展开、PgUp/PgDn 按组跳、Home/End、方向键统一 roving；快捷键进折叠组自动展开；竖屏抽屉与手机底部「全部视图」使用同一分组数据（顶栏搜索已升级为全局搜索，不再过滤左栏）',
 );
@@ -605,7 +632,7 @@ check('R10: collapsed-group indicators, active-row modal scroll, reliable plugin
       app.includes("use:modalFocus={{ initial: '.sheet-row.active' }}") &&
       app.includes("drawer === 'nav' ? '.nav-drawer .drawer-row.active' : '.sheet .sheet-row.active'") &&
       app.includes('<kbd>PgUp</kbd><kbd>PgDn</kbd><span>换组</span>') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R10：切视图收口全局搜索；折叠分组显示隐藏数量与当前视图标记；竖屏抽屉/手机全部视图按当前行落焦并滚入视野；goSettingsPlugins 手写 rAF 缓动滚动；状态栏补 ←/→ 与 PgUp/PgDn 提示',
 );
@@ -636,7 +663,7 @@ check('R11: EpgGrid renders visible rows and x-window only, batches scroll updat
       epg.includes('{#each visibleRows as rowData (rowData.ch.id)}') &&
       epg.includes('{#each rowData.programmes as cell (cell.k)}') &&
       epg.includes('.sidebar-rows { position: absolute; inset: 0; will-change: transform; }') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R11：节目单二维虚拟化（纵向可视行±3、横向视口±1h）；节目块几何/时间文案按频道预计算，行视图按「频道:绝对行号+横向窗口」缓存复用，纵向滚动只创建新进入行；滚动只在行窗口/60px 横向分桶变化时更新状态，左栏 transform 同步；当前节目预缓存 Map；模板不再逐行 find / 重复算几何/重复 fmt',
 );
@@ -710,7 +737,7 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       epg.includes("if ($globalJump?.kind === 'epg') {") &&
       epg.includes("takeGlobalJump('epg')") &&
       epg.includes('if ($epgChannels.length && globalFocusSeq === 0) jumpNow();') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R12：顶栏全局搜索覆盖 视图/播放列表/收藏/节目单/点播/观看记录/插件/设置/直播源/阅读；空白态显示最近搜索与范围计数，结果按分类分组+高亮；分类「显示全部/收起」（展开上限 100）与输入框 × 清空；↑↓/Home/End/Enter/Esc/Tab 与 combobox ARIA 完整；深跳设置分组/播放列表筛选/市场筛选/节目单定位/点播搜索/阅读进度；手机顶栏放大镜打开全屏搜索层；左导航不再被搜索过滤',
 );
@@ -906,7 +933,7 @@ check(
 check(
   'drawer open auto-pauses and restores prior playing state',
   playerView.includes('resumeOnClose = untrack(') &&
-    playerView.includes('() => !ended && !error && (state ? !state.paused : ready),') &&
+    playerView.includes('() => !ended && !error && (snap ? !snap.paused : ready),') &&
     pauseOpenIdx >= 0 &&
     playerView.includes("if (resumeOnClose && !untrack(() => ended || error)) cmd('pause', false);"),
   'PlayerView.svelte: untrack + resumeOnClose',
@@ -965,7 +992,7 @@ check(
 );
 check(
   'paused header pill reflects engine paused state',
-  playerView.includes("error ? '出错' : recovering ? '恢复中' : ended ? '已结束' : ready ? (state?.paused ? '已暂停' : '播放中') : '载入中'"),
+  playerView.includes("error ? '出错' : recovering ? '恢复中' : ended ? '已结束' : ready ? (snap?.paused ? '已暂停' : '播放中') : '载入中'"),
   'PlayerView.svelte: statusText',
 );
 check(
@@ -1869,9 +1896,9 @@ check('pet look redesign: layered volumetric svg with rich expressions',
   petApp.includes('id="bodyGrad"') && petApp.includes('id="bellyGrad"') && petApp.includes('id="blushGrad"') &&
   petApp.includes('id="haloGrad"') && petApp.includes('id="sweatGrad"') && petApp.includes('id="sparkGrad"') &&
   petApp.includes('class="spec"') && petApp.includes('class="rim"') && petApp.includes('class="foot') &&
-  petApp.includes("{#if state === 'happy'}") && petApp.includes("{:else if state === 'error'}") &&
-  petApp.includes("{:else if state === 'sleeping'}") && petApp.includes("{:else if state === 'thinking'}") &&
-  petApp.includes("{:else if state === 'speaking'}") && petApp.includes("{:else if state === 'listening'}") &&
+  petApp.includes("{#if mood === 'happy'}") && petApp.includes("{:else if mood === 'error'}") &&
+  petApp.includes("{:else if mood === 'sleeping'}") && petApp.includes("{:else if mood === 'thinking'}") &&
+  petApp.includes("{:else if mood === 'speaking'}") && petApp.includes("{:else if mood === 'listening'}") &&
   petApp.includes('class="mouth-pout"') && petApp.includes('class="sweat"') &&
   petApp.includes('class="spark spark-1"') && petApp.includes('viewBox="0 0 160 176"') &&
   petApp.includes('.bubble::after {'),
@@ -2624,7 +2651,7 @@ check('R13: playlist library stores source refs (not channels), temp opt-out, re
       playlist.includes('openLibraryEntry(entry)') &&
       probe.includes("lib/stores/playlistLibrary") &&
       probe.includes('M.normalizeLibrary(') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R13：playlistLibrary 存来源引用（m3u/local 路径、上限 20、去重排序、坏数据隔离、失效标记、重命名/移除只删记录）；PlaylistImport 默认保存 + 可取消勾选仅本次使用、拖入 File 仅本次提示、重启自动恢复最近一条、打开失败标「源不可用」不清当前列表、重新加载同步条数');
 
@@ -2670,7 +2697,7 @@ check('R14: playlist library supports URL subscriptions, sensitive-token opt-out
       net.includes('fn fetch_following_with<F>(') &&
       read('scripts/stores-probe.mjs').includes('isSensitivePlaylistUrl') &&
       read('scripts/stores-probe.mjs').includes('evicted') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R14：PlaylistImport/playlistLibrary 支持订阅地址（url 类型、名称取路径末段、敏感 token 默认仅本次、当前项标记与刷新、20 上限淘汰提示）；windows-shell m3u_url_import 走 WinHTTP + 内核同一 m3u 解析；浏览器预览同形 mock');
 
@@ -2711,7 +2738,7 @@ check('R15: playlist library backup export/merge import and settings-backup meta
       probe.includes('M.mergeLibraryEntries(') &&
       probe.includes('M.importPlaylistLibrary(') &&
       probe.includes('M.buildLibraryBackup(') &&
-      read('README.md').includes('286 passed / 0 failed');
+      read('README.md').includes('289 passed / 0 failed');
   })(),
   'R15：playlistLibrary 备份/合并导入纯函数 + 落盘；PlaylistImport 面板导出/导入 fluxhub-playlists.json（256KB 限制、去重、不覆盖、不挤占）；settingsBackup 附带来源元数据且旧文件/坏字段兼容，SettingsView 确认后合并导入');
 
@@ -2747,8 +2774,8 @@ check('R16: playlist library backup export/restore confirmations and focus handl
       probe.includes('M.libraryReplaceImpact(') &&
       probe.includes('M.libraryRestoreNote(') &&
       probe.includes('M.sensitiveLibraryCount(') &&
-      read('README.md').includes('286 passed / 0 failed') &&
-      read('README.md').includes('113 项 ALL PASS');
+      read('README.md').includes('289 passed / 0 failed') &&
+      read('README.md').includes('115 项 ALL PASS');
   })(),
   'R16：库备份导出前敏感确认（token 明文）、覆盖恢复二次确认与移除数提示、读取备份禁用面板、确认条焦点回归与通知 role=status；纯函数 + 探针锁定');
 

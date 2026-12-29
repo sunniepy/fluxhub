@@ -2,9 +2,9 @@
 
 > 扫描范围：前端视图与 stores（`src/`）、插件市场（`MarketView.svelte` / `marketModel.ts` / `marketSession.ts`）、桥接与设置同步、播放列表与收藏、Windows 主壳（`windows-shell/`：TTS、播报、AI、日志、下载）、桌宠壳（`pet-shell/`：IPC、离线 TTS、日志）、探针与构建脚本。
 >
-> 当前基线（2026-12-29，第二十轮优化后）：`npm run check` 通过；`probe:playlist` ALL PASS；`probe:stores` 113 项 ALL PASS；`probe:pet` 27/27；`probe:win` 286/286；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
+> 当前基线（2026-12-29，第二十一轮优化后）：`npm run check` 通过；`probe:playlist` ALL PASS；`probe:stores` 115 项 ALL PASS；`probe:pet` 27/27；`probe:win` 289/289；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
 >
-> 最近提交：`713a492`；本清单对应改动仍在工作区，待提交推送。
+> 最近提交：`2e7b81d`；本清单「第二十一轮」对应改动仍在工作区，待提交推送。
 
 ## 一、已完成清单
 
@@ -390,4 +390,41 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
   - `npm run check` 通过；`probe:stores` 新增 9 项（敏感计数、导出文案两口径、覆盖影响 kept/dropped/名称、恢复文案三口径、裸数组与带壳区分）→ **113 项 ALL PASS**；`probe:win` 新增 R16 并修正 R15 旧断言 → **286 passed / 0 failed**；`probe:playlist` / `probe:sync` / `probe:pet` 27/27 保持通过。
   - 无头 Edge（1440×950，注入 3 个来源含 1 个 token 地址）实测 16 项全过：导出先出确认条（明文提示正确）→ 确认后提示含明文提醒；导入预览显示「合并新增 1 / 覆盖 2 个 / 将移除现有 2 个来源」；覆盖恢复第一次点击只进入「确认覆盖（移除 2）」且库未被改动，第二次点击才替换为「新目录 / 本地源」；确认后焦点回到导入按钮，localStorage 同步为 2 条。
   - 版本号同步升到 **0.6.97**（`VERSION` 单源 → package.json / package-lock / 三处 Cargo.toml / 三处 Cargo.lock / 两处 tauri.conf.json），`version:check` 通过；主程序与桌宠都按 0.6.97 重建（`fluxhub.exe` 19,371,008 B / `fluxhub-pet.exe` 10,308,096 B）并覆盖安装到 `%LOCALAPPDATA%\Programs\FluxHub`，两者安装版 FileVersion 均为 0.6.97 且与构建产物 SHA256 一致；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 均拉起（PID 5040 / 30124 / 40428），停止宿主后残留 0。
+
+## 二十五、第二十一轮优化（2026-12-29）：播放语义统一与共享工具收敛
+
+- **直播/点播判定统一（P1 行为修正）**
+  - 现象：旧 `isLiveUrl` 把所有 http(s) 地址都判为直播（且不认 `rtmps`），而界面徽标/进度行用的是按扩展名的 `isLiveSource`。结果**点播（http mp4 或点播源 m3u8）播完被当成「直播线路已中断」**，触发换线重播、`watchOnEof` 不执行（观看记录不落 finished、续播位不清零）；同一地址在界面按点播、在恢复逻辑按直播。
+  - 动作：删除 `isLiveUrl`，新增唯一判定入口 `playbackKind(url, vodDeclared)`（起播方声明 `playerContext.watch === 'vod'` 时一律点播，否则按协议/扩展名），并清掉 `isLiveSource` 末尾重复的 `return true` 分支；`PlayerView.svelte` 用 `isLivePlayback()` 统一 `player:eof` / `player:error` / `player:buffer`（欠载）/`liveFault`/`scheduleStableMark`/调台横幅与 `liveNow`（进度行）口径。删除声明后从未被引用的 `isLive` 派生（死代码）。
+  - 效果：点播 m3u8/mp4 播完正常进「已播完」终态并写观看记录；直播（含 `rtmps`）才参与换线、卡死与欠载恢复。
+- **剪贴板回退共享（P2）**
+  - 新增 `src/lib/clipboard.ts::copyText`：优先 `navigator.clipboard`，被拒/不可用时回退临时 `textarea` + `execCommand('copy')`，`finally` 移除节点，返回布尔不抛错。`PlaylistImport` 删除本地 `writeClipboard`，App 诊断日志「复制」同样改用它（此前 WebView2 剪贴板被拒时日志复制直接失败、无回退）。
+- **体积文案统一（P2）**
+  - `SettingsView` 的「已存配置 N KiB」改用 `format.ts::fmtBytes`（B/KB/MB/GB，与下载面板、诊断一致），删除本地 `sizeText`。
+- **壳侧播报场景对齐（P2）**
+  - `windows-shell/src/announce_producer.rs::is_live_source` 原按「是否网络协议」判断，http(s) 的 mp4 点播也会被归到 `live` 播报场景（「直播播放失败」）。现与前端同一份协议/扩展名规则：`rtsp/rtmp/rtmps/udp/rtp` 与 http(s) 的 `.m3u8/.flv/.ts`/无扩展名直链为直播，常见点播扩展为点播；`player.rs` 的 `SourceKind` 与失败播报随之修正。
+- **验证**：
+  - `npm run check` 通过（tsc + vite build）；`probe:stores` 新增 2 项 `playbackKind` 断言 → **115 项 ALL PASS**；`probe:playlist`（含 `probe/cases/liveRecovery.mjs` 改写为新语义）ALL PASS；`probe:win` 新增 3 项契约（语义唯一入口 / 剪贴板共享 / `fmtBytes` 统一）→ **289 passed / 0 failed**；`probe:pet` 27/27、`probe:sync` ALL PASS；README 基线同步为 289 / 115。
+  - `windows-shell` 全量 **413 passed / 0 failed / 15 ignored**（`announce_producer` 新增 rtmps、带 token 的 m3u8、http mp4/mkv 用例）。
+  - 版本号升到 **0.6.98**（`VERSION` 单源同步 10 处清单，`version:check` 通过）；`fluxhub.exe` 与 `fluxhub-pet.exe` 按 0.6.98 重建并覆盖安装到 `%LOCALAPPDATA%\Programs\FluxHub`，FileVersion 与 SHA256 均与构建产物一致；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起（12872 / 2912 / 9012），停止宿主后残留 0。
+
+## 二十六、第二十二轮优化（2026-12-29）：前端组件类型检查接入（svelte-check）
+
+- **缺口**：`npm run check` 此前只跑 `sync-version --check && tsc --noEmit && vite build`，而 `tsc` **不解析 `.svelte`**，仓库也没有 `svelte-check`——所有组件 `<script lang="ts">` 的类型错误与模板 a11y 从未被检查。本轮把这条门禁补上并用它做了一次全量体检。
+- **接入**：`svelte-check@^4.8.2` 写入 `devDependencies` 与 `package-lock.json`，`check` 脚本改为 `... && tsc --noEmit && svelte-check --threshold error && vite build`（error 阻断、warning 不阻断）。
+- **首扫结果与其定性**：58 errors / 313 warnings / 24 files。用最小探针（含故意 `string→number`、`maybe.a` 未收窄）证明工具确实检查新文件、报错真实；据此把 26 条判定为**变量名 `state` 与 `$state` rune 撞名**：
+  - 症结：`let state = $state<T>(...)` 会让 TS 服务把 `state` 判成「在自己初始化式里被引用」并连带把同文件后续所有 `$state<...>` 视为未类型化（`Untyped function calls may not accept type arguments`），`state` 退化为 `any` 后又级联出 `(t)=>`/`(it)=>`/`(a)=>` 隐式 `any`、PetApp `Record<...>` 以 `any` 索引报错。
+  - 处置：**纯改名**——`PlayerView.svelte` 的 `state`→`snap`、`PetApp.svelte` 的 `state`→`mood`（脚本精确排除 `$state` / `player:state` 主题串 / `d.state` 载荷字段 / `state-*` CSS 与 `class="pet state-{...}"` 前缀 / `{ state: true }` 对象键）。去掉撞名后级联错误一次性清零。
+- **真实错误修复（改名后剩余 16 条）**：
+  - `App.svelte`：`GlobalAction` / `GlobalEntry` 实际定义在 `globalSearchModel.ts`，改为从该模块 `import type`（此前误从未导出的 `globalSearch.ts` 取）。
+  - `SettingsView.svelte`：`AiSnapshot` 补 `cloudAiEnabled?: boolean`（对应 `ai_guard::ai_status` 顶层字段，旧宿主可缺失）；5 处 `<span class="label" for=...>` 语义错误改为 `<label class="label" for=...>`（`for` 只对 `<label>` 有意义，顺带获得点标签聚焦控件的可访问性，样式仍走 `.label` 类）。
+  - `VodHub.svelte`：候选源加入源列表时补 `script: ''`（`VodSourceEntry.script` 为必填，tvbox 脚本默认空）。
+  - `PlaylistImport.svelte`：`importDownloadedFile` 里闭包内 `data.items` 的 `null` 收窄失效 → 先 `const baseItems = data.items`；`playError` 按钮回调闭包内改为 `if (playError) ...` 空检查。
+  - `PlayerView.svelte`：`slotActive`（引用 `playerBanner`）先于 `playerBanner` 声明（TDZ）→ 移到其后（`$derived` 惰性求值，运行期本无碍，改动消除静态告警并明确声明序）。
+  - `PetApp.svelte`：snippet 形参补类型 `{#snippet handSide(cls: string)}`；气泡 `onclick` 回调内 `bubble` 改 `if (bubble && ...)`。
+  - 同步源码文本断言：`probe-windows-contract.mjs` 5 处、`probe-pet.mjs` 2 处把锁定的 `state` 文案同步为 `snap`/`mood`（行为未变，纯改名）。
+- **验证**：
+  - `npm run check` 全绿：`version check ... 0.6.98` → `tsc --noEmit` → `svelte-check found 0 errors and 8 warnings in 5 files` → `vite build` 通过。
+  - `probe:win` **289 passed / 0 failed**、`probe:stores` **115 项 ALL PASS**、`probe:playlist` ALL PASS、`probe:sync` ALL PASS、`probe:pet` **27 passed / 0 failed**；README 基线同步加入 `svelte-check`。
+  - 本轮仅前端类型/组件与工具链改动，**无 Rust 变更**；未改变功能语义，版本维持 **0.6.98**（不触发升版）。
 
