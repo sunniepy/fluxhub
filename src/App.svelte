@@ -1842,4 +1842,72 @@
     transition: background-color 140ms var(--ease);
   }
   .log code:hover { background: var(--surface-1); }
+
+  /* ── 视觉打磨层（三）：导航微动效与按压反馈 ── */
+  .rail-item .nav-ico { transition: color 120ms var(--ease), transform 140ms var(--ease); }
+  .rail-item:hover .nav-ico { transform: translateX(2px); }
+  .rail-item.active .nav-ico { transform: none; }
+  @keyframes fh-tab-in {
+    from { transform: scaleX(.35); opacity: .4; }
+    to { transform: scaleX(1); opacity: 1; }
+  }
+  .tab.active::before { animation: fh-tab-in 160ms var(--ease); }
+  .rail-item:active, .tab:active { background: var(--surface-2); }
+  .sheet-row:active, .drawer-row:active { background: var(--surface-2); }
+  @media (prefers-reduced-motion: reduce) {
+    .rail-item .nav-ico { transition: none; }
+    .rail-item:hover .nav-ico { transform: none; }
+    .tab.active::before { animation: none; }
+  }
+
+  /* ── 视觉打磨层（四）：竖屏左侧导航抽屉 ── */
+  .drawer {
+    background: linear-gradient(180deg, var(--surface-1) 0%, var(--card-bg-soft) 100%);
+    transition: box-shadow 140ms var(--ease);
+  }
+  :global([data-theme="C"]) .drawer { box-shadow: 0 14px 36px rgba(11, 18, 32, .16); }
+  .drawer-head {
+    background: var(--surface-1);
+    box-shadow: 0 1px 0 var(--divider);
+  }
+  .nav-drawer .drawer-title { display: inline-flex; align-items: center; gap: 8px; }
+  .drawer-title::before {
+    content: '';
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--accent);
+    flex: none;
+  }
+  .drawer-list .rail-group { letter-spacing: .04em; }
+  .drawer-row {
+    position: relative;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .drawer-row:not(.active):hover { box-shadow: inset 0 0 0 1px var(--card-border); }
+  /* 极窄屏（<360）：抽屉不再固定 280/320，给右侧留出一条可点遮罩的边 */
+  @media (max-width: 359px) {
+    .nav-drawer, .info-drawer { width: calc(100% - 40px); }
+  }
+  .drawer-row svg {
+    color: var(--text-2);
+    transition: color 140ms var(--ease), transform 140ms var(--ease);
+  }
+  .drawer-row:hover svg { color: var(--accent); transform: translateX(2px); }
+  .drawer-row.active svg { color: var(--accent); transform: none; }
+  .drawer-row.active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 10px;
+    bottom: 10px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--accent);
+  }
+  .d-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) {
+    .drawer-row svg { transition: none; }
+    .drawer-row:hover svg { transform: none; }
+  }
 </style>

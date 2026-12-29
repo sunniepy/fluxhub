@@ -53,5 +53,6 @@
     border-left: 3px solid var(--err-fg);
     box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
   }
+  :global([data-theme="C"]) .missing { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
   .missing code { border: 1px solid var(--card-border); }
 </style>

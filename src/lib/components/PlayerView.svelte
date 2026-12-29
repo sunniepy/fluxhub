@@ -22,10 +22,15 @@
   import type { NativeEvent } from '../bridge/types';
   import type { ResolvedSlot, SlotName } from '../types/slots';
   import { resolveSlot } from '../stores/slotStore';
-  import { settings } from '../stores/settingsStore';
+  import {
+    settings,
+    setSettings,
+    type LiveSourceLang,
+    type LiveTargetLang,
+  } from '../stores/settingsStore';
   import { playerContext } from '../stores/playerContext';
   import { playQueue, stepQueueIndex, setQueueIndex } from '../stores/playQueue';
-  import { reportWatchProgress, watchKindForUrl, watchHistory, loadWatchHistory, resumeMs, type WatchProgressInput } from '../stores/watchStore';
+  import { reportWatchProgress, watchKindForUrl, watchHistory, loadWatchHistory, resumeMs, removeWatchItem, clearWatchHistory, type WatchProgressInput } from '../stores/watchStore';
   import { favorites, toggleFavorite, removeFavorite } from '../stores/favoritesStore';
   import { playlistSession, setLastPlayed } from '../stores/playlistSession';
   import { setPlayerContext } from '../stores/playerContext';
@@ -225,8 +230,48 @@
   let bilingualErr = $state('');
   let bilingualErrTimer: ReturnType<typeof setTimeout> | null = null;
   /** 批 1 直播双轨（宿主 `live_bilingual_*`）：与文件/电影双语状态机互斥。 */
-  let liveDual = $state<{ on: boolean; phase: string; translated: number }>({ on: false, phase: 'off', translated: 0 });
+  let liveDual = $state<{ on: boolean; phase: string; translated: number; activeFrom?: string }>({
+    on: false,
+    phase: 'off',
+    translated: 0,
+    activeFrom: '',
+  });
   let liveDualErr = $state('');
+  const LIVE_FROM_OPTIONS: { v: LiveSourceLang; label: string }[] = [
+    { v: 'auto', label: '自动' },
+    { v: 'en', label: '英语' },
+    { v: 'ja', label: '日语' },
+    { v: 'ko', label: '韩语' },
+    { v: 'zh', label: '中文' },
+    { v: 'fr', label: '法语' },
+    { v: 'de', label: '德语' },
+    { v: 'es', label: '西班牙语' },
+  ];
+  const LIVE_TO_OPTIONS: { v: LiveTargetLang; label: string }[] = [
+    { v: 'zh', label: '简体中文' },
+    { v: 'en', label: '英语' },
+    { v: 'ja', label: '日语' },
+    { v: 'ko', label: '韩语' },
+  ];
+  let liveFromLabel = $derived(LIVE_FROM_OPTIONS.find((o) => o.v === $settings.translation.liveFrom)?.label ?? '自动');
+  let liveToLabel = $derived(LIVE_TO_OPTIONS.find((o) => o.v === $settings.translation.liveTo)?.label ?? '简体中文');
+  /** 运行中提示用：auto 模式显示本批实际识别出的源语种，其余显示设置值。 */
+  let liveFromShown = $derived(
+    $settings.translation.liveFrom === 'auto' && liveDual.activeFrom
+      ? `自动识别为${LIVE_FROM_OPTIONS.find((o) => o.v === liveDual.activeFrom)?.label ?? liveDual.activeFrom}`
+      : liveFromLabel,
+  );
+  /** 切换直播双轨语种：写设置；双轨运行中则按新方向自动重启（保持识别流原状态）。 */
+  async function changeLiveLang(patch: { liveFrom?: LiveSourceLang; liveTo?: LiveTargetLang }): Promise<void> {
+    setSettings({ translation: patch });
+    if (liveDual.on) {
+      await rearmLive();
+      const tr = get(settings).translation;
+      const a = LIVE_FROM_OPTIONS.find((o) => o.v === tr.liveFrom)?.label ?? '自动';
+      const b = LIVE_TO_OPTIONS.find((o) => o.v === tr.liveTo)?.label ?? '简体中文';
+      if (liveDual.on) feedback('live_dual', true, `直播双轨已切换：${a} → ${b}`);
+    }
+  }
   /** 批 4 / C4 路线 A（宿主 `asr_stream_*`）：无字幕语音 → 段事件 → 直播双轨。 */
   let liveAsr = $state<{ on: boolean; phase: string; finals: number }>({ on: false, phase: 'off', finals: 0 });
   let liveAsrErr = $state('');
@@ -273,6 +318,9 @@
     asrResult = null;
     try {
       const args: Record<string, unknown> = { path };
+      // 语种方向与直播双轨共用设置：固定源语种时顺带作为识别语言提示；留空目标仍走宿主按源语种自动反向。
+      const tr = get(settings).translation;
+      if (tr.liveFrom !== 'auto') args.language = tr.liveFrom;
       if (asrTo.trim()) args.to = asrTo.trim();
       asrResult = await bridge.sendCommand<AsrResult>('asr_translate_file', args);
     } catch (e) {
@@ -313,8 +361,13 @@
   ];
   type DrawerItem = { url: string; title: string; sub?: string; startMs?: number; watch?: 'vod' | 'none' };
   const LOCAL_DIR_KEY = 'fluxhub.player.localDir';
+  const DRAWER_TAB_KEY = 'fluxhub.player.drawerTab';
+  function readDrawerTabPref(): DrawerTab {
+    const v = readStorage(DRAWER_TAB_KEY);
+    return v === 'channels' || v === 'local' || v === 'favorites' || v === 'recent' ? v : 'channels';
+  }
   let drawerOpen = $state(false);
-  let drawerTab = $state<DrawerTab>('channels');
+  let drawerTab = $state<DrawerTab>(readDrawerTabPref());
   let drawerBusy = $state(false);
   /** 悬停左缘打开（鼠标离开面板即收起）；按钮 / F1 打开视为固定，直到再按/返回才收起。 */
   let drawerByHover = $state(false);
@@ -325,9 +378,38 @@
   let drawerGroup = $state<string | null>(null);
   let listIdx = $state(0);
   let localDir = $state(readLocalDirPref());
+  /** 清空最近观看二次确认（3 秒未确认自动复位，避免误触清空全部记录）。 */
+  let clearRecentArmed = $state(false);
+  let clearRecentTimer: ReturnType<typeof setTimeout> | null = null;
+  async function onClearRecent(): Promise<void> {
+    if (!clearRecentArmed) {
+      clearRecentArmed = true;
+      if (clearRecentTimer) clearTimeout(clearRecentTimer);
+      clearRecentTimer = setTimeout(() => {
+        clearRecentArmed = false;
+        clearRecentTimer = null;
+      }, 3000);
+      return;
+    }
+    if (clearRecentTimer) {
+      clearTimeout(clearRecentTimer);
+      clearRecentTimer = null;
+    }
+    clearRecentArmed = false;
+    await clearWatchHistory();
+  }
   let localBusy = $state(false);
   let localErr = $state('');
   let localItems = $state<DrawerItem[]>([]);
+  /** 本地文件筛选词：目录里视频多时按文件名/分组/路径过滤（大小写不敏感）。 */
+  let localQuery = $state('');
+  let localShown = $derived.by(() => {
+    const q = localQuery.trim().toLowerCase();
+    if (!q) return localItems;
+    return localItems.filter((it) =>
+      `${it.title} ${it.sub ?? ''} ${it.url}`.toLowerCase().includes(q),
+    );
+  });
   /** 点「最近观看」续播：load 成功后记下起点，首帧到达再绝对 seek（mpv loadfile 后再定位才可靠）。 */
   let pendingResumeMs = 0;
   let isNarrow = $state(false);
@@ -594,8 +676,15 @@
       if (i >= 0) listIdx = i;
     }
     if (drawerTab === 'recent') void loadWatchHistory(50);
+    maybeAutoScanLocal();
     wakeChrome();
     focusPanelEl();
+  }
+  /** 打开本地文件面板时若记得上次目录且还没扫过，自动扫一次，省掉每次手动点「扫描」。 */
+  function maybeAutoScanLocal() {
+    if (drawerTab === 'local' && localItems.length === 0 && !localBusy && !localErr && localDir.trim()) {
+      void scanLocalDir();
+    }
   }
   function closeDrawer() {
     if (!drawerOpen) return;
@@ -610,7 +699,10 @@
   function selectDrawerTab(tab: DrawerTab) {
     drawerTab = tab;
     listIdx = 0;
+    clearRecentArmed = false;
+    writeStorage(DRAWER_TAB_KEY, tab);
     if (tab === 'recent') void loadWatchHistory(50);
+    maybeAutoScanLocal();
   }
   function pickTab(tab: DrawerTab) {
     panelZone = 'tabs';
@@ -625,7 +717,7 @@
   }
   function panelListLength(): number {
     if (drawerTab === 'channels') return drawerChannels.length;
-    if (drawerTab === 'local') return localItems.length;
+    if (drawerTab === 'local') return localShown.length;
     if (drawerTab === 'favorites') return favItems.length;
     return watchItems.length;
   }
@@ -634,7 +726,7 @@
       const it = drawerChannels[listIdx];
       if (it) void playFromDrawer({ url: it.url, title: it.title || it.url, watch: 'none' });
     } else if (drawerTab === 'local') {
-      const it = localItems[listIdx];
+      const it = localShown[listIdx];
       if (it) void playFromDrawer(it);
     } else if (drawerTab === 'favorites') {
       const f = favItems[listIdx];
@@ -727,6 +819,8 @@
           title: String(it.title ?? it.url ?? `条目 ${i + 1}`),
           sub: it.group ? String(it.group) : undefined,
         }));
+      localQuery = '';
+      listIdx = 0;
       writeStorage(LOCAL_DIR_KEY, p);
       if (localItems.length === 0) localErr = '目录里没有可播放的媒体文件';
     } catch (e) {
@@ -772,6 +866,11 @@
   /* 自绘进度条：位置只由「时长 > 0」决定，时长未知时不画填充（不是画到 0% 假装正常）。 */
   let seekEl = $state<HTMLDivElement | null>(null);
   let seekPct = $derived(duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0);
+  /** 悬停/拖动进度条时的目标时间气泡（百分比位置，null = 不显示）。 */
+  let seekHoverPct = $state<number | null>(null);
+  let seekHoverText = $derived(
+    seekHoverPct === null || duration <= 0 ? '' : formatDuration((seekHoverPct / 100) * duration),
+  );
 
   function pctFromEvent(e: PointerEvent): number {
     const el = seekEl;
@@ -785,17 +884,23 @@
     if (duration <= 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragging = true;
-    seekValue = (pctFromEvent(e) / 100) * duration;
+    const pct = pctFromEvent(e);
+    seekHoverPct = pct;
+    seekValue = (pct / 100) * duration;
   }
 
   function onSeekMove(e: PointerEvent) {
+    // 悬停也跟踪位置，供时间气泡预览；未拖动时不真 seek。
+    const pct = pctFromEvent(e);
+    seekHoverPct = pct;
     if (!dragging) return;
-    seekValue = (pctFromEvent(e) / 100) * duration;
+    seekValue = (pct / 100) * duration;
   }
 
   function onSeekUp(e: PointerEvent) {
     if (!dragging) return;
     dragging = false;
+    seekHoverPct = null;
     // 松手才真 seek：拖动过程中每像素发一条命令会把引擎命令队列打满。
     void send('seek', { ms: Math.round((pctFromEvent(e) / 100) * duration) });
   }
@@ -1233,18 +1338,20 @@
     liveDualBusy = true;
     liveDualErr = '';
     try {
-      // §9.4：把设置里的翻译后端真正传给唯一编排者（force 模式也在此生效）。
+      // §9.4：把设置里的翻译后端与语种方向真正传给唯一编排者（force 模式也在此生效）。
+      const tr = get(settings).translation;
       await bridge.sendCommand(
         liveDual.on ? 'live_bilingual_stop' : 'live_bilingual_start',
-        liveDual.on ? {} : { backend: get(settings).translation.backend },
+        liveDual.on ? {} : { backend: tr.backend, from: tr.liveFrom, to: tr.liveTo },
       );
       const s = await bridge.sendCommand<Record<string, unknown>>('live_bilingual_status');
       liveDual = {
         on: Boolean(s?.on),
         phase: String(s?.phase ?? 'off'),
         translated: Number(s?.translated ?? 0),
+        activeFrom: String(s?.activeFrom ?? ''),
       };
-      feedback('live_dual', true, liveDual.on ? '已开启' : '已关闭');
+      feedback('live_dual', true, liveDual.on ? `直播双轨已开启：${liveFromLabel} → ${liveToLabel}` : '已关闭');
       if (!liveDual.on) {
         aiSummary = '';
         // 关闭双轨 = bump 唯一代次：识别流随之结束，页面状态不能还挂着「识别 开」。
@@ -1286,13 +1393,17 @@
     const wantAsr = liveAsr.on;
     try {
       await bridge.sendCommand('live_bilingual_stop', {}).catch(() => {});
+      const tr = get(settings).translation;
       const s = await bridge.sendCommand<Record<string, unknown>>('live_bilingual_start', {
-        backend: get(settings).translation.backend,
+        backend: tr.backend,
+        from: tr.liveFrom,
+        to: tr.liveTo,
       });
       liveDual = {
         on: Boolean(s?.on),
         phase: String(s?.phase ?? 'off'),
         translated: Number(s?.translated ?? 0),
+        activeFrom: String(s?.activeFrom ?? ''),
       };
       liveDualErr = '';
       if (wantAsr) {
@@ -1347,9 +1458,24 @@
       aiSummary = text;
     } catch {
       /* 旧宿主没有该命令 / 浏览器预览：保持原样，不打断播放 */
-    } finally {
-      aiSummaryBusy = false;
     }
+    // 顺带回读双轨状态：刷新已译句数与 auto 模式下实际识别出的源语种。
+    if (liveDual.on) {
+      try {
+        const st = await bridge.sendCommand<Record<string, unknown>>('live_bilingual_status');
+        if (Boolean(st?.on)) {
+          liveDual = {
+            on: true,
+            phase: String(st?.phase ?? liveDual.phase),
+            translated: Number(st?.translated ?? liveDual.translated),
+            activeFrom: String(st?.activeFrom ?? liveDual.activeFrom ?? ''),
+          };
+        }
+      } catch {
+        /* 旧宿主/失败不影响摘要显示 */
+      }
+    }
+    aiSummaryBusy = false;
   }
 
   /** 双语开关：不走 send()——开关失败只提示在按钮旁，不能把整页打成「出错」播放态。 */
@@ -1738,6 +1864,29 @@
   </svg>
 {/snippet}
 
+{#snippet liveLangPicker()}
+  <!-- 直播双轨语种方向：写设置并即时同步宿主；运行中切换会按新方向自动重启。 -->
+  <span class="bi-lang" role="group" aria-label="直播双轨语种">
+    <select
+      class="bi-sel"
+      aria-label="直播双轨源语种"
+      value={$settings.translation.liveFrom}
+      onchange={(e) => void changeLiveLang({ liveFrom: e.currentTarget.value as LiveSourceLang })}
+    >
+      {#each LIVE_FROM_OPTIONS as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
+    </select>
+    <span class="bi-arrow" aria-hidden="true">→</span>
+    <select
+      class="bi-sel"
+      aria-label="直播双轨目标语种"
+      value={$settings.translation.liveTo}
+      onchange={(e) => void changeLiveLang({ liveTo: e.currentTarget.value as LiveTargetLang })}
+    >
+      {#each LIVE_TO_OPTIONS as o (o.v)}<option value={o.v}>{o.label}</option>{/each}
+    </select>
+  </span>
+{/snippet}
+
 {#snippet actionBtn(a: ResolvedSlot)}
   {@const label = String((a.payload as { label?: unknown } | null)?.label ?? a.key)}
   {@const why = unavailableReason(a)}
@@ -1893,16 +2042,30 @@
                 placeholder="本地文件或目录路径（如 D://Movies）"
                 aria-label="本地文件或目录路径"
               />
-              <button class="md-go focus-corner" type="submit" disabled={localBusy || !localDir.trim()}>{localBusy ? '扫描中…' : '扫描'}</button>
+              <button class="md-go focus-corner" type="submit" disabled={localBusy || !localDir.trim()}>{localBusy ? '扫描中…' : localItems.length > 0 ? '重新扫描' : '扫描'}</button>
             </form>
+            {#if localItems.length > 1}
+              <input
+                class="md-input md-filter"
+                bind:value={localQuery}
+                oninput={() => (listIdx = 0)}
+                placeholder="筛选文件名…"
+                aria-label="筛选本地文件"
+              />
+            {/if}
+            {#if localItems.length > 0}
+              <p class="md-meta">共 {localItems.length} 个文件{#if localQuery.trim()} · 匹配 {localShown.length} 个{/if}</p>
+            {/if}
             {#if localErr}<p class="md-err" role="alert">{localErr}</p>{/if}
             {#if localItems.length === 0}
               {#if !localBusy && !localErr}
                 <p class="md-empty">填目录或单个文件后点「扫描」：支持视频 mp4/mkv/avi/ts 与音频 mp3/flac/wav 等，点条目直接替换当前播放。</p>
               {/if}
+            {:else if localShown.length === 0}
+              <p class="md-empty">没有匹配「{localQuery.trim()}」的本地文件。</p>
             {:else}
-              <ul class="md-list">
-                {#each localItems as it, i (it.url + '#' + i)}
+              <ul class="md-list md-local-list">
+                {#each localShown as it, i (it.url + '#' + i)}
                   <li>
                     <button class="md-row focus-corner" class:on={it.url === activeUrl} class:kb={panelZone === 'list' && listIdx === i} onclick={() => { panelZone = 'list'; listIdx = i; void playFromDrawer(it); }} title={it.url}>
                       <span class="md-name">{it.title}</span>
@@ -1933,9 +2096,18 @@
             {#if watchItems.length === 0}
               <p class="md-empty">还没有观看记录。点播 / 本地视频播放后才会记入（直播频道不写观看记录）。</p>
             {:else}
+              <div class="md-recent-head">
+                <button
+                  class="md-clear focus-corner"
+                  class:armed={clearRecentArmed}
+                  type="button"
+                  onclick={() => void onClearRecent()}
+                  title={clearRecentArmed ? '再点一次清空全部观看记录' : '清空全部观看记录'}
+                >{clearRecentArmed ? '确认清空？' : '清空记录'}</button>
+              </div>
               <ul class="md-list">
                 {#each watchItems as w, i (w.url + '#' + i)}
-                  <li>
+                  <li class="md-fav">
                     <button
                       class="md-row focus-corner"
                       class:on={w.url === activeUrl}
@@ -1945,6 +2117,14 @@
                     >
                       <span class="md-name">{w.title || w.url}</span>
                       {#if w.durationMs > 0}<span class="md-sub num">{formatDuration(w.positionMs)} / {formatDuration(w.durationMs)}</span>{/if}
+                      {#if w.durationMs > 0}
+                        <span class="md-prog-track" aria-hidden="true">
+                          <i style="width:{Math.min(100, Math.max(0, Math.round((w.positionMs / Math.max(1, w.durationMs)) * 100)))}%"></i>
+                        </span>
+                      {/if}
+                    </button>
+                    <button class="md-x focus-corner" onclick={() => void removeWatchItem(w.id)} aria-label={`删除观看记录 ${w.title || w.url}`} title="删除记录">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
                     </button>
                   </li>
                 {/each}
@@ -2028,8 +2208,9 @@
           aria-label="直播双轨"
           disabled={liveDualBusy}
           aria-busy={liveDualBusy}
-          title={liveDualErr || (liveDual.on ? `直播双轨运行中（已译 ${liveDual.translated} 句）：原文即时上屏、译文攒批 4 句 / 800ms 回填` : '开启直播双轨：原文轨恒真 + 译文轨增量翻译')}
+          title={liveDualErr || (liveDual.on ? `直播双轨运行中（${liveFromShown} → ${liveToLabel}，已译 ${liveDual.translated} 句）：原文即时上屏、译文攒批 4 句 / 800ms 回填` : `开启直播双轨：原文轨恒真 + 译文轨增量翻译（${liveFromLabel} → ${liveToLabel}）`)}
         >{@render aiIco('dual')}双轨</button>
+        {@render liveLangPicker()}
         <button
           class="bi-btn focus-corner"
           class:on={liveAsr.on}
@@ -2081,10 +2262,14 @@
         onpointermove={onSeekMove}
         onpointerup={onSeekUp}
         onpointercancel={onSeekUp}
+        onpointerleave={() => { if (!dragging) seekHoverPct = null; }}
         onkeydown={onSeekKey}
       >
         <div class="seek-track"><div class="seek-fill" style="width:{seekPct}%"></div></div>
         <div class="seek-thumb" style="left:{seekPct}%"></div>
+        {#if seekHoverPct !== null && seekHoverText}
+          <span class="seek-tip num" style="left:{seekHoverPct}%" aria-hidden="true">{seekHoverText}</span>
+        {/if}
       </div>
       <span class="time num dim">{formatDuration(duration)}</span>
     </div>
@@ -2111,6 +2296,7 @@
         max="100"
         step="1"
         value={volume}
+        style="--vol:{Math.max(0, Math.min(100, Number(volume) || 0))}%"
         aria-label="音量"
         oninput={(e) => { yieldVoiceDuck(); void send('volume', { value: Number((e.currentTarget as HTMLInputElement).value) }); }}
       />
@@ -2243,8 +2429,9 @@
         aria-label="直播双轨"
         disabled={liveDualBusy}
         aria-busy={liveDualBusy}
-        title={liveDualErr || (liveDual.on ? `直播双轨运行中（已译 ${liveDual.translated} 句）：原文即时上屏、译文攒批 4 句 / 800ms 回填` : '开启直播双轨：原文轨恒真 + 译文轨增量翻译')}
+        title={liveDualErr || (liveDual.on ? `直播双轨运行中（${liveFromShown} → ${liveToLabel}，已译 ${liveDual.translated} 句）：原文即时上屏、译文攒批 4 句 / 800ms 回填` : `开启直播双轨：原文轨恒真 + 译文轨增量翻译（${liveFromLabel} → ${liveToLabel}）`)}
       >{@render aiIco('dual')}双轨</button>
+      {@render liveLangPicker()}
       <button
         class="bi-btn focus-corner"
         class:on={liveAsr.on}
@@ -2500,6 +2687,29 @@
   .bi-btn.on:hover { background: var(--accent-hover); color: var(--text-on-accent); }
   .bi-btn.err { border-color: var(--err-fg); color: var(--err-fg); }
   .bi-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  /* 双轨语种方向：与 .bi-btn 同高同圆角，原生下拉显式 appearance:none 才吃主题色。 */
+  .bi-lang { display: inline-flex; align-items: center; gap: 4px; }
+  .bi-sel {
+    height: 30px;
+    padding: 0 22px 0 8px;
+    border: 1px solid var(--divider);
+    border-radius: 999px;
+    background-color: var(--btn-bg);
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--fs-11);
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 11px) 12px, calc(100% - 7px) 12px;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+    cursor: pointer;
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .bi-sel:hover { border-color: var(--accent); color: var(--text-1); }
+  .bi-sel:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+  .bi-arrow { color: var(--text-3); font-size: var(--fs-11); }
   .bi-ico {
     width: 13px;
     height: 13px;
@@ -3397,4 +3607,204 @@
   @media (prefers-reduced-motion: reduce) {
     .banner-slot .banner.ch-osd, .placeholder, .pinfo { animation: none; }
   }
+
+  /* ── 视觉打磨层（四）：播放控制条细部（按压反馈、开态高光、播放簇分隔、进度条握感） ── */
+  .ct-btn, .side .icon, .play { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .ct-btn:hover:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .ct-btn:active:not(:disabled), .side .icon:active:not(:disabled) {
+    background: var(--surface-3);
+    transition-duration: 60ms;
+  }
+  .ct-btn.on { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 1px 4px rgba(0, 0, 0, .22); }
+  /* 强调实底上的按压不再切回 surface-3，而是压深一档主色；结构规则已给白色内高光，这里不再重复覆盖 */
+  .ct-btn.on:active:not(:disabled) { background: var(--accent-hover); }
+  :global([data-theme="C"]) .ct-btn.on { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 1px 3px rgba(11, 18, 32, .14); }
+  .play:active:not(:disabled) { box-shadow: 0 1px 4px rgba(0, 0, 0, .2), 0 0 0 4px var(--accent-soft); }
+  .center-act .play { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 100ms var(--ease); }
+  /* 左右翼与中央主键之间各加一条淡分隔线，让「上一个/后退/播放/快进/下一个」成簇更清晰 */
+  .side.left::after, .side.right::before {
+    content: '';
+    flex: none;
+    width: 1px;
+    height: 18px;
+    margin: 0 4px;
+    background: var(--divider);
+  }
+  /* 进度条：拖动时轨道加粗、滑块放大，填充色过渡与悬停一致 */
+  .seek-fill { transition: background-color 140ms var(--ease); }
+  .seek:active .seek-track { transform: scaleY(1.8); }
+  .seek:active .seek-thumb { transform: translateY(-50%) scale(1.25); }
+  .vol:active::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft); }
+  /* 手机端：主键按压轻微回弹（减少动效偏好下不缩放） */
+  @media (max-width: 767px) {
+    .center-act .play:active:not(:disabled) { transform: scale(.95); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .center-act .play:active:not(:disabled) { transform: none; }
+  }
+
+  /* ── 视觉打磨层（五）：AI 工具条与语种选择的一致反馈 ── */
+  .bi-btn, .bi-sel { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  .bi-btn:hover:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft); }
+  .bi-btn:active:not(:disabled), .bi-sel:active {
+    background: var(--surface-3);
+    transition-duration: 60ms;
+  }
+  .bi-btn.on { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 1px 4px rgba(0, 0, 0, .22); }
+  .bi-btn.on:active:not(:disabled) { background: var(--accent-hover); }
+  :global([data-theme="C"]) .bi-btn.on { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 1px 3px rgba(11, 18, 32, .14); }
+  /* 语种选择与前面的功能键之间加一条淡竖线，分组更清楚 */
+  .bi-lang { margin-left: 2px; padding-left: 8px; border-left: 1px solid var(--divider); }
+  .bi-arrow { opacity: .85; }
+  /* 音量滑杆已滑过的部分用强调色填充（与进度条同语言）：竖向轨道自下而上，靠 --vol 百分比切分 */
+  .vol::-webkit-slider-runnable-track {
+    background: linear-gradient(to top, var(--accent) 0, var(--accent) var(--vol, 0%), var(--track-bg) var(--vol, 0%), var(--track-bg) 100%);
+  }
+  .vol:hover::-webkit-slider-thumb { background: var(--accent-hover); }
+  .vol::-webkit-slider-thumb { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
+
+  /* ── 视觉打磨层（六）：控制条按键边界与时间可读性 ── */
+  /* 胶囊键统一吃卡片描边层：原来的 --divider 在浅色主题下几乎看不见边界，按钮像浮在背景上 */
+  .ct-btn { border-color: var(--card-border); font-weight: 500; }
+  .bi-btn, .bi-sel { border-color: var(--card-border); }
+  .time { transition: color 140ms var(--ease); }
+  .seek-row:hover .time.dim { color: var(--text-1); }
+  .seek-row:hover .time:first-child { color: var(--accent-hover); }
+
+  /* ── 视觉打磨层（七）：竖向音量条热区与滑块手感（仅打磨层覆盖，基础规则保持 18×34） ── */
+  .vol { width: 24px; height: 38px; }
+  .vol::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-left: -5px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+  }
+  :global([data-theme="C"]) .vol::-webkit-slider-thumb { box-shadow: 0 1px 3px rgba(11, 18, 32, .18); }
+  .vol:focus-visible { outline: none; }
+  .vol:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 2px var(--accent);
+  }
+
+  /* ── 视觉打磨层（八）：流信息 / AI 摘要浮条层次 ── */
+  .banner-slot .banner.ai-sum,
+  .banner-slot .banner.stream-info {
+    border-left-width: 3px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+    animation: fh-pv-rise 160ms var(--ease);
+  }
+  :global([data-theme="C"]) .banner-slot .banner.ai-sum,
+  :global([data-theme="C"]) .banner-slot .banner.stream-info {
+    box-shadow: 0 4px 14px rgba(11, 18, 32, .07);
+  }
+  .banner-slot .banner.ai-sum { line-height: 1.55; }
+  @media (prefers-reduced-motion: reduce) {
+    .banner-slot .banner.ai-sum,
+    .banner-slot .banner.stream-info { animation: none; }
+  }
+
+  /* ── 视觉打磨层（九）：媒体库空态卡片 ── */
+  .md-empty {
+    margin: 10px 4px;
+    padding: 18px 14px;
+    border: 1px dashed var(--card-border);
+    border-radius: 10px;
+    background: var(--card-bg-soft);
+    text-align: center;
+    line-height: 1.7;
+  }
+
+  /* ── 视觉打磨层（十）：底部说明/诊断 Sheet 排版 ── */
+  .vsheet-title { display: inline-flex; align-items: center; gap: 8px; }
+  .vsheet-title::before {
+    content: '';
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--accent);
+    flex: none;
+  }
+  .help-sheet .help-kv { gap: 10px 12px; }
+  .help-kv dt {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 56px;
+    justify-self: start;
+    align-self: start;
+    padding: 2px 8px;
+    border: 1px solid var(--divider);
+    border-radius: 999px;
+    background: var(--chip-bg);
+    color: var(--text-1);
+    line-height: 1.7;
+  }
+  .help-kv dd { line-height: 1.7; }
+
+  /* ── 视觉打磨层（十一）：媒体库「本地文件」面板 ── */
+  .md-input { height: 34px; border-color: var(--card-border); border-radius: 8px; }
+  .md-filter { width: 100%; margin-bottom: 6px; box-sizing: border-box; }
+  .md-filter::placeholder { color: var(--text-3); }
+  .md-meta { margin: 0 4px 6px; color: var(--text-3); font-size: var(--fs-11); line-height: 1.4; }
+  .md-recent-head { display: flex; justify-content: flex-end; margin: 0 4px 6px; }
+  .md-clear {
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--fs-11);
+    cursor: pointer;
+    transition: background-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .md-clear:hover { background: var(--row-hover); color: var(--err-fg); }
+  .md-clear.armed { background: var(--err-soft); color: var(--err-fg); font-weight: 600; }
+  .md-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  /* 最近观看：行底细进度条，一眼看出看到哪儿了 */
+  .md-fav .md-row { position: relative; overflow: hidden; }
+  .md-prog-track {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 2px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--track-bg);
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .md-prog-track i { display: block; height: 100%; background: var(--accent); border-radius: 2px; opacity: .85; }
+  /* 进度条悬停/拖动时间气泡 */
+  .seek-tip {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    transform: translateX(-50%);
+    padding: 1px 6px;
+    border: 1px solid var(--divider);
+    border-radius: 4px;
+    background: var(--surface-1);
+    color: var(--text-1);
+    font-size: var(--fs-11);
+    line-height: 1.5;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .32);
+    z-index: 3;
+  }
+  :global([data-theme="C"]) .seek-tip { box-shadow: 0 2px 8px rgba(11, 18, 32, .14); }
+  .md-go { height: 34px; border-radius: 8px; }
+  .md-err { padding: 6px 8px; border-radius: 6px; background: var(--err-soft); }
+  /* 本地条目前置小播放三角：悬停/当前播放时转强调色，与频道行做出区分 */
+  .md-local-list .md-row::before {
+    content: '';
+    flex: none;
+    width: 0;
+    height: 0;
+    border-style: solid;
+    border-width: 4px 0 4px 6px;
+    border-color: transparent transparent transparent var(--text-3);
+    transition: border-color 140ms var(--ease);
+  }
+  .md-local-list .md-row:hover::before,
+  .md-local-list .md-row.on::before { border-left-color: var(--accent); }
 </style>

@@ -222,5 +222,11 @@
   /* ── 视觉打磨层：悬停抬升浮层（保留左侧等级色条） ── */
   .osd { transition: box-shadow 140ms var(--ease); }
   .osd:hover { box-shadow: 0 14px 34px rgba(0, 0, 0, .46); }
+  .osd.critical { box-shadow: 0 10px 28px rgba(0, 0, 0, .38), 0 0 0 1px rgba(255, 92, 92, .18); }
+  .osd.critical:hover { box-shadow: 0 14px 34px rgba(0, 0, 0, .46), 0 0 0 1px rgba(255, 92, 92, .22); }
+  :global([data-theme="C"]) .osd { box-shadow: 0 10px 26px rgba(11, 18, 32, .16); }
+  :global([data-theme="C"]) .osd:hover { box-shadow: 0 14px 32px rgba(11, 18, 32, .20); }
+  :global([data-theme="C"]) .osd.critical { box-shadow: 0 10px 26px rgba(217, 58, 58, .16), 0 0 0 1px rgba(217, 58, 58, .20); }
+  :global([data-theme="C"]) .osd.critical:hover { box-shadow: 0 14px 32px rgba(217, 58, 58, .20), 0 0 0 1px rgba(217, 58, 58, .24); }
   .osd strong { letter-spacing: .01em; }
 </style>

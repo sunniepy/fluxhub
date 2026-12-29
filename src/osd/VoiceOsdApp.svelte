@@ -219,6 +219,11 @@
   .pill.critical .dot {
     background: var(--danger);
   }
+  .pill:not(.sticky):not(.critical) .dot { animation: osd-dot 1.8s ease-in-out infinite; }
+  @keyframes osd-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .55; }
+  }
 
   @keyframes osd-wave {
     0%, 100% { transform: scaleY(0.32); opacity: 0.7; }
@@ -232,5 +237,6 @@
   @media (prefers-reduced-motion: reduce) {
     .pill { animation: none; }
     .waves i { animation: none; transform: scaleY(0.6); }
+    .pill:not(.sticky):not(.critical) .dot { animation: none; }
   }
 </style>

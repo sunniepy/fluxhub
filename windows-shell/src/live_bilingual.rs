@@ -110,6 +110,8 @@ pub struct LiveStats {
     pub discarded: u64,
     /// 注入失败次数（IPC / 写盘）。
     pub sink_errors: u64,
+    /// 最近一批实际使用的源语种（`auto` 模式下的检测/多数票结果，供 UI 展示真实方向）。
+    pub active_from: String,
 }
 
 /// `accept` / `tick` 的可见动作，供单测断言「原文恒真 / 攒批 / 丢弃」。
@@ -270,6 +272,40 @@ impl<T: Translator, S: Sink, E: StateSink> LiveEngine<T, S, E> {
         }
     }
 
+    /// 本批实际源语种：固定语种直接用；`auto` 时统计本批定稿段语种取多数票
+    /// （单段误检不影响整批），段标签缺失时按文本脚本粗判（假名→ja / 谚文→ko /
+    /// 汉字→zh / 拉丁→en）；平票取先出现者，仍无法判断则回退 `en`（兼容历史 en→zh）。
+    fn batch_from(&self, seqs: &[u64]) -> String {
+        if self.from != "auto" {
+            return self.from.clone();
+        }
+        let mut votes: Vec<(String, usize)> = Vec::new();
+        for s in seqs {
+            if let Some(c) = self.cue(*s) {
+                let n = normalize_lang(&c.lang);
+                let cand = if n != "auto" {
+                    Some(n)
+                } else {
+                    infer_lang_from_text(&c.original).map(str::to_string)
+                };
+                if let Some(k) = cand {
+                    if let Some(e) = votes.iter_mut().find(|(l, _)| *l == k) {
+                        e.1 += 1;
+                    } else {
+                        votes.push((k, 1));
+                    }
+                }
+            }
+        }
+        let mut best: Option<(String, usize)> = None;
+        for (lang, count) in votes {
+            if best.as_ref().map(|(_, n)| count > *n).unwrap_or(true) {
+                best = Some((lang, count));
+            }
+        }
+        best.map(|(l, _)| l).unwrap_or_else(|| "en".to_string())
+    }
+
     fn batch_due(&self, now: Instant) -> bool {
         if self.pending.is_empty() {
             return false;
@@ -298,9 +334,24 @@ impl<T: Translator, S: Sink, E: StateSink> LiveEngine<T, S, E> {
             .iter()
             .map(|s| self.cue(*s).map(|c| c.original.clone()).unwrap_or_default())
             .collect();
+        let from = self.batch_from(&seqs);
+        let to = self.to.clone();
+        self.stats.active_from = from.clone();
+        // 源语种与目标一致（例如中文直播译到中文）：不上译轨、不调模型，
+        // 保留原文轨即可，避免同一句原文与译文重复两行。
+        if from == to {
+            self.events.emit(
+                "mt.state",
+                json!({
+                    "phase": "batch", "batch": n, "filled": 0, "degraded": 0, "skipped": n,
+                    "from": from, "to": to, "gen": self.gen
+                }),
+            );
+            return vec![Action::Translated { seqs, filled: 0 }];
+        }
         let results = self
             .translator
-            .translate(&texts, &self.from, &self.to, self.gen);
+            .translate(&texts, &from, &to, self.gen);
         let mut filled = 0usize;
         for (i, seq) in seqs.iter().enumerate() {
             match results.get(i).cloned().unwrap_or(None) {
@@ -336,7 +387,10 @@ impl<T: Translator, S: Sink, E: StateSink> LiveEngine<T, S, E> {
         }
         self.events.emit(
             "mt.state",
-            json!({ "phase": "batch", "batch": n, "filled": filled, "degraded": n - filled, "gen": self.gen }),
+            json!({
+                "phase": "batch", "batch": n, "filled": filled, "degraded": n - filled,
+                "from": from, "to": to, "gen": self.gen
+            }),
         );
         out.push(Action::Translated { seqs, filled });
         out
@@ -667,6 +721,7 @@ static STATS: Mutex<LiveStats> = Mutex::new(LiveStats {
     degraded: 0,
     discarded: 0,
     sink_errors: 0,
+    active_from: String::new(),
 });
 static STATUS: Mutex<Value> = Mutex::new(Value::Null);
 
@@ -678,6 +733,50 @@ fn publish(v: Value) {
 
 fn ass_dir() -> PathBuf {
     fluxhub::shell::crash::state_dir().join("bilingual")
+}
+
+/// 语种参数收敛成短码：`zh-CN` / `zh_CN` / `JA-jp` → `zh` / `ja`；
+/// 空值与 `auto`（含 `detect`）统一返回 `auto`，由每批段的检测语种决定源语言。
+pub fn normalize_lang(raw: &str) -> String {
+    let s = raw.trim().to_ascii_lowercase();
+    let head = s.split(['-', '_']).next().unwrap_or("");
+    match head {
+        "" | "auto" | "detect" => "auto".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// 文本脚本粗判语种：只在段事件缺 `lang` 标签（或标签为 `auto`）时兜底，
+/// 不替代 ASR 的语种检测。假名 → `ja`（日文常夹汉字，先判）；谚文 → `ko`；
+/// 汉字 → `zh`；拉丁字母 → `en`；其它（纯数字/符号）→ `None`。
+pub fn infer_lang_from_text(text: &str) -> Option<&'static str> {
+    let mut has_kana = false;
+    let mut has_hangul = false;
+    let mut has_han = false;
+    let mut has_latin = false;
+    for ch in text.chars() {
+        let c = ch as u32;
+        if (0x3040..=0x30ff).contains(&c) {
+            has_kana = true;
+        } else if (0xac00..=0xd7af).contains(&c) {
+            has_hangul = true;
+        } else if (0x3400..=0x9fff).contains(&c) || (0xf900..=0xfaff).contains(&c) {
+            has_han = true;
+        } else if ch.is_ascii_alphabetic() {
+            has_latin = true;
+        }
+    }
+    if has_kana {
+        Some("ja")
+    } else if has_hangul {
+        Some("ko")
+    } else if has_han {
+        Some("zh")
+    } else if has_latin {
+        Some("en")
+    } else {
+        None
+    }
 }
 
 /// 开一条直播双轨：`sub-add` 独立 ASS 轨 → bump 唯一代次 → 起编排者线程。
@@ -695,16 +794,12 @@ pub fn start(app: &AppHandle, args: &Value) -> Result<Value, String> {
     let ass = dir.join(ASS_FILE_NAME);
     write_ass(&ass, &[]).map_err(|e| format!("初始化直播双语字幕失败：{e}"))?;
 
-    let from = args
-        .get("from")
-        .and_then(Value::as_str)
-        .unwrap_or("en")
-        .to_string();
-    let to = args
-        .get("to")
-        .and_then(Value::as_str)
-        .unwrap_or("zh")
-        .to_string();
+    let from = normalize_lang(args.get("from").and_then(Value::as_str).unwrap_or("en"));
+    // 目标语种不能是 auto：缺省/自动一律收敛到简体中文。
+    let to = match normalize_lang(args.get("to").and_then(Value::as_str).unwrap_or("zh")).as_str() {
+        "auto" => "zh".to_string(),
+        other => other.to_string(),
+    };
     let choice = Choice::parse(
         args.get("backend")
             .and_then(Value::as_str)
@@ -738,6 +833,10 @@ pub fn start(app: &AppHandle, args: &Value) -> Result<Value, String> {
     eng.to = to.clone();
     eng.with_voice(Box::new(QueueVoice));
     eng.with_summary(Box::new(LiveSummarySink));
+    // 新作业从零计数：避免上一轮残留的 translated/activeFrom 在新批到达前被 UI 读到。
+    if let Ok(mut g) = STATS.lock() {
+        *g = LiveStats::default();
+    }
     let bus = live_state::segment_bus();
     let stop_flag = Arc::clone(&stop);
     std::thread::Builder::new()
@@ -851,6 +950,7 @@ pub fn status() -> Value {
         "phase": state.get("phase").and_then(Value::as_str).unwrap_or(if on { "listening" } else { "off" }),
         "from": state.get("from").and_then(Value::as_str).unwrap_or("en"),
         "to": state.get("to").and_then(Value::as_str).unwrap_or("zh"),
+        "activeFrom": stats.active_from,
         "backend": state.get("backend").and_then(Value::as_str).unwrap_or("auto"),
         "batchSize": BATCH_SIZE,
         "batchTimeoutMs": BATCH_TIMEOUT.as_millis() as u64,
@@ -1285,6 +1385,135 @@ mod tests {
         );
         assert!(ev.topics.lock().unwrap().contains(&"mt.state".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 记录实际传入翻译器的 (from, to)，用于校验多语种/自动语种接线。
+    #[derive(Default)]
+    struct RecordingTranslator {
+        dirs: Mutex<Vec<(String, String)>>,
+    }
+    impl Translator for Arc<RecordingTranslator> {
+        fn translate(&self, texts: &[String], from: &str, to: &str, _gen: u64) -> Vec<Option<String>> {
+            self.dirs
+                .lock()
+                .unwrap()
+                .push((from.to_string(), to.to_string()));
+            texts.iter().map(|s| Some(format!("〔译〕{s}"))).collect()
+        }
+    }
+
+    #[test]
+    fn lang_args_normalize_and_batch_auto_uses_segment_lang() {
+        assert_eq!(normalize_lang("zh-CN"), "zh");
+        assert_eq!(normalize_lang("JA_jp"), "ja");
+        assert_eq!(normalize_lang("  "), "auto");
+        assert_eq!(normalize_lang("auto"), "auto");
+
+        let tr = Arc::new(RecordingTranslator::default());
+        let sk = Arc::new(NoGenSink(Mutex::new(Vec::new())));
+        let ev = Arc::new(FakeEvents::default());
+        let mut e = LiveEngine::new(Arc::clone(&tr), sk, ev, 7);
+        e.from = "auto".into();
+        e.to = "zh".into();
+        let t0 = Instant::now();
+        let seg_with_lang = |seq: u64, lang: &str| {
+            live_state::SegmentEvent::segment(
+                7,
+                seq,
+                true,
+                "テスト",
+                lang,
+                seq * 1000,
+                seq * 1000 + 900,
+            )
+        };
+        for seq in 1..=4u64 {
+            e.accept(seg_with_lang(seq, if seq == 1 { "ja-JP" } else { "ja" }), t0);
+        }
+        assert_eq!(
+            tr.dirs.lock().unwrap().as_slice(),
+            &[("ja".to_string(), "zh".to_string())],
+            "auto 源语种取本批多数语种（ja-JP 收敛为 ja）"
+        );
+
+        // 单段误检为 en、其余 3 段为 ja：多数票仍取 ja。
+        let tr4 = Arc::new(RecordingTranslator::default());
+        let sk4 = Arc::new(NoGenSink(Mutex::new(Vec::new())));
+        let ev4 = Arc::new(FakeEvents::default());
+        let mut e4 = LiveEngine::new(Arc::clone(&tr4), sk4, ev4, 10);
+        e4.from = "auto".into();
+        e4.to = "zh".into();
+        for seq in 1..=4u64 {
+            let ev = live_state::SegmentEvent::segment(
+                10,
+                seq,
+                true,
+                "テスト",
+                if seq == 1 { "en" } else { "ja" },
+                seq * 1000,
+                seq * 1000 + 900,
+            );
+            e4.accept(ev, t0);
+        }
+        assert_eq!(
+            tr4.dirs.lock().unwrap().as_slice(),
+            &[("ja".to_string(), "zh".to_string())],
+            "auto 批内单段误检不影响多数票"
+        );
+        assert_eq!(e.stats.translated, 4);
+
+        // 源语种与目标一致（中文直播译到中文）：跳过翻译，不调模型、不出重复译文。
+        let tr2 = Arc::new(RecordingTranslator::default());
+        let sk2 = Arc::new(NoGenSink(Mutex::new(Vec::new())));
+        let ev2 = Arc::new(FakeEvents::default());
+        let mut e2 = LiveEngine::new(Arc::clone(&tr2), sk2, ev2, 8);
+        e2.from = "auto".into();
+        e2.to = "zh".into();
+        for seq in 1..=4u64 {
+            let ev = live_state::SegmentEvent::segment(
+                8,
+                seq,
+                true,
+                "你好",
+                "zh-CN",
+                seq * 1000,
+                seq * 1000 + 900,
+            );
+            e2.accept(ev, t0);
+        }
+        assert!(tr2.dirs.lock().unwrap().is_empty(), "同语种不调翻译");
+        assert_eq!(e2.stats.translated, 0);
+
+        // 段事件缺 lang 标签时：按文本脚本兜底判断源语种（假名→ja / 谚文→ko / 汉字→zh）。
+        assert_eq!(infer_lang_from_text("今日はいい天気ですね"), Some("ja"));
+        assert_eq!(infer_lang_from_text("안녕하세요 반갑습니다"), Some("ko"));
+        assert_eq!(infer_lang_from_text("今天天气不错"), Some("zh"));
+        assert_eq!(infer_lang_from_text("Hello world"), Some("en"));
+        assert_eq!(infer_lang_from_text("12345 !!!"), None);
+
+        let tr3 = Arc::new(RecordingTranslator::default());
+        let sk3 = Arc::new(NoGenSink(Mutex::new(Vec::new())));
+        let ev3 = Arc::new(FakeEvents::default());
+        let mut e3 = LiveEngine::new(Arc::clone(&tr3), sk3, ev3, 9);
+        e3.from = "auto".into();
+        e3.to = "zh".into();
+        for seq in 1..=4u64 {
+            let ev = live_state::SegmentEvent::segment(
+                9,
+                seq,
+                true,
+                "こんにちは",
+                "",
+                seq * 1000,
+                seq * 1000 + 900,
+            );
+            e3.accept(ev, t0);
+        }
+        assert_eq!(
+            tr3.dirs.lock().unwrap().as_slice(),
+            &[("ja".to_string(), "zh".to_string())],
+            "缺 lang 标签时按假名文本兜底为 ja"
+        );
     }
 
     #[test]

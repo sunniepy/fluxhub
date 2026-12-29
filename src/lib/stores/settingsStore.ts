@@ -24,6 +24,12 @@ export type PlayMode = 'embedded' | 'external';
 export type ReaderTheme = 'warm' | 'night';
 /** 翻译后端选择（§9.4）：auto 才允许本地/在线互为兜底，force 失败直接降级。 */
 export type TranslationBackend = 'auto' | 'local' | 'online';
+/** 直播双轨源语种：auto = 按每批 ASR 检测语种自动判定（缺标签回退 en）。 */
+export type LiveSourceLang = 'auto' | 'en' | 'ja' | 'ko' | 'zh' | 'fr' | 'de' | 'es';
+/** 直播双轨目标语种：统一译到目标语言（默认简体中文）。 */
+export type LiveTargetLang = 'zh' | 'en' | 'ja' | 'ko';
+export const LIVE_SOURCE_LANGS: readonly LiveSourceLang[] = ['auto', 'en', 'ja', 'ko', 'zh', 'fr', 'de', 'es'];
+export const LIVE_TARGET_LANGS: readonly LiveTargetLang[] = ['zh', 'en', 'ja', 'ko'];
 
 export interface AppSettings {
   v: 1;
@@ -72,6 +78,10 @@ export interface AppSettings {
   /** §9.4：应用设置里的翻译后端；宿主 `translation_route` / `live_bilingual_start` 读它。 */
   translation: {
     backend: TranslationBackend;
+    /** 直播双轨源语种（auto = 自动检测）；宿主 live_bilingual_start 收 from。 */
+    liveFrom: LiveSourceLang;
+    /** 直播双轨目标语种；宿主 live_bilingual_start 收 to。 */
+    liveTo: LiveTargetLang;
   };
   /** P0-1：云端 AI 独立开关（默认 false，与 translation.backend 解耦）；关闭时全部非回环 AI 外发降级本地。 */
   ai: {
@@ -129,7 +139,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   playback: { mode: 'embedded', hwdec: 'auto', resume: true, volume: 100, relay: false },
   reader: { theme: 'warm', fontScale: 1 },
   privacy: { telemetry: false, logLevel: 'warn' },
-  translation: { backend: 'auto' },
+  translation: { backend: 'auto', liveFrom: 'auto', liveTo: 'zh' },
   ai: { cloudEnabled: false },
   playlist: { recents: [] },
   voice: {
@@ -336,6 +346,8 @@ function sanitize(raw: unknown): AppSettings {
     translation: {
       ...merged.translation,
       backend: pick(merged.translation.backend, ['auto', 'local', 'online'] as const, 'auto'),
+      liveFrom: pick(merged.translation.liveFrom, LIVE_SOURCE_LANGS, 'auto'),
+      liveTo: pick(merged.translation.liveTo, LIVE_TARGET_LANGS, 'zh'),
     },
     ai: {
       ...merged.ai,

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { findPetVoiceClip } from './voicePack';
 
   type PetState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'happy' | 'error' | 'sleeping' | 'dragging' | 'busy';
   type Bubble = { text: string; detail: string; critical: boolean; eventKey?: string; force?: boolean };
@@ -73,6 +74,9 @@
   let bodyEl: HTMLDivElement | undefined = $state();
   let bubbleEl: HTMLDivElement | undefined = $state();
   let menuEl: HTMLDivElement | undefined = $state();
+
+  const TONE_ORDER: VoiceTone[] = ['soft', 'child'];
+  const TONE_LABEL: Record<VoiceTone, string> = { soft: '柔声', child: '童声' };
 
   let stateTimer: ReturnType<typeof setTimeout> | undefined;
   let bubbleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -301,10 +305,23 @@
     }
   }
 
+  let packAudio: HTMLAudioElement | null = null;
+
+  function stopPackAudio() {
+    if (!packAudio) return;
+    try {
+      packAudio.pause();
+    } catch {
+      void 0;
+    }
+    packAudio = null;
+  }
+
   /** 停掉正在念的短句（静音、或被主壳播报让位时调用）。 */
   function stopAloud() {
     speakSeq++;
     talking = false;
+    stopPackAudio();
     try {
       synth?.cancel();
     } catch {
@@ -342,12 +359,109 @@
     return best;
   }
 
-  /** 念一段提示：按事件语气分句（正文 + 情绪短尾）排队交给本地系统语音；已静音/无语音能力时静默返回 false。 */
+  /** 播一段音频（语音包或宿主合成的 wav）：失败/被自动播放策略拦截时走 fallback。 */
+  function playAudioClip(
+    clip: string,
+    clipped: string,
+    tag: string,
+    source: 'pack' | 'neural',
+    seq: number,
+    fallback: () => void,
+  ): boolean {
+    try {
+      synth?.cancel();
+    } catch {
+      void 0;
+    }
+    let audio: HTMLAudioElement;
+    try {
+      audio = new Audio(clip);
+    } catch {
+      return false;
+    }
+    packAudio = audio;
+    let fellBack = false;
+    const fail = () => {
+      if (fellBack) return;
+      fellBack = true;
+      if (packAudio === audio) packAudio = null;
+      if (seq === speakSeq) fallback();
+    };
+    audio.onplay = () => {
+      if (seq !== speakSeq) return;
+      talking = true;
+      petLog(`voice ${source} tag=${tag} chars=${clipped.length} tone=${voiceTone}`);
+    };
+    audio.onended = () => {
+      if (seq !== speakSeq) return;
+      talking = false;
+      if (packAudio === audio) packAudio = null;
+      petLog(`voice ${source} end tag=${tag}`);
+    };
+    audio.onerror = fail;
+    try {
+      const p = audio.play();
+      if (p && typeof p.catch === 'function') p.catch(fail);
+    } catch {
+      fail();
+    }
+    return true;
+  }
+
+  /** 播本地预合成短句（voicePack.ts）；播不了（自动播放被拦 / 解码失败）返回 false 交给后续回落。 */
+  function speakPack(clip: string, clipped: string, tag: string): boolean {
+    const seq = ++speakSeq;
+    stopPackAudio();
+    return playAudioClip(clip, clipped, tag, 'pack', seq, () => speakWithSynth(clipped, tag));
+  }
+
+  /** 离线神经 TTS（VITS aishell3）：宿主同步合成 wav 回传；合成期间占住序号，过期结果直接丢弃。 */
+  function speakNeural(text: string, clipped: string, tag: string): boolean {
+    if (!voiceOn) return false;
+    const seq = ++speakSeq;
+    stopPackAudio();
+    try {
+      synth?.cancel();
+    } catch {
+      void 0;
+    }
+    talking = false;
+    void invoke<{ ok?: boolean; audio?: string; code?: string; cached?: boolean }>('pet_tts_synth', {
+      text,
+      tone: voiceTone,
+    })
+      .then((r) => {
+        if (seq !== speakSeq) return;
+        if (r && r.ok && typeof r.audio === 'string' && r.audio.startsWith('data:audio/')) {
+          petLog(`voice neural synth tag=${tag} chars=${clipped.length} cached=${r.cached ? 1 : 0}`);
+          playAudioClip(r.audio, clipped, tag, 'neural', seq, () => speakWithSynth(clipped, tag));
+        } else {
+          petLog(`voice neural miss tag=${tag} code=${r?.code || 'none'}`);
+          speakWithSynth(clipped, tag);
+        }
+      })
+      .catch(() => {
+        if (seq !== speakSeq) return;
+        petLog(`voice neural error tag=${tag}`);
+        speakWithSynth(clipped, tag);
+      });
+    return true;
+  }
+
+  /** 念一段提示：优先短句语音包 → 离线神经 TTS（aishell3）→ 系统 Web Speech 兜底。 */
   function speakAloud(text: string, tag = ''): boolean {
-    if (!voiceOn || !synth) return false;
+    if (!voiceOn) return false;
     const body = text.replace(/\s+/g, ' ').trim();
     if (!body) return false;
     const clipped = body.length > MAX_SPEAK_CHARS ? body.slice(0, MAX_SPEAK_CHARS) : body;
+    const clip = findPetVoiceClip(body, voiceTone);
+    if (clip && speakPack(clip, clipped, tag)) return true;
+    return speakNeural(clipped, clipped, tag);
+  }
+
+  /** 系统语音回落：按事件语气分句（正文 + 情绪短尾）排队交给 Web Speech；无语音能力时静默返回 false。 */
+  function speakWithSynth(clipped: string, tag: string): boolean {
+    if (!voiceOn || !synth) return false;
     const style: VoiceStyle = VOICE_TONES[voiceTone][tag] ?? VOICE_FALLBACK[voiceTone];
     const parts: { text: string; rate: number; pitch: number; volume: number; final: boolean }[] = [
       { text: clipped, rate: style.rate, pitch: style.pitch, volume: style.volume, final: !style.tail },
@@ -773,8 +887,23 @@
     const next = !voiceOn;
     voiceOn = next;
     menuOpen = false;
-    if (!next) stopAloud();
+    if (next) speakAloud('嗯哼，果果又能说话啦～', 'menu.voice');
+    else stopAloud();
+    showBubble(next ? '语音提示已开启' : '语音提示已关闭', '', false, 'pet.voice', true);
     void invoke('pet_set_voice', { enabled: next }).catch(() => {});
+    void tick().then(reportHits);
+  }
+
+  /** 音色（右键菜单）：柔声 ↔ 童声；与设置页共用 pet_set_voice_tone，写 pet.json 并广播 sys.voiceTone。 */
+  function menuTone() {
+    const next = TONE_ORDER[(TONE_ORDER.indexOf(voiceTone) + 1) % TONE_ORDER.length];
+    voiceTone = next;
+    menuOpen = false;
+    void invoke('pet_set_voice_tone', { tone: next }).catch(() => {});
+    // 即时反馈：用新音色念一句样例，并弹气泡提示（静音/关闭气泡时各自守住开关）。
+    if (voiceOn) speakAloud(`音色换成${TONE_LABEL[next]}啦～`, 'menu.tone');
+    showBubble(`音色已切换为${TONE_LABEL[next]}`, '', false, 'pet.tone', true);
+    petLog(`voice tone menu ${next}`);
     void tick().then(reportHits);
   }
 
@@ -884,6 +1013,16 @@
     })();
     const onResize = () => void tick().then(reportHits);
     window.addEventListener('resize', onResize);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (menuOpen) {
+        menuOpen = false;
+        void tick().then(reportHits);
+      } else if (bubble && !bubble.critical) {
+        finishBubble();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     // 预热本机音色列表（WebView2 首次 getVoices() 可能为空，voiceschanged 后再取即稳定）。
     warmVoices();
     if (synth && typeof synth.addEventListener === 'function') {
@@ -891,6 +1030,7 @@
     }
     return () => {
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown);
       if (synth && typeof synth.removeEventListener === 'function') {
         synth.removeEventListener('voiceschanged', warmVoices);
       }
@@ -933,7 +1073,13 @@
 
 <div class="stage" data-skin={skin} style="--pet-scale:{petScale}; --pet-h:{petH}px">
   {#if bubble}
-    <div bind:this={bubbleEl} class="bubble" class:critical={bubble.critical}>
+    <div
+      bind:this={bubbleEl}
+      class="bubble"
+      class:critical={bubble.critical}
+      class:clickable={!bubble.critical}
+      onclick={() => { if (!bubble.critical) finishBubble(); }}
+    >
       <div class="bubble-main">
         <div class="bubble-text">{bubble.text}</div>
         {#if bubble.detail}<div class="bubble-detail">{bubble.detail}</div>{/if}
@@ -1245,6 +1391,10 @@
         <span>{voiceOn ? '关闭语音提示' : '开启语音提示'}</span>
         <kbd class="menu-key">Ctrl+Alt+V</kbd>
       </button>
+      <button class="menu-row" onclick={menuTone}>
+        <span>音色：{TONE_LABEL[voiceTone]}</span>
+        <span class="menu-key">切换</span>
+      </button>
       <button class="menu-row" onclick={menuBubble}>
         <span>{bubbleOn ? '关闭气泡提示' : '开启气泡提示'}</span>
         <kbd class="menu-key">Ctrl+Alt+B</kbd>
@@ -1461,14 +1611,17 @@
   }
   .menu {
     position: absolute; left: 50%; bottom: calc(4px + var(--pet-h, 176px) * 0.14); width: 212px; padding: 5px; box-sizing: border-box;
+    max-height: calc(100% - 8px); overflow-y: auto;
     transform: translateX(-50%);
     display: flex; flex-direction: column; gap: 1px;
     background: var(--bubble-bg); color: var(--bubble-fg); border: 0.5px solid rgba(0, 0, 0, 0.14);
     border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   }
+  .menu::-webkit-scrollbar { width: 5px; }
+  .menu::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.35); border-radius: 3px; }
   .menu button {
     appearance: none; border: 0; background: transparent; color: inherit; text-align: left;
-    font: inherit; font-size: 12px; line-height: 1.25; padding: 5px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+    font: inherit; font-size: 12px; line-height: 1.25; padding: 4px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap;
   }
   .menu button:hover { background: rgba(127, 127, 127, 0.16); }
   .menu button.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1482,6 +1635,7 @@
   .bubble.critical {
     box-shadow: 0 8px 22px rgba(214, 69, 69, 0.26), 0 1px 2px rgba(10, 20, 30, 0.14);
   }
+  .bubble.clickable { cursor: pointer; }
   .bubble-x {
     display: inline-flex; align-items: center; justify-content: center;
     transition: background 140ms ease-out, color 140ms ease-out;
@@ -1505,9 +1659,17 @@
   }
   .menu button:hover { background: rgba(127, 127, 127, 0.18); }
   .menu button:focus-visible { outline: 2px solid var(--pet); outline-offset: -2px; }
+  .menu button:nth-last-child(2) { position: relative; margin-top: 4px; }
+  .menu button:nth-last-child(2)::before {
+    content: ''; position: absolute; left: 6px; right: 6px; top: -3px; height: 1px;
+    background: rgba(127, 127, 127, 0.22);
+  }
+  .menu button:last-child { color: var(--danger); }
+  .menu button:last-child:hover { background: rgba(214, 69, 69, 0.14); }
   @media (prefers-reduced-motion: reduce) {
     .pet svg, .pet.walking svg, .antenna, .antenna .wave, .antenna .halo, .eyes, .eye-star, .mouth-speak, .zzz, .sweat, .spark, .sound path, .task-ring .ring-fill, .acc-bow, .acc-crown, .crown-gem, .scarf-tail, .cape-side, .hand, .pet.walking .acc-bow, .pet.walking .acc-crown, .pet.walking .scarf-tail, .pet.walking .cape-side, .pet.walking .hand, .state-happy .hand, .bubble, .menu { animation: none; }
     .rig { transition: none; }
+    .pet.walking .hand, .state-happy .hand { animation: none; }
     .sound path { opacity: 0.85; }
     .zzz { opacity: 0.6; }
   }

@@ -466,6 +466,23 @@
     { v: 'local', label: '仅本地' },
     { v: 'online', label: '仅在线' },
   ] as const;
+  /** 直播双轨源语种：auto = 按 ASR 段检测语种自动判定；其余为固定语种。 */
+  const LIVE_FROM_OPTIONS = [
+    { v: 'auto', label: '自动检测' },
+    { v: 'en', label: '英语' },
+    { v: 'ja', label: '日语' },
+    { v: 'ko', label: '韩语' },
+    { v: 'zh', label: '中文' },
+    { v: 'fr', label: '法语' },
+    { v: 'de', label: '德语' },
+    { v: 'es', label: '西班牙语' },
+  ] as const;
+  const LIVE_TO_OPTIONS = [
+    { v: 'zh', label: '简体中文' },
+    { v: 'en', label: '英语' },
+    { v: 'ja', label: '日语' },
+    { v: 'ko', label: '韩语' },
+  ] as const;
 
   const VOICE_PRESETS = [
     { v: 'severe', label: '仅严重' },
@@ -659,9 +676,16 @@
     probeErr = '';
     probeResult = '';
     try {
+      const from = $settings.translation.liveFrom === 'auto' ? 'en' : $settings.translation.liveFrom;
       const r = await bridge.sendCommand<{
         texts?: string[]; backend?: string; degraded?: boolean; cached?: number; time?: number;
-      }>('translation_route', { text, backend: $settings.translation.backend, scene: 'live' });
+      }>('translation_route', {
+        text,
+        from,
+        to: $settings.translation.liveTo,
+        backend: $settings.translation.backend,
+        scene: 'live',
+      });
       const first = Array.isArray(r?.texts) ? (r.texts[0] ?? '') : '';
       probeResult = `${first || '（无译文）'} · ${r?.backend ?? '—'} · ${r?.time ?? 0}ms`
         + `${r?.degraded ? ' · 降级保留原文' : ''}${r?.cached ? ' · 缓存命中' : ''}`;
@@ -781,7 +805,13 @@
         cached?: number;
         time?: number;
         attempts?: string[];
-      }>('translation_route', { text, backend: 'online', scene: 'live' });
+      }>('translation_route', {
+        text,
+        from: $settings.translation.liveFrom === 'auto' ? 'en' : $settings.translation.liveFrom,
+        to: $settings.translation.liveTo,
+        backend: 'online',
+        scene: 'live',
+      });
       const first = r?.texts?.[0] ?? '';
       if (r?.degraded) {
         onlineErr = `在线试译未成功（${(r?.attempts ?? []).join('、') || '降级保留原文'}）；请检查 Key、端点与联网`;
@@ -1828,6 +1858,38 @@
       <p class="note">自动：直播本地优先、电影在线优先，失败互为兜底；仅本地 / 仅在线为强制通道，失败降级保留原文。切换后端即换缓存键，不串译文。</p>
     </div>
 
+    <div class="field row" data-key="translation.liveFrom">
+      <div>
+        <span class="label" id="lbl-live-from">直播双轨源语种</span>
+        <p class="note">自动检测：按每批语音识别出的语种决定源语言（缺标签回退英语）；也可手动指定英语 / 日语 / 韩语等。源语种与目标语种相同时自动跳过翻译，不重复上屏。</p>
+      </div>
+      <select
+        aria-labelledby="lbl-live-from"
+        value={$settings.translation.liveFrom}
+        onchange={(e) => setSettings({ translation: { liveFrom: e.currentTarget.value as AppSettings['translation']['liveFrom'] } })}
+      >
+        {#each LIVE_FROM_OPTIONS as l (l.v)}
+          <option value={l.v}>{l.label}</option>
+        {/each}
+      </select>
+    </div>
+
+    <div class="field row" data-key="translation.liveTo">
+      <div>
+        <span class="label" id="lbl-live-to">直播双轨目标语种</span>
+        <p class="note">直播双轨与声音翻译的目标语言；本地 8080 Qwen3-4B 与在线翻译通道共用同一套语种提示词，切换后新开的双轨生效。</p>
+      </div>
+      <select
+        aria-labelledby="lbl-live-to"
+        value={$settings.translation.liveTo}
+        onchange={(e) => setSettings({ translation: { liveTo: e.currentTarget.value as AppSettings['translation']['liveTo'] } })}
+      >
+        {#each LIVE_TO_OPTIONS as l (l.v)}
+          <option value={l.v}>{l.label}</option>
+        {/each}
+      </select>
+    </div>
+
     <div class="field">
       <span class="label" id="lbl-probe">试译（translation_route）</span>
       <div class="probe-row">
@@ -2480,4 +2542,5 @@
   .foot .danger { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
   .foot .danger:hover { box-shadow: 0 0 0 3px var(--err-soft); }
   .op-note { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  :global([data-theme="C"]) .op-note { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
 </style>

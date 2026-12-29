@@ -360,9 +360,9 @@
     height: 30px;
     min-width: 72px;
     max-width: 118px;
-    padding: 0 7px;
+    padding: 0 10px;
     border: 1px solid var(--btn-border);
-    border-radius: 8px;
+    border-radius: 999px;
     background: var(--btn-bg);
     color: var(--text-1);
     font-family: inherit;
@@ -426,7 +426,7 @@
     overflow-y: auto;
     background: var(--card-bg); /* 实底，不靠 backdrop-filter 分层 */
     border: 1px solid var(--btn-border);
-    border-radius: 8px;
+    border-radius: 10px;
     box-shadow: 0 10px 28px rgba(0, 0, 0, .55);
     animation: pop-in var(--dur-f) var(--ease);
   }

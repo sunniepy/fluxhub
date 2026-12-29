@@ -20,5 +20,6 @@ commands.allow = [
   "pet_set_skin",
   "pet_set_accessory",
   "pet_set_walk",
+  "pet_tts_synth",
   "pet_log"
 ]

@@ -6,6 +6,7 @@
 //! 拖拽吸附/位置记忆、单实例、托盘、开机自启、右键菜单命令。
 
 mod ipc;
+mod tts;
 #[path = "../../shared/pet_pipe.rs"]
 mod pet_pipe;
 
@@ -1210,6 +1211,14 @@ fn pet_set_visible(app: tauri::AppHandle, visible: bool) -> Value {
     json!({ "ok": true, "visible": visible })
 }
 
+/// 桌宠离线神经 TTS（VITS aishell3）：动态文案合成 wav 回 data URI；失败由前端回落系统语音。
+#[tauri::command]
+async fn pet_tts_synth(text: String, tone: String) -> Value {
+    tauri::async_runtime::spawn_blocking(move || tts::synth(&text, &tone))
+        .await
+        .unwrap_or_else(|e| json!({ "ok": false, "code": format!("join: {e}") }))
+}
+
 /// 页面日志桥（只写短文本）：把前端语音开始/结束/失败落到 pet.log，便于真机核对。
 #[tauri::command]
 fn pet_log(msg: String) -> Value {
@@ -1499,6 +1508,7 @@ fn main() {
             pet_set_skin,
             pet_set_accessory,
             pet_set_walk,
+            pet_tts_synth,
             pet_log
         ])
         .build(tauri::generate_context!())

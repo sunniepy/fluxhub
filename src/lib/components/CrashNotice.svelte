@@ -140,6 +140,8 @@
   /* ── 视觉打磨层：横幅层次与关闭按钮反馈 ── */
   .crash { box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
   .mark { box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+  :global([data-theme="C"]) .crash { box-shadow: 0 1px 3px rgba(11, 18, 32, .08); }
+  :global([data-theme="C"]) .mark { box-shadow: 0 1px 2px rgba(11, 18, 32, .12); }
   .tag { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
   .close {
     transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);

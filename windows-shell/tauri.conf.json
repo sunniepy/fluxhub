@@ -38,6 +38,12 @@
       "../tools/mpv/mpv.exe": "tools/mpv/mpv.exe",
       "../tools/mpv/d3dcompiler_43.dll": "tools/mpv/d3dcompiler_43.dll",
       "../tools/ffmpeg/ffmpeg.exe": "tools/ffmpeg/ffmpeg.exe",
+      "../tools/pet-tts/sherpa-onnx-offline-tts.exe": "tools/pet-tts/sherpa-onnx-offline-tts.exe",
+      "../tools/pet-tts/onnxruntime.dll": "tools/pet-tts/onnxruntime.dll",
+      "../tools/pet-tts/onnxruntime_providers_shared.dll": "tools/pet-tts/onnxruntime_providers_shared.dll",
+      "../tools/pet-tts/model.onnx": "tools/pet-tts/model.onnx",
+      "../tools/pet-tts/lexicon.txt": "tools/pet-tts/lexicon.txt",
+      "../tools/pet-tts/tokens.txt": "tools/pet-tts/tokens.txt",
       "../pet-shell/target/release/fluxhub-pet.exe": "fluxhub-pet.exe"
     },
     "windows": {

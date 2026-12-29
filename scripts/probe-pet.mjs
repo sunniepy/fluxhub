@@ -349,7 +349,7 @@ check('v0.12 talk memory: pet remembers last 3 rounds with idle TTL and feeds pr
 );
 
 // 权限清单必须与 #[tauri::command] 函数逐一对应（Tauri 2 没授权就没有 IPC）。
-const cmdFns = [...mainRs.matchAll(/#\[tauri::command\][\s\S]{0,80}?\nfn (\w+)/g)].map((m) => m[1]).sort();
+const cmdFns = [...mainRs.matchAll(/#\[tauri::command\][\s\S]{0,80}?\n(?:async )?fn (\w+)/g)].map((m) => m[1]).sort();
 const allowBlock = petToml.slice(petToml.indexOf('commands.allow'), petToml.indexOf(']', petToml.indexOf('commands.allow')));
 const allowed = [...allowBlock.matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
 check('pet permissions allow-list equals #[tauri::command] functions',

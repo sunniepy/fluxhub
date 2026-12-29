@@ -510,4 +510,5 @@
   }
   .dl-x:hover { background: var(--surface-2); }
   .banner.err { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  :global([data-theme="C"]) .banner.err { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
 </style>

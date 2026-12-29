@@ -39,8 +39,12 @@ pub struct CloudCfg {
     pub allow_private: bool,
 }
 
+/// 语种短码 → 英文全称（给模型提示词用）：大小写不敏感，并兼容带地区后缀
+/// 的标签（`ja-JP` / `en-US` / `zh-CN` 等，ASR 段事件里常见）；未收录的原样返回。
 fn lang_name(code: &str) -> &str {
-    match code {
+    let norm = code.trim();
+    let lower = norm.to_ascii_lowercase();
+    match lower.as_str() {
         "zh" | "zh-cn" | "zh-hans" => "Simplified Chinese",
         "zh-tw" | "zh-hant" => "Traditional Chinese",
         "en" => "English",
@@ -49,7 +53,16 @@ fn lang_name(code: &str) -> &str {
         "fr" => "French",
         "de" => "German",
         "es" => "Spanish",
-        other => other,
+        _ => match lower.split(['-', '_']).next().unwrap_or("") {
+            "zh" => "Simplified Chinese",
+            "en" => "English",
+            "ja" => "Japanese",
+            "ko" => "Korean",
+            "fr" => "French",
+            "de" => "German",
+            "es" => "Spanish",
+            _ => norm,
+        },
     }
 }
 
@@ -746,6 +759,16 @@ pub fn subtitle_query(args: &Value) -> Option<Result<Value, String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lang_name_handles_case_and_region_suffix() {
+        assert_eq!(lang_name("ja-JP"), "Japanese");
+        assert_eq!(lang_name("KO_kr"), "Korean");
+        assert_eq!(lang_name("en-US"), "English");
+        assert_eq!(lang_name("zh-CN"), "Simplified Chinese");
+        assert_eq!(lang_name("zh-TW"), "Traditional Chinese");
+        assert_eq!(lang_name("pt-BR"), "pt-BR");
+    }
 
     /// 测试 mock 用：完整读一个 HTTP 请求（头部 + Content-Length 正文）。
     /// WinHTTP 常把头部与正文分两段发；只 read 一次会在并发负载下偶发读到半截，

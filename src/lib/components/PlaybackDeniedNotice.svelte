@@ -59,8 +59,13 @@
   .close { padding: 6px 9px; border-color: var(--card-border-strong); color: var(--fg-2); }
 
   /* ── 视觉打磨层：提示条层次与按钮反馈 ── */
-  .denied { box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+  .denied {
+    border-left-width: 4px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .14);
+  }
   .mark { box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
+  :global([data-theme="C"]) .denied { box-shadow: 0 1px 3px rgba(11, 18, 32, .08); }
+  :global([data-theme="C"]) .mark { box-shadow: 0 1px 2px rgba(11, 18, 32, .12); }
   .go, .close {
     transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
   }

@@ -2064,4 +2064,6 @@
   .d-disclosure summary:hover { color: var(--accent); }
   .perm-full li, .refs li { transition: border-color 140ms var(--ease), background-color 140ms var(--ease); }
   .cfg-msg { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+  :global([data-theme="C"]) .cfg-msg { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  :global([data-theme="C"]) .primary:hover:not(:disabled) { box-shadow: 0 3px 10px rgba(11, 18, 32, .12); }
 </style>

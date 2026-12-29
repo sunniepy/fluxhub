@@ -31,6 +31,7 @@
 # 本地下载的运行时二进制（单文件超 GitHub 100MB 限制）
 /tools/mpv/
 /tools/ffmpeg/
+/tools/pet-tts/
 
 # build/ 只保留可重建的插件仓库包（build/fxp），测试素材与探针产物不入库
 /build/*

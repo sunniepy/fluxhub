@@ -440,10 +440,13 @@ pub fn cache_key_task(
         h.update(task.as_bytes());
         h.update([0x1f]);
     }
+    // 语种码先收敛成短码（ja-JP / KO_kr → ja / ko）：同一种语言不因标签写法不同而分裂缓存桶。
+    let from_n = crate::live_bilingual::normalize_lang(from);
+    let to_n = crate::live_bilingual::normalize_lang(to);
     for part in [
         crate::asr::norm_for_cache(text).as_str(),
-        from,
-        to,
+        from_n.as_str(),
+        to_n.as_str(),
         cfg.provider.as_str(),
         cfg.model.as_str(),
         cfg.endpoint.trim(),
