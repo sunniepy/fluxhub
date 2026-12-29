@@ -139,6 +139,9 @@ pub(crate) struct Snapshot {
     pub eof: bool,
     pub hwdec: Option<String>,
     pub vo: Option<String>,
+    /// 当前音频输出后端（mpv `ao` 属性）。为空时表示还没起播；`null` 表示没有可用输出
+    /// （此时视频照放但没有声音，页面据此如实提示，而不是让用户猜）。
+    pub ao: Option<String>,
     pub dropped: i64,
     pub tracks: Vec<TrackInfo>,
     /// 当前倍速（mpv `speed` 属性；0 表示尚未上报，前端按 1× 显示）。
@@ -166,6 +169,7 @@ impl Default for Snapshot {
             eof: false,
             hwdec: None,
             vo: None,
+            ao: None,
             dropped: 0,
             tracks: Vec::new(),
             speed: 0.0,
@@ -198,6 +202,7 @@ impl Snapshot {
                 "fps": self.fps,
                 "video_codec": self.video_codec,
                 "audio_codec": self.audio_codec,
+                "ao": self.ao,
                 "cache_seconds": self.cache_seconds,
             },
             "tracks": self.tracks.iter().map(|t| json!({

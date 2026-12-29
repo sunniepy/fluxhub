@@ -39,6 +39,11 @@
   /* 强调色淡底 / 描边：三主题显式 rgba，替代旧 WebKit 不吃的 color-mix()。 */
   --accent-soft: rgba(66, 133, 244, .18);
   --accent-edge: rgba(66, 133, 244, .45);
+  /* OSD 表面（遥控 OSD / 调台浮层 / 音量与静音回显共用一套）：底色与描边走语义令牌，
+     阴影按主题深浅分档。浮层不再各写一套 hex/rgba，浅色主题也不会出现「描边看不见」。 */
+  --osd-radius: 12px;
+  --osd-shadow: 0 10px 28px rgba(0, 0, 0, .38);
+  --osd-shadow-hover: 0 14px 34px rgba(0, 0, 0, .46);
 
   --ok-soft: rgba(92, 224, 154, .12);
   --warn-soft: rgba(224, 180, 92, .14);
@@ -70,6 +75,9 @@
   --track-bg: var(--surface-3);
   --accent-soft: rgba(224, 164, 88, .18);
   --accent-edge: rgba(224, 164, 88, .45);
+  --osd-radius: 12px;
+  --osd-shadow: 0 10px 28px rgba(0, 0, 0, .38);
+  --osd-shadow-hover: 0 14px 34px rgba(0, 0, 0, .46);
 
   --ok-soft: rgba(134, 199, 122, .14);
   --warn-soft: rgba(217, 143, 62, .16);
@@ -103,6 +111,10 @@
   --track-bg: var(--surface-3);
   --accent-soft: rgba(37, 99, 235, .16);
   --accent-edge: rgba(37, 99, 235, .45);
+  /* 浅色主题的浮层投影要更淡、更散：深色阴影在浅底上会像脏边。 */
+  --osd-radius: 12px;
+  --osd-shadow: 0 10px 26px rgba(11, 18, 32, .16);
+  --osd-shadow-hover: 0 14px 32px rgba(11, 18, 32, .20);
 
   --ok-soft: rgba(27, 158, 99, .09);
   --warn-soft: rgba(179, 122, 24, .11);
@@ -119,6 +131,10 @@
    不随主题变——浅色主题把衬底调成米色会「漏光」，且与播放器自身的黑边不一致。 */
 :root {
   --video-void: #000000;
+  /* OSD 表面（三主题同一套语义；底/边引用主题令牌，阴影在各主题块里分档）：
+     遥控 OSD、调台浮层、音量/静音回显都用它，浮层不再各自写底色与描边。 */
+  --osd-bg: var(--surface-2);
+  --osd-border: var(--card-border-strong);
 }
 
 /* ── 1.5 字号刻度（§7A.2 四级层级 / §856 五档断点 / §626 整体放大）─────────
@@ -373,6 +389,28 @@ small { font-size: var(--fs-11); }
 .v-banner.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok-fg); }
 .v-banner.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-fg); }
 .v-banner.err { background: var(--err-soft); border-color: transparent; color: var(--err-fg); }
+/* 语义提示条统一走「左侧 3px 等级色条」：与 OSD、AI 摘要浮条同一套识别语言，
+   全透明描边下也能一眼分出 ok / warn / err（浅色主题尤其需要）。 */
+.v-banner.ok,
+.v-banner.warn,
+.v-banner.err {
+  border-left: 3px solid currentColor;
+}
+
+/* 空态卡（列表/抽屉/面板没有内容时）：虚线描边 + 软底 + 居中说明。
+   以前每个视图各写一套 margin/边框/字号，这里收成一套；视图只补上下文文案。 */
+.v-empty {
+  margin: 10px 4px;
+  padding: 18px 14px;
+  border: 1px dashed var(--card-border);
+  border-radius: 10px;
+  background: var(--card-bg-soft);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  line-height: 1.7;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 
 /* 原生下拉在本套 WebView 下要显式 appearance:none 才肯吃背景色（否则深色主题白底） */
 .v-select {
@@ -496,6 +534,14 @@ small { font-size: var(--fs-11); }
 .v-banner { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
 .v-banner { transition: border-color 140ms var(--ease), background-color 140ms var(--ease); }
 .v-select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* 不可用态：按钮/下拉统一「描边退一档 + 不投影」，避免禁用件仍带凸起阴影看着像能点。 */
+.v-btn:disabled,
+.v-select:disabled {
+  border-color: var(--divider);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.v-select:disabled { color: var(--text-3); }
 *::-webkit-scrollbar-thumb:hover { background-color: var(--card-border-strong); }
 [data-theme="C"] .v-banner { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
 [data-theme="C"] .fh-tip { box-shadow: 0 8px 22px rgba(11, 18, 32, .16); }

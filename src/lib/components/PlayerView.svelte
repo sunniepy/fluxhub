@@ -59,6 +59,8 @@
     fps: number;
     video_codec: string;
     audio_codec: string;
+    /** 音频输出后端（mpv `ao`）：`null` = 没有可用输出（画面照放但没声音）。 */
+    ao?: string | null;
     cache_seconds: number;
   };
   type PlayerState = {
@@ -543,16 +545,21 @@
     }
     volDraft = null;
   }
-  function onVolumeInput(e: Event) {
-    const v = Number((e.currentTarget as HTMLInputElement).value);
-    volDraft = v;
+  /** 调音量的唯一入口：滑杆、键盘 ↑/↓ 共用（滚轮/遥控在宿主侧同一步进）。
+   *  一律先落本地草稿，等引擎回读同一档位再交还快照。 */
+  function applyVolume(v: number) {
+    const next = Math.max(0, Math.min(100, Math.round(v)));
+    volDraft = next;
     if (volDraftTimer !== null) clearTimeout(volDraftTimer);
     // 兜底：命令失败或引擎始终不回读时 1.5s 后交还快照，滑块不会永久冻在草稿值。
     volDraftTimer = setTimeout(dropVolDraft, 1500);
     yieldVoiceDuck();
-    void send('volume', { value: v }).then((ok) => {
+    void send('volume', { value: next }).then((ok) => {
       if (!ok) dropVolDraft();
     });
+  }
+  function onVolumeInput(e: Event) {
+    applyVolume(Number((e.currentTarget as HTMLInputElement).value));
   }
   /* 快照追上草稿（正常路径几十毫秒）：交还后滑块继续跟引擎真值走。 */
   $effect(() => {
@@ -650,6 +657,11 @@
     if (s.fps > 0) parts.push(`${Number(s.fps.toFixed(2))} fps`);
     if (s.video_codec) parts.push(shortCodec(s.video_codec));
     if (s.audio_codec) parts.push(shortCodec(s.audio_codec));
+    /* 有音轨却没有输出后端 = 当前听不到声音的真因（mpv ao=null）。如实写出来，
+       不让用户以为是自己音量的问题。 */
+    const ao = String(s.ao ?? '').trim();
+    if (ao === 'null') parts.push('无音频输出（设备不可用）');
+    else if (ao) parts.push(`音频 ${ao}`);
     if (snap?.hwdec) parts.push(`硬解 ${snap.hwdec}`);
     if (snap?.dropped) parts.push(`丢帧 ${snap.dropped}`);
     parts.push(`缓存 ${Number((s.cache_seconds ?? 0).toFixed(1))}s`);
@@ -1371,7 +1383,13 @@
       if (action === 'load' || action === 'stop') await cancelVoiceForPlayback();
       await bridge.sendCommand('player_cmd', { action, ...extra });
       if (FEEDBACK_ACTIONS.has(action)) {
-        feedback(action, true, action === 'volume' ? String(extra.value ?? '') : extra.value ? '已静音' : '已取消');
+        if (action === 'volume') {
+          feedback(action, true, `${extra.value ?? ''}%`);
+        } else {
+          // 静音：主文案说状态（静音 / 取消静音），副行为空不再重复；取消时回显音量。
+          const on = extra.value === true;
+          feedback(action, true, on ? '' : `音量 ${volumeShown}%`, on ? '静音' : '取消静音');
+        }
       }
       return true;
     } catch (e) {
@@ -1460,6 +1478,15 @@
       }
     };
   }
+
+  /* 一过性布局变化（沉浸条显隐、抽屉开合、横幅出现/消失）都会让视频区换一次尺寸：
+     整段过渡只发最终一条，避免原生 mpv 子窗在中间态来回跳（与全屏切换同一策略）。 */
+  $effect(() => {
+    void chromeHidden;
+    void drawerOpen;
+    void slotActive;
+    beginAreaHold(280);
+  });
 
   /** 轨道选择统一入口：自绘下拉只负责发命令，不乐观改标签，等 player:state 快照回传。 */
   async function onTrackSelect(kind: 'audio' | 'sub', id: number) {
@@ -1693,6 +1720,16 @@
         panelNav(e.key);
       }
       return;
+    }
+    // ↑/↓ = 音量 ±5（与滚轮/遥控同一步进）：走滑杆同一通道，避免快照回弹。
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const tv = e.target as HTMLElement | null;
+      const typingV = !!tv && (tv.tagName === 'INPUT' || tv.tagName === 'TEXTAREA' || tv.tagName === 'SELECT' || tv.isContentEditable);
+      if (!typingV) {
+        e.preventDefault();
+        applyVolume(volumeShown + (e.key === 'ArrowUp' ? 5 : -5));
+        return;
+      }
     }
     if (e.key === 'Escape') {
       // 多个抽屉共存时按层逐个关闭；只有最后一个关闭才触发 modalOpen 下降沿恢复播放。
@@ -2152,7 +2189,7 @@
         <div class="md-body" class:channels={drawerTab === 'channels'} role="region" aria-label={DRAWER_TABS.find((t) => t.id === drawerTab)?.label ?? '媒体'}>
           {#if drawerTab === 'channels'}
             {#if channelItems.length === 0}
-              <p class="md-empty">还没有播放列表。到「播放列表」导入 m3u / 直播源后，频道会列在这里，点一条即可原地换台。</p>
+              <p class="md-empty v-empty">还没有播放列表。到「播放列表」导入 m3u / 直播源后，频道会列在这里，点一条即可原地换台。</p>
             {:else}
               <div class="md-ch">
                 <div class="md-groups" role="listbox" aria-label="频道分组">
@@ -2173,7 +2210,7 @@
                 </div>
                 <div class="md-ch-list">
                   {#if drawerChannels.length === 0}
-                    <p class="md-empty">这个分组还没有频道。</p>
+                    <p class="md-empty v-empty">这个分组还没有频道。</p>
                   {:else}
                     <ul class="md-list">
                       {#each drawerChannels as it, i (it.url + '#' + i)}
@@ -2220,10 +2257,10 @@
             {#if localErr}<p class="md-err" role="alert">{localErr}</p>{/if}
             {#if localItems.length === 0}
               {#if !localBusy && !localErr}
-                <p class="md-empty">填目录或单个文件后点「扫描」：支持视频 mp4/mkv/avi/ts 与音频 mp3/flac/wav 等，点条目直接替换当前播放。</p>
+                <p class="md-empty v-empty">填目录或单个文件后点「扫描」：支持视频 mp4/mkv/avi/ts 与音频 mp3/flac/wav 等，点条目直接替换当前播放。</p>
               {/if}
             {:else if localShown.length === 0}
-              <p class="md-empty">没有匹配「{localQuery.trim()}」的本地文件。</p>
+              <p class="md-empty v-empty">没有匹配「{localQuery.trim()}」的本地文件。</p>
             {:else}
               <ul class="md-list md-local-list">
                 {#each localShown as it, i (it.url + '#' + i)}
@@ -2254,7 +2291,7 @@
             {/if}
             <FavoritesBackupTools />
             {#if favItems.length === 0}
-              <p class="md-empty">还没有收藏。播放时点上方「收藏当前播放」或按遥控器 F2；也可以在「播放列表」每条频道右侧点星标。</p>
+              <p class="md-empty v-empty">还没有收藏。播放时点上方「收藏当前播放」或按遥控器 F2；也可以在「播放列表」每条频道右侧点星标。</p>
             {:else}
               <div class="md-fav-bar">
                 <input
@@ -2276,7 +2313,7 @@
               </div>
               <p class="md-meta">已收藏 {favItems.length} 条{#if favQuery.trim()} · 匹配 {favShown.length} 条{/if}</p>
               {#if favShown.length === 0}
-                <p class="md-empty">没有匹配「{favQuery.trim()}」的收藏，换个关键词或清空搜索。</p>
+                <p class="md-empty v-empty">没有匹配「{favQuery.trim()}」的收藏，换个关键词或清空搜索。</p>
               {:else}
                 <ul class="md-list">
                   {#each favShown as f, i (f.url)}
@@ -2294,9 +2331,10 @@
             {/if}
           {:else}
             {#if watchItems.length === 0}
-              <p class="md-empty">还没有观看记录。点播 / 本地视频播放后才会记入（直播频道不写观看记录）。</p>
+              <p class="md-empty v-empty">还没有观看记录。点播 / 本地视频播放后才会记入（直播频道不写观看记录）。</p>
             {:else}
               <div class="md-recent-head">
+                <p class="md-meta">共 {watchItems.length} 条 · 点条目从上次位置续播</p>
                 <button
                   class="md-clear focus-corner"
                   class:armed={clearRecentArmed}
@@ -2429,19 +2467,22 @@
          原生 mpv 子窗口跟着缩/放两次，看起来就是「换台抖动」。 -->
     <div class="ch-osd-layer">
       {#if channelBanner}
-        <div class="banner v-banner ch-osd" role="status" aria-live="polite" aria-label="调台信息">
-          <div class="ch-now">
-            <span class="ch-num num">{channelBanner.ch}/{channelBanner.total}</span>
-            <span class="ch-title">{channelBanner.title}</span>
-          </div>
-          {#if channelBanner.nextTitle}
-            <div class="ch-next">
-              <span class="ch-next-label">下一个</span>
-              {#if channelBanner.nextCh !== null}<span class="ch-num num">{channelBanner.nextCh}</span>{/if}
-              <span class="ch-next-title">{channelBanner.nextTitle}</span>
+        <!-- 每次调台都是新对象：key 让文案与底部倒计时细条一起重建重跑（同一台连按也重新计时）。 -->
+        {#key channelBanner}
+          <div class="banner v-banner ch-osd" style="--ch-ms: {CHANNEL_BANNER_MS}ms" role="status" aria-live="polite" aria-label="调台信息">
+            <div class="ch-now">
+              <span class="ch-num num">{channelBanner.ch}/{channelBanner.total}</span>
+              <span class="ch-title">{channelBanner.title}</span>
             </div>
-          {/if}
-        </div>
+            {#if channelBanner.nextTitle}
+              <div class="ch-next">
+                <span class="ch-next-label">下一个</span>
+                {#if channelBanner.nextCh !== null}<span class="ch-num num">{channelBanner.nextCh}</span>{/if}
+                <span class="ch-next-title">{channelBanner.nextTitle}</span>
+              </div>
+            {/if}
+          </div>
+        {/key}
       {/if}
     </div>
     <!-- 上排：当前时间 + 全宽进度条 + 总时长（进度条不再和按钮抢横向空间）。
@@ -2972,18 +3013,42 @@
     z-index: 4;
   }
   .ch-osd-layer .banner.ch-osd {
+    position: relative;
     width: fit-content;
     max-width: min(520px, calc(100% - 24px));
     margin: 0 12px;
-    padding: 8px 14px;
-    border: 1px solid var(--divider);
-    border-radius: 10px;
-    background: var(--surface-1);
+    padding: 8px 14px 10px;
+    /* 与遥控 OSD 同一套表面规格：语义底/描边 + 左侧 3px 等级色条 + 主题分档阴影。
+       以前这里写 --divider + --surface-1，浅色主题下描边几乎看不见，和右下角 OSD 像两套东西。 */
+    border: 1px solid var(--osd-border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--osd-radius);
+    background: var(--osd-bg);
     color: var(--text-1);
     font-size: var(--fs-11);
+    overflow: hidden;
     overflow-wrap: anywhere;
     text-align: center;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
+    box-shadow: var(--osd-shadow);
+    animation: fh-pv-rise 160ms var(--ease);
+  }
+  /* 与遥控 OSD 同一套倒计时细条：底部 2px 按 --ch-ms 线性走完，收起前给出剩余时间。
+     时长由模板注入的 CHANNEL_BANNER_MS 决定，换台时节点按 key 重建、细条重新起跑。 */
+  .ch-osd-layer .banner.ch-osd::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--accent-weak);
+    transform-origin: left center;
+    animation: fh-pv-countdown var(--ch-ms, 2800ms) linear forwards;
+    pointer-events: none;
+  }
+  @keyframes fh-pv-countdown {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
   }
   .ch-now { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
   .ch-num { color: var(--accent); font-size: var(--fs-12); font-weight: 600; }
@@ -2991,6 +3056,7 @@
   .ch-title {
     font-size: var(--fs-14);
     font-weight: 600;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3006,6 +3072,8 @@
     min-width: 0;
   }
   .ch-next-label { color: var(--text-3); flex: 0 0 auto; }
+  /* 下一频道序号降为辅助层：当前台号才是主角，两处都上强调色会互相抢。 */
+  .ch-next .ch-num { color: var(--text-2); font-size: var(--fs-11); font-weight: 600; }
   .ch-next-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* 直播徽标：实心红点只在真正播放时闪烁（暂停/缓冲/出错变静态）；尊重减少动态偏好。 */
@@ -3109,8 +3177,9 @@
   .md-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px; }
   /* 频道页：左分组列（电视盒子式）+ 右频道列表，两列各自滚动，body 本身不滚。 */
   .md-body.channels { overflow: hidden; display: flex; flex-direction: column; }
-  .md-ch { flex: 1 1 auto; display: flex; gap: 4px; min-height: 0; min-width: 0; }
-  .md-groups { flex: 0 0 80px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; padding-right: 2px; }
+  .md-ch { flex: 1 1 auto; display: flex; gap: 6px; min-height: 0; min-width: 0; }
+  /* 分组列与频道列表之间加一条淡分隔：两列各自滚动，没有分隔时分组名和频道名会黏在一起。 */
+  .md-groups { flex: 0 0 80px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; padding-right: 6px; border-right: 1px solid var(--divider); }
   .md-grp {
     flex: 0 0 auto;
     display: flex;
@@ -3155,11 +3224,16 @@
     cursor: pointer;
   }
   .md-row:hover { background: var(--row-hover); }
-  .md-row.on { background: var(--row-hover); box-shadow: inset 3px 0 0 var(--accent); }
+  /* 正在播：强调淡底 + 左侧 3px 色条，和分组选中态（.md-grp.on）同一套识别语言；
+     悬停只抬一层表面色，不能盖掉「当前」的底色。 */
+  .md-row.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .md-row.on:hover { background: var(--accent-soft); }
+  .md-row.on .md-name { font-weight: 600; }
+  .md-row.on .md-num { color: var(--accent); }
   .md-num { flex: 0 0 auto; color: var(--text-3); font-size: var(--fs-11); min-width: 22px; }
   .md-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .md-sub { flex: 0 0 auto; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-11); }
-  .md-empty { margin: 10px 4px; color: var(--text-2); font-size: var(--fs-12); line-height: 1.65; }
+  /* 空态卡面（虚线边 + 软底 + 居中说明）统一走 shell.css 的 .v-empty，这里只保留本抽屉的类名。 */
   .md-err { margin: 8px 4px; color: var(--err-fg); font-size: var(--fs-11); overflow-wrap: anywhere; }
   .md-fav { display: flex; align-items: center; gap: 2px; }
   .md-fav .md-row { flex: 1 1 auto; min-width: 0; }
@@ -3728,7 +3802,7 @@
   .md-grp:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
   .md-row:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
   .md-row.on, .md-row.on:hover {
-    background: var(--row-hover);
+    background: var(--accent-soft);
     box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--card-border);
   }
   .md-tab:focus-visible, .md-grp:focus-visible, .md-row:focus-visible, .md-x:focus-visible,
@@ -3778,11 +3852,7 @@
   }
 
   /* ── 视觉打磨层（三）：调台横幅、画中画顶条与移动信息面板 ── */
-  .ch-osd-layer .banner.ch-osd {
-    animation: fh-pv-rise 160ms var(--ease);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, .42);
-  }
-  :global([data-theme="C"]) .ch-osd-layer .banner.ch-osd { box-shadow: 0 10px 26px rgba(11, 18, 32, .16); }
+  /* 调台横幅的表面/阴影/入场动画已在上面与遥控 OSD 一起定义，这里只留数字字形。 */
   .ch-num { font-variant-numeric: tabular-nums; }
   .placeholder { animation: fh-pv-fade 180ms var(--ease); }
   .player.pip .pip-bar { box-shadow: 0 1px 0 rgba(0, 0, 0, .18); }
@@ -3826,6 +3896,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .ch-osd-layer .banner.ch-osd, .placeholder, .pinfo { animation: none; }
+    .ch-osd-layer .banner.ch-osd::after { display: none; }
   }
 
   /* ── 视觉打磨层（四）：播放控制条细部（按压反馈、开态高光、播放簇分隔、进度条握感） ── */
@@ -3922,16 +3993,7 @@
     .banner-slot .banner.stream-info { animation: none; }
   }
 
-  /* ── 视觉打磨层（九）：媒体库空态卡片 ── */
-  .md-empty {
-    margin: 10px 4px;
-    padding: 18px 14px;
-    border: 1px dashed var(--card-border);
-    border-radius: 10px;
-    background: var(--card-bg-soft);
-    text-align: center;
-    line-height: 1.7;
-  }
+  /* ── 视觉打磨层（九）：媒体库空态（卡面规格已上收到 shell.css 的 .v-empty） ── */
 
   /* ── 视觉打磨层（十）：底部说明/诊断 Sheet 排版 ── */
   .vsheet-title { display: inline-flex; align-items: center; gap: 8px; }
@@ -3965,7 +4027,10 @@
   .md-filter { width: 100%; margin-bottom: 6px; box-sizing: border-box; }
   .md-filter::placeholder { color: var(--text-3); }
   .md-meta { margin: 0 4px 6px; color: var(--text-3); font-size: var(--fs-11); line-height: 1.4; }
-  .md-recent-head { display: flex; justify-content: flex-end; margin: 0 4px 6px; }
+  /* 记录数在左、清空在右：与「收藏 / 本地文件」面板的计数口径一致。 */
+  .md-recent-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 6px; }
+  .md-recent-head .md-meta { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .md-recent-head .md-clear { flex: none; }
   .md-fav-current {
     display: flex;
     align-items: center;
@@ -4006,20 +4071,21 @@
   .md-clear:hover { background: var(--row-hover); color: var(--err-fg); }
   .md-clear.armed { background: var(--err-soft); color: var(--err-fg); font-weight: 600; }
   .md-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-  /* 最近观看：行底细进度条，一眼看出看到哪儿了 */
+  /* 最近观看：行底细进度条，一眼看出看到哪儿了（3px 在 34 行高里仍不压字，悬停再亮一档） */
   .md-fav .md-row { position: relative; overflow: hidden; }
   .md-prog-track {
     position: absolute;
     left: 8px;
     right: 8px;
-    bottom: 2px;
-    height: 2px;
+    bottom: 3px;
+    height: 3px;
     border-radius: 2px;
     background: var(--track-bg);
     overflow: hidden;
     pointer-events: none;
   }
   .md-prog-track i { display: block; height: 100%; background: var(--accent); border-radius: 2px; opacity: .85; }
+  .md-fav .md-row:hover .md-prog-track i { opacity: 1; }
   /* 进度条悬停/拖动时间气泡 */
   .seek-tip {
     position: absolute;

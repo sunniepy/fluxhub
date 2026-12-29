@@ -133,7 +133,7 @@
       aria-atomic="true"
       onmouseenter={pauseForHover}
       onmouseleave={resumeAfterHover}
-      transition:fade={{ duration: reduceMotion ? 0 : 120 }}
+      transition:fade={{ duration: reduceMotion ? 0 : 160 }}
     >
       <strong title={text}>{text}</strong>
       {#if detail}<span title={detail}>{detail}</span>{/if}
@@ -166,12 +166,12 @@
     max-height: calc(16px + 1.5 * var(--fs-14) + 1.5 * var(--fs-11));
     overflow: hidden;
     padding: 6px 12px;
-    border: 1px solid var(--card-border-strong);
+    border: 1px solid var(--osd-border);
     border-left-width: 3px;      /* D18：左侧等级色条（transient 中性 / sticky 强调 / critical 危险） */
-    border-radius: 12px;
-    background: var(--surface-2);
+    border-radius: var(--osd-radius);
+    background: var(--osd-bg);
     color: var(--text-1);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, .38);
+    box-shadow: var(--osd-shadow);
     font-size: var(--fs-12);
     line-height: 1.5;
   }
@@ -219,14 +219,12 @@
     .osd.over-player { max-width: min(320px, 56vw); }
   }
 
-  /* ── 视觉打磨层：悬停抬升浮层（保留左侧等级色条） ── */
+  /* ── 视觉打磨层：悬停抬升浮层（保留左侧等级色条） ──
+     阴影统一走 --osd-shadow / --osd-shadow-hover 令牌（浅色主题在 shell.css 里另有更淡的
+     分档），这里不再按主题各写一份覆盖；critical 只用一层极淡的危险外环强调等级。 */
   .osd { transition: box-shadow 140ms var(--ease); }
-  .osd:hover { box-shadow: 0 14px 34px rgba(0, 0, 0, .46); }
-  .osd.critical { box-shadow: 0 10px 28px rgba(0, 0, 0, .38), 0 0 0 1px rgba(255, 92, 92, .18); }
-  .osd.critical:hover { box-shadow: 0 14px 34px rgba(0, 0, 0, .46), 0 0 0 1px rgba(255, 92, 92, .22); }
-  :global([data-theme="C"]) .osd { box-shadow: 0 10px 26px rgba(11, 18, 32, .16); }
-  :global([data-theme="C"]) .osd:hover { box-shadow: 0 14px 32px rgba(11, 18, 32, .20); }
-  :global([data-theme="C"]) .osd.critical { box-shadow: 0 10px 26px rgba(217, 58, 58, .16), 0 0 0 1px rgba(217, 58, 58, .20); }
-  :global([data-theme="C"]) .osd.critical:hover { box-shadow: 0 14px 32px rgba(217, 58, 58, .20), 0 0 0 1px rgba(217, 58, 58, .24); }
+  .osd:hover { box-shadow: var(--osd-shadow-hover); }
+  .osd.critical { box-shadow: var(--osd-shadow), 0 0 0 1px var(--err-soft); }
+  .osd.critical:hover { box-shadow: var(--osd-shadow-hover), 0 0 0 1px var(--err-soft); }
   .osd strong { letter-spacing: .01em; }
 </style>

@@ -780,6 +780,9 @@ const OBSERVED: &[(u64, &str)] = &[
     (16, "container-fps"),
     (17, "video-codec"),
     (18, "audio-codec"),
+    // 音频输出后端：mpv 没拿到可用设备时为 "null"（画面照放、没有声音），
+    // 这是「有时没声音」唯一能在界面说清的事实，必须如实上报。
+    (19, "ao"),
 ];
 
 /* ---------------- 引擎后端：mpv ---------------- */
@@ -915,7 +918,7 @@ impl PlayEngine for ShellPlayEngine {
             video_format: None,
             hwdec: s.hwdec.clone(),
             vo: s.vo.clone(),
-            ao: None,
+            ao: s.ao.clone(),
             audio_codec: (!s.audio_codec.is_empty()).then(|| s.audio_codec.clone()),
             dropped_frames: s.dropped,
             eof: s.eof,
@@ -1438,6 +1441,9 @@ fn start_mpv(
                         "container-fps" => s.fps = data.as_f64().unwrap_or(0.0),
                         "video-codec" => s.video_codec = data.as_str().unwrap_or("").to_string(),
                         "audio-codec" => s.audio_codec = data.as_str().unwrap_or("").to_string(),
+                        "ao" => {
+                            s.ao = data.as_str().filter(|v| !v.is_empty()).map(str::to_string)
+                        }
                         "track-list" => {
                             s.tracks = data
                                 .as_array()

@@ -418,12 +418,15 @@ const FEEDBACK_TEXT: Record<string, string> = {
   ai: 'AI 字幕',
 };
 
-/** 失败沿用既有出口（`bilingualErr` / `playerBanner` / `actionError`），不重复弹两条。 */
-export function feedback(action: string, ok: boolean, detail?: string): void {
+/**
+ * 失败沿用既有出口（`bilingualErr` / `playerBanner` / `actionError`），不重复弹两条。
+ * `text` 可按状态覆盖主文案：静音开/关是两条不同事实，固定映射表说不出「取消静音」。
+ */
+export function feedback(action: string, ok: boolean, detail?: string, text?: string): void {
   if (!ok) return;
-  const text = FEEDBACK_TEXT[action];
-  if (!text) return;
-  showOsdLevel(text, detail, 'transient', action);
+  const label = text ?? FEEDBACK_TEXT[action];
+  if (!label) return;
+  showOsdLevel(label, detail, 'transient', action);
 }
 
 /** 内部瞬时回显：显式给语义 key，避免不同文案互相合并/覆盖。 */
@@ -595,7 +598,8 @@ async function setVolume(value: number): Promise<boolean> {
   const ok = await playerCmd({ action: 'volume', value: v });
   if (ok) {
     state.volume = v;
-    feedback('volume', true, String(v));
+    // 与控制条滑杆同一口径：主文案「音量」，副行带百分号。
+    feedback('volume', true, `${v}%`);
   }
   return ok;
 }
@@ -604,7 +608,8 @@ async function setMute(value: boolean): Promise<boolean> {
   const ok = await playerCmd({ action: 'mute', value });
   if (ok) {
     state.muted = value;
-    feedback('mute', true, value ? '已静音' : '已取消');
+    // 静音只报状态（副行留空，不再重复「静音」两遍）；取消静音时回显当前音量。
+    feedback('mute', true, value ? '' : `音量 ${state.volume}%`, value ? '静音' : '取消静音');
   }
   return ok;
 }
