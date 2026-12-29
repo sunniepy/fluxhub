@@ -656,6 +656,13 @@ mod smoke {
             json!({ "action": "mute", "value": true }),
         );
         snap("mute-on");
+        // 静音中调音量必须同时解除引擎静音（否则 mpv 的 mute 仍为真 → 用户听到「调了没反应」）。
+        cmd(
+            &handle,
+            "volume-60-while-muted",
+            json!({ "action": "volume", "value": 60 }),
+        );
+        snap("volume-60-while-muted");
         cmd(
             &handle,
             "mute-off",

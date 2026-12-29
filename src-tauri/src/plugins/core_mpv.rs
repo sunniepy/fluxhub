@@ -236,6 +236,24 @@ impl CoreMpv {
                 self.state.position_ms = ms.clamp(0, self.state.duration_ms.max(0));
             }
             PlayCmd::SetVolume(v) => {
+                // 静音中调音量 = 用户要听见（与 `PlayerSession::set_volume` 的契约一致）。
+                // 只改本插件的逻辑态不够：mpv 的 `mute` 属性仍为真，快照回写会把
+                // `muted` 拉回来，用户听到的就是「调音量没用 / 有时没有声音」。
+                if self.state.muted {
+                    if let Some(h) = self.engine.as_mut() {
+                        if let Err(e) = h.send(EngineCmd::Mute(false)) {
+                            self.errors += 1;
+                            events.emit(
+                                PLUGIN_ID,
+                                "play_engine:error",
+                                serde_json::json!({
+                                    "message": e.to_string(),
+                                    "phase": "dispatch",
+                                }),
+                            );
+                        }
+                    }
+                }
                 self.state.volume = v.clamp(0, 100);
                 self.state.muted = false;
             }

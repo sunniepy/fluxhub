@@ -129,7 +129,7 @@ pub(crate) struct TrackInfo {
 }
 
 /// 引擎快照。字段名与 Linux 壳 `snapshot_json` 一致（前端 `PlayerState` 直接吃）。
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct Snapshot {
     pub position_ms: i64,
     pub duration_ms: i64,
@@ -150,6 +150,33 @@ pub(crate) struct Snapshot {
     pub fps: f64,
     pub video_codec: String,
     pub audio_codec: String,
+}
+
+impl Default for Snapshot {
+    /// mpv 的默认音量就是 100：首个 `volume` 属性回报到达前，快照不能先报 0。
+    /// 否则页面音量滑块会先停在 0（用户以为没声音/往上拖却从 0 起跳），
+    /// 遥控/滚轮音量也会以 0 为基准（`info()["state"]["volume"]`）。
+    fn default() -> Self {
+        Self {
+            position_ms: 0,
+            duration_ms: 0,
+            paused: false,
+            volume: 100,
+            muted: false,
+            eof: false,
+            hwdec: None,
+            vo: None,
+            dropped: 0,
+            tracks: Vec::new(),
+            speed: 0.0,
+            cache_seconds: 0.0,
+            video_width: 0,
+            video_height: 0,
+            fps: 0.0,
+            video_codec: String::new(),
+            audio_codec: String::new(),
+        }
+    }
 }
 
 impl Snapshot {

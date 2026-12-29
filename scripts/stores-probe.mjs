@@ -28,6 +28,7 @@ const { load, cleanup } = bundleTsModule(
     `export * from '${src}/lib/stores/playlistModel';`,
     `export * from '${src}/lib/stores/playlistLibrary';`,
     `export * from '${src}/lib/stores/liveRecovery';`,
+    `export * from '${src}/lib/playerArea';`,
   ].join('\n'),
 );
 
@@ -609,6 +610,79 @@ try {
       M.playbackKind('https://a/ch.m3u8', false),
     ],
     ['vod', 'vod', 'live']);
+
+  section('视频区上报：归一化取整、变化判据与同帧合并');
+  check('矩形归一化到 0.5px（吸收亚像素抖动）',
+    [
+      M.normalizeArea({ left: 10.24, top: 56.26, width: 800.13, height: 450.88 }),
+      M.normalizeArea({ left: 10.26, top: 56.74, width: 800.26, height: 450.24 }),
+    ],
+    [
+      { x: 10, y: 56.5, w: 800, h: 451 },
+      { x: 10.5, y: 56.5, w: 800.5, h: 450 },
+    ]);
+  check('首次上报一定算变化；<0.5px 视为同一布局；≥0.5px 才重报',
+    [
+      M.areaChanged(null, { x: 0, y: 0, w: 100, h: 100 }),
+      M.areaChanged({ x: 0, y: 0, w: 100, h: 100 }, { x: 0, y: 0, w: 100, h: 100.4 }),
+      M.areaChanged({ x: 0, y: 0, w: 100, h: 100 }, { x: 0, y: 0, w: 100, h: 100.5 }),
+      M.areaChanged({ x: 0, y: 0, w: 100, h: 100 }, { x: 0, y: 0.5, w: 100, h: 100 }),
+    ],
+    [true, false, true, true]);
+  {
+    // 假时钟 + 假定时器：手动决定「稳定窗口」何时到期，验证过渡期间只发最终一条。
+    const sent = [];
+    let timers = [];
+    let clock = 0;
+    const coalescer = M.createAreaCoalescer(
+      (a) => sent.push(a),
+      {
+        quietMs: 110,
+        maxWaitMs: 320,
+        now: () => clock,
+        setTimer: (fn, ms) => {
+          const t = { fn, due: clock + ms };
+          timers.push(t);
+          return t;
+        },
+        clearTimer: (t) => {
+          timers = timers.filter((x) => x !== t);
+        },
+      },
+    );
+    const areaA = { x: 0, y: 0, w: 640, h: 360 };
+    const areaB = { x: 0, y: 0, w: 641, h: 360 };
+    // 模拟最大化/全屏过渡：连续 3 次布局变化（每次间隔 10ms）。
+    coalescer.submit(areaA);
+    clock += 10;
+    coalescer.submit(areaB);
+    clock += 10;
+    coalescer.submit(areaA);
+    check('过渡期间连续变化只保留一个待发定时器', [timers.length, sent.length], [1, 0]);
+    clock += 110;
+    const due = timers.pop();
+    due.fn();
+    check('稳定后只发最后一条（中间矩形不下发）', sent, [areaA]);
+    coalescer.submit(areaA);
+    clock += 110;
+    timers.pop().fn();
+    check('与上次相同：不发重复 player_area', sent.length, 1);
+    // 持续拖动超过 maxWait：必须立即跟一次，不能一直等静默。
+    clock += 1000;
+    coalescer.submit(areaB);
+    clock += 330;
+    coalescer.submit(areaB);
+    check('连续变化超过 maxWait 立即上报一次', [sent.length, timers.length], [2, 0]);
+    coalescer.submit(areaA, true);
+    check('force=true 立刻发（起播/全屏后宿主可能已挪过子窗）', sent[sent.length - 1], areaA);
+    coalescer.submit(areaA, true);
+    check('force 语义：即使与上次相同也照发（宿主需要重新对齐）', sent.length, 4);
+    coalescer.reset();
+    coalescer.submit(areaA);
+    clock += 110;
+    timers.pop().fn();
+    check('reset 后同一矩形会重发（换会话需重新对齐宿主）', sent.length, 5);
+  }
 } catch (e) {
   boom = e;
 }

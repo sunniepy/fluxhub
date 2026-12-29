@@ -172,6 +172,32 @@ fn mute_keeps_volume_and_round_trips() {
 }
 
 #[test]
+fn volume_while_muted_also_clears_engine_mute() {
+    // 契约：静音中调音量 = 用户要听见。只改插件逻辑态不够，必须同时把引擎的 mute 关掉，
+    // 否则引擎快照回写会把 muted 拉回 true——用户听到的是「音量调不动 / 没声音」。
+    let (mut s, rec) = session();
+    s.open_channel(&item()).expect("load");
+    s.toggle_mute();
+    assert!(s.state().unwrap().muted, "前置：应先处于静音");
+
+    s.set_volume(45);
+    assert!(!s.state().unwrap().muted, "调音量必须同时解除静音（逻辑态）");
+    assert_eq!(s.state().unwrap().volume, 45);
+
+    // 引擎命令经独立线程异步送达：带超时等 mute:false 落日志。
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut log = rec.log.lock().unwrap().clone();
+    while Instant::now() < deadline && !log.contains(&"mute:false".to_string()) {
+        std::thread::sleep(Duration::from_millis(5));
+        log = rec.log.lock().unwrap().clone();
+    }
+    assert!(
+        log.contains(&"mute:false".to_string()),
+        "调音量没解除引擎静音：{log:?}"
+    );
+}
+
+#[test]
 fn audio_backend_and_codec_come_from_engine_truth() {
     let (mut s, _rec) = session();
     s.open_channel(&item()).expect("load");

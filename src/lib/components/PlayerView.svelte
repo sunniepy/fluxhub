@@ -18,6 +18,7 @@
   import { bridge } from '../bridge';
   import { modalFocus } from '../a11y/modalFocus';
   import { formatDuration } from '../format';
+  import { createAreaCoalescer, normalizeArea, type StageArea } from '../playerArea';
   import { readStorage, writeStorage } from '../storage';
   import type { NativeEvent } from '../bridge/types';
   import type { ResolvedSlot, SlotName } from '../types/slots';
@@ -529,6 +530,34 @@
   let position = $derived(dragging ? seekValue : (snap?.position_ms ?? 0));
   let volume = $derived(snap?.volume ?? 100);
   let muted = $derived(snap?.muted ?? false);
+  /* 音量滑杆两段式：拖动期间以本地草稿为准，等引擎快照回读到同一档位再交还。
+     否则 10Hz 的 `player:state` 里尚未生效的旧音量会在拖动途中把滑块顶回去，
+     表现就是「音量调不动/自己往回跳」。 */
+  let volDraft = $state<number | null>(null);
+  let volDraftTimer: ReturnType<typeof setTimeout> | null = null;
+  const volumeShown = $derived(volDraft ?? volume);
+  function dropVolDraft() {
+    if (volDraftTimer !== null) {
+      clearTimeout(volDraftTimer);
+      volDraftTimer = null;
+    }
+    volDraft = null;
+  }
+  function onVolumeInput(e: Event) {
+    const v = Number((e.currentTarget as HTMLInputElement).value);
+    volDraft = v;
+    if (volDraftTimer !== null) clearTimeout(volDraftTimer);
+    // 兜底：命令失败或引擎始终不回读时 1.5s 后交还快照，滑块不会永久冻在草稿值。
+    volDraftTimer = setTimeout(dropVolDraft, 1500);
+    yieldVoiceDuck();
+    void send('volume', { value: v }).then((ok) => {
+      if (!ok) dropVolDraft();
+    });
+  }
+  /* 快照追上草稿（正常路径几十毫秒）：交还后滑块继续跟引擎真值走。 */
+  $effect(() => {
+    if (volDraft !== null && volume === volDraft) dropVolDraft();
+  });
   let audioTracks = $derived((snap?.tracks ?? []).filter((t) => t.kind === 'audio'));
   let subTracks = $derived((snap?.tracks ?? []).filter((t) => t.kind === 'sub'));
   const speedNow = $derived(snap?.speed && snap.speed > 0 ? snap.speed : 1);
@@ -698,6 +727,8 @@
     fullscreen = !fullscreen;
     void send('fullscreen', { value: fullscreen }).then((ok) => {
       if (ok) feedback('fullscreen', true, fullscreen ? '全屏' : '退出全屏');
+      // 无论命令回包先后，过渡结束后统一下发最终矩形（最大化/还原同理）。
+      beginAreaHold(700);
     });
   }
   /** 焦点元素滚入可视区（抽屉两列各自滚动，不能把整页滚走）。 */
@@ -1010,8 +1041,9 @@
               : null,
   );
   /** banner 槽内有内容才占高度（无提示时塌为 0，把高度让给画面）；OSD 出现时靠 :has(.osd) 自动让位。
+      调台 OSD 不在这里：它压在控制条内部，不参与行高（否则换台会改变视频区几何）。
       放在 playerBanner 之后：$derived 惰性求值，但声明顺序避免「先用后声明」的 TDZ 静态告警。 */
-  const slotActive = $derived(!!playerBanner || !!aiSummary || streamInfoOpen || aiBarOpen || !!channelBanner);
+  const slotActive = $derived(!!playerBanner || !!aiSummary || streamInfoOpen || aiBarOpen);
 
   async function loadActions() {
     try {
@@ -1348,27 +1380,84 @@
     }
   }
 
-  /** 把视频区矩形上报给宿主（CSS 像素；宿主按窗口缩放因子换算成设备像素）。 */
-  function reportArea() {
+  /**
+   * 视频区上报（去抖的唯一入口）。
+   *
+   * 画面是宿主在视频区矩形上开的原生 mpv 子窗口：每一条 `player_area` 都会让宿主
+   * `SetWindowPos` 一次。缩放/最大化/全屏过渡期间 ResizeObserver 与 window.resize
+   * 会连续触发，若每条都发，子窗口就逐帧挪动/缩放——看起来就是抖动。这里统一经
+   * 同帧合并器：一帧最多一条，且只发与上次不同（≥0.5px）的矩形。
+   */
+  const areaSync = createAreaCoalescer(
+    (a: StageArea) => {
+      void bridge.sendCommand('player_area', a).catch(() => {
+        /* 播放器还没起或已关：忽略，下一次布局变化会再报 */
+      });
+    },
+    // 200ms 静默后才报（最大化/全屏的系统过渡实测会持续 300ms 以上并带超调帧，
+    // 只在完全稳定后发一条）；连续拖窗口时最多 700ms 跟一次。
+    { quietMs: 200, maxWaitMs: 700 },
+  );
+
+  /** 把视频区矩形上报给宿主（CSS 像素；宿主按窗口缩放因子换算成设备像素）。
+   *  `force=true`：绕过「与上次相同则不发」——宿主可能已自行挪过子窗口。 */
+  function reportArea(force = false) {
     const el = stageEl;
     if (!el) return;
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return;
-    void bridge.sendCommand('player_area', { x: r.x, y: r.y, w: r.width, h: r.height }).catch(() => {
-      /* 播放器还没起或已关：忽略，下一次 resize 会再报 */
-    });
+    const area = normalizeArea(r);
+    // 过渡期内只记最新值，不逐条下发（否则原生子窗会在中间尺寸上来回跳）。
+    if (!force && Date.now() < areaHoldUntil) {
+      heldArea = area;
+      return;
+    }
+    areaSync.submit(area, force);
+  }
+
+  /**
+   * 窗口过渡期（全屏切换 / 最大化 / 拖动窗口）：期间只攒最终矩形，结束后一次到位。
+   *
+   * 实测：全屏开/关在 300~500ms 内会连续报 2~3 个不同尺寸（还带一帧比窗口更大的
+   * 超调值），逐条下发就是「最大化切换抖动」。这里把整段过渡压成最后一条。
+   */
+  let areaHoldUntil = 0;
+  let heldArea: StageArea | null = null;
+  let areaHoldTimer: ReturnType<typeof setTimeout> | null = null;
+  function beginAreaHold(ms: number) {
+    const until = Date.now() + ms;
+    if (until <= areaHoldUntil) return; // 已有更长的过渡期（全屏 700ms 不被 resize 的 260ms 缩短）
+    areaHoldUntil = until;
+    if (areaHoldTimer !== null) clearTimeout(areaHoldTimer);
+    areaHoldTimer = setTimeout(() => {
+      areaHoldTimer = null;
+      areaHoldUntil = 0;
+      const a = heldArea;
+      heldArea = null;
+      if (a) areaSync.submit(a, true);
+    }, ms);
   }
 
   function installAreaSync() {
-    reportArea();
+    reportArea(true);
     // 双 rAF：等本轮布局稳定后再报一次，避免上报到「控制条还没占位」的中间态。
-    requestAnimationFrame(() => requestAnimationFrame(reportArea));
+    requestAnimationFrame(() => requestAnimationFrame(() => reportArea(true)));
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => reportArea()) : null;
     if (ro && stageEl) ro.observe(stageEl);
-    window.addEventListener('resize', reportArea);
+    // ResizeObserver 已覆盖尺寸变化；window.resize 只在跨屏 DPI/缩放比例变化时兜底，
+    // 同时它也是「窗口正在过渡」的信号：拖动/最大化期间视频区等稳定后再跟。
+    const onWindowResize = () => {
+      beginAreaHold(260);
+      reportArea();
+    };
+    window.addEventListener('resize', onWindowResize);
     return () => {
       ro?.disconnect();
-      window.removeEventListener('resize', reportArea);
+      window.removeEventListener('resize', onWindowResize);
+      if (areaHoldTimer !== null) {
+        clearTimeout(areaHoldTimer);
+        areaHoldTimer = null;
+      }
     };
   }
 
@@ -1731,7 +1820,10 @@
     void loadActions();
     offEvent = bridge.onNativeEvent((event: NativeEvent) => {
       const payload = event.payload as Record<string, unknown>;
-      if (event.topic === 'player:state') {
+      if (event.topic === 'player:opened') {
+        // 宿主起播时先按默认矩形摆子窗口：页面必须重报一次（即便自身矩形没变）。
+        reportArea(true);
+      } else if (event.topic === 'player:state') {
         snap = payload as unknown as PlayerState;
         notePlayerProgress(snap?.position_ms ?? 0);
         watchOnState(snap?.position_ms ?? 0, snap?.duration_ms ?? 0, Boolean(snap?.paused));
@@ -1739,6 +1831,8 @@
         // 全屏可能由宿主的视频区双击触发：页面本地的 fullscreen 必须跟着真值走，
         // 否则下一次点按钮/按 F 会把 value 取反成旧值。
         fullscreen = Boolean(payload.value);
+        // 窗口尺寸/DPR 在系统过渡结束后才落定：整段过渡只发最后一条矩形。
+        beginAreaHold(700);
       } else if (event.topic === 'player:pip') {
         // 画中画进入/退出（含壳侧停播时自动还原退出）：页面只跟壳的真值走。
         pipOn = Boolean(payload.value);
@@ -1877,6 +1971,10 @@
       if (ctrlErrTimer !== null) {
         clearTimeout(ctrlErrTimer);
         ctrlErrTimer = null;
+      }
+      if (volDraftTimer !== null) {
+        clearTimeout(volDraftTimer);
+        volDraftTimer = null;
       }
       if (chromeTimer !== null) {
         clearTimeout(chromeTimer);
@@ -2266,21 +2364,6 @@
     {#if playerBanner}
       <p class="banner v-banner {playerBanner.kind}" role={playerBanner.live}>{playerBanner.text}</p>
     {/if}
-    {#if channelBanner}
-      <div class="banner v-banner ch-osd" role="status" aria-live="polite" aria-label="调台信息">
-        <div class="ch-now">
-          <span class="ch-num num">{channelBanner.ch}/{channelBanner.total}</span>
-          <span class="ch-title">{channelBanner.title}</span>
-        </div>
-        {#if channelBanner.nextTitle}
-          <div class="ch-next">
-            <span class="ch-next-label">下一个</span>
-            {#if channelBanner.nextCh !== null}<span class="ch-num num">{channelBanner.nextCh}</span>{/if}
-            <span class="ch-next-title">{channelBanner.nextTitle}</span>
-          </div>
-        {/if}
-      </div>
-    {/if}
     {#if aiSummary}
       <p class="banner v-banner ai-sum" role="status" title="AI 摘要：由直播定稿译文自动生成（只读，不写回字幕）">AI 摘要 · {aiSummary}</p>
     {/if}
@@ -2341,6 +2424,26 @@
   </div>
 
   <div class="controls" class:no-seek={liveNow}>
+    <!-- 调台 OSD：电视盒子式浮层，**压在控制条内部**（与控制条同高、不参与网格布局）。
+         以前它占用 banner-slot 的行高：换台瞬间视频区被压小、2.8s 后又长回去，
+         原生 mpv 子窗口跟着缩/放两次，看起来就是「换台抖动」。 -->
+    <div class="ch-osd-layer">
+      {#if channelBanner}
+        <div class="banner v-banner ch-osd" role="status" aria-live="polite" aria-label="调台信息">
+          <div class="ch-now">
+            <span class="ch-num num">{channelBanner.ch}/{channelBanner.total}</span>
+            <span class="ch-title">{channelBanner.title}</span>
+          </div>
+          {#if channelBanner.nextTitle}
+            <div class="ch-next">
+              <span class="ch-next-label">下一个</span>
+              {#if channelBanner.nextCh !== null}<span class="ch-num num">{channelBanner.nextCh}</span>{/if}
+              <span class="ch-next-title">{channelBanner.nextTitle}</span>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    </div>
     <!-- 上排：当前时间 + 全宽进度条 + 总时长（进度条不再和按钮抢横向空间）。
          直播没有时长与可定位进度，整行不渲染（不再挂 00:00 — 00:00 的假进度），
          下排三区在 .no-seek 下单行垂直居中。 -->
@@ -2397,10 +2500,10 @@
         min="0"
         max="100"
         step="1"
-        value={volume}
-        style="--vol:{Math.max(0, Math.min(100, Number(volume) || 0))}%"
+        value={volumeShown}
+        style="--vol:{Math.max(0, Math.min(100, Number(volumeShown) || 0))}%"
         aria-label="音量"
-        oninput={(e) => { yieldVoiceDuck(); void send('volume', { value: Number((e.currentTarget as HTMLInputElement).value) }); }}
+        oninput={onVolumeInput}
       />
       {#each leftActions as a (a.key)}
         {@render actionBtn(a)}
@@ -2855,16 +2958,30 @@
     color: var(--text-1);
     border-left: 2px solid var(--accent);
   }
-  /* 电视盒子式调台横幅：底部横幅槽居中（当前频道 / 下一个频道），不遮画面不被遮挡。 */
-  .banner-slot .banner.ch-osd {
+  /* 电视盒子式调台横幅：压在控制条内部的居中浮层（当前频道 / 下一个频道）。
+     它与控制条同高、绝对定位，不参与 grid 行高——换台不再改变视频区矩形，
+     原生 mpv 子窗口也就不再跟着缩/放（这是「换台抖动」的根因）。
+     浮层本身 pointer-events:none，控制键仍可点。 */
+  .ch-osd-layer {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 4;
+  }
+  .ch-osd-layer .banner.ch-osd {
     width: fit-content;
     max-width: min(520px, calc(100% - 24px));
-    margin: 4px auto 8px;
+    margin: 0 12px;
     padding: 8px 14px;
     border: 1px solid var(--divider);
     border-radius: 10px;
     background: var(--surface-1);
     color: var(--text-1);
+    font-size: var(--fs-11);
+    overflow-wrap: anywhere;
     text-align: center;
     box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
   }
@@ -3129,6 +3246,7 @@
   @keyframes turn { to { transform: rotate(360deg); } }
 
   .controls {
+    position: relative;   /* 调台 OSD 的定位锚：浮层贴在控制条内部，不吃网格行高 */
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas:
@@ -3660,11 +3778,11 @@
   }
 
   /* ── 视觉打磨层（三）：调台横幅、画中画顶条与移动信息面板 ── */
-  .banner-slot .banner.ch-osd {
+  .ch-osd-layer .banner.ch-osd {
     animation: fh-pv-rise 160ms var(--ease);
     box-shadow: 0 10px 28px rgba(0, 0, 0, .42);
   }
-  :global([data-theme="C"]) .banner-slot .banner.ch-osd { box-shadow: 0 10px 26px rgba(11, 18, 32, .16); }
+  :global([data-theme="C"]) .ch-osd-layer .banner.ch-osd { box-shadow: 0 10px 26px rgba(11, 18, 32, .16); }
   .ch-num { font-variant-numeric: tabular-nums; }
   .placeholder { animation: fh-pv-fade 180ms var(--ease); }
   .player.pip .pip-bar { box-shadow: 0 1px 0 rgba(0, 0, 0, .18); }
@@ -3707,7 +3825,7 @@
     to { opacity: 1; transform: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .banner-slot .banner.ch-osd, .placeholder, .pinfo { animation: none; }
+    .ch-osd-layer .banner.ch-osd, .placeholder, .pinfo { animation: none; }
   }
 
   /* ── 视觉打磨层（四）：播放控制条细部（按压反馈、开态高光、播放簇分隔、进度条握感） ── */
