@@ -719,6 +719,9 @@
   /** 全栈快捷键：全局导航（Ctrl+数字 / Ctrl+K / Ctrl+, / Ctrl+Shift+T / ?）先于输入态判定，
       组字中不抢键；单键（调试壳 Enter/P/S/F）仍只在非输入态、非修饰键下生效。 */
   function onAppKey(event: KeyboardEvent): void {
+    // 遥控「返回」给组件补的那次合成 Esc（见 dispatchEscapeToComponents）只给组件用：
+    // App 自己看到它必须让路，否则就成了「替组件关浮层」+「自己退一层」。
+    if ((event as KeyboardEvent & { __fluxhubSynth?: boolean }).__fluxhubSynth) return;
     // 快捷键面板打开时只收口（Esc / ?），背后视图按键一律不响应。
     if (helpOpen) {
       if (event.key === 'Escape' || (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === '?')) {
@@ -756,6 +759,20 @@
         return;
       }
     }
+    /* 原生滑杆的取舍（R36）：range 上 ←/→ 调值（原生语义），↑/↓ 用来"离开这个控件"。
+       不单独放行的话 `typing` 会把方向键全交给原生控件，遥控一旦停到滑杆上就再也走不掉
+       （遥控没有 Tab）。 */
+    if (
+      el?.closest('input[type="range"]') &&
+      !mod && !event.altKey && !event.shiftKey && !event.isComposing && !event.defaultPrevented
+    ) {
+      const dir = ARROW_DIR[event.key];
+      if (dir === 'up' || dir === 'down') {
+        event.preventDefault();
+        moveFocusSpatial(dir) || jumpFocusGroup(dir);
+        return;
+      }
+    }
     if (typing) return;
     /* 遥控四方向（R36）：组件自己处理过的键已经 preventDefault，全局层只补位。
        ←/→ 先整组跳（跨卡片/面板），组内没有可跳的再退化成同组内空间移动；
@@ -775,7 +792,9 @@
       }
     }
     /* 返回键（R36）：与遥控「返回」同一套逐层逻辑。放在输入态之后——输入框里的 Esc
-       归控件自己（面板收起 / 清空关键词），别在这一层把整页退走。 */
+       归控件自己（面板收起 / 清空关键词），别在这一层把整页退走。
+       判定必须**同步**：App 的 window 监听比组件早跑，此刻浮层还开着 → `goBack` 让路；
+       同一事件的后续监听（组件自己的 Esc）随后把它收掉。等一拍再看反而会误判成"没浮层"。 */
     if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey && !event.defaultPrevented) {
       if (goBack()) event.preventDefault();
       return;
@@ -824,9 +843,38 @@
     if (mainEl) mainEl.scrollTop = 0;
   }
 
+  /** 组件级浮层的选择器：说明面板 / 插件详情 / 操作菜单 / 确认条都落在这四类里。 */
+  const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]';
+
+  /**
+   * 视图内部是否还有开着的浮层（按**可见性**判定，不看焦点）。
+   *
+   * 为什么不看焦点：插件详情这类内联面板打开时焦点仍停在触发它的「详情」按钮上，
+   * 焦点判定会漏掉它们。App 自己的层（帮助/搜索/抽屉/更多/播放页）在这个函数之前
+   * 已经处理完并且节点已移除，所以扫到的都是组件自己的浮层。
+   */
+  function overlayVisible(): boolean {
+    const list = document.querySelectorAll<HTMLElement>(OVERLAY_SELECTOR);
+    for (const el of list) {
+      if (el.getClientRects().length > 0) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 给组件级浮层补一次 Esc：遥控「返回」不经过真实按键，而说明面板 / 插件详情这些
+   * 浮层只认自己的 keydown。合成事件带上 `__fluxhubSynth`，App 自己的监听看到它就
+   * 让路，免得"替组件按一次 Esc"再触发一遍返回逻辑。
+   */
+  function dispatchEscapeToComponents(): void {
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    (ev as KeyboardEvent & { __fluxhubSynth?: boolean }).__fluxhubSynth = true;
+    document.dispatchEvent(ev);
+  }
+
   /**
    * 逐层返回（R36）：遥控「返回」键与 Esc 共用一套层级，顺序按"从最表面往里退"——
-   * 快捷键面板 → 全局搜索 → 抽屉 / 更多 → 播放页 → 视图返回栈 → 已在主页。
+   * 快捷键面板 → 全局搜索 → 抽屉 / 更多 → 播放页 → 组件浮层 → 视图返回栈 → 已在主页。
    * 返回 `true` = 消费了这次返回（退掉了一层）；`false` = 已经无层可退。
    * 只在遥控路径上回显 OSD：Esc 是键盘用户，屏幕上再弹一条"返回"反而吵。
    */
@@ -851,10 +899,23 @@
       closePlayer();
       return true;
     }
+    /* 视图内部的浮层（说明 / 详情 / 菜单 / 确认条）归各自组件收。键盘 Esc 走
+       `onAppKey` 的延后判定，到这里时浮层通常已经关掉了；遥控返回没有真实按键，
+       需要在这里补一次 Esc；补完仍然开着就到此为止，绝不越过它去退视图。 */
+    if (overlayVisible()) {
+      if (fromRemote) dispatchEscapeToComponents();
+      return true;
+    }
     const prev = viewHistory[viewHistory.length - 1];
     if (prev) {
       viewHistory = viewHistory.slice(0, -1);
       go(prev, false);
+      /* 回退后旧视图的节点已被卸载，焦点会掉到 body——遥控看不到焦点环就等于"失灵"。
+         等新视图挂载完，把焦点交给主区第一个可聚焦项（与导航交接同一套口径）。 */
+      void tick().then(() => {
+        const active = document.activeElement as HTMLElement | null;
+        if (!active || active === (document.body as HTMLElement) || !active.isConnected) moveFocusSpatial('down');
+      });
       if (fromRemote) showOsd('返回', NAV.find((n) => n.id === prev)?.label ?? prev, 'back');
       return true;
     }
@@ -878,8 +939,13 @@
   }
 
   /** 主页快捷入口：组件用 string 承接视图 id，在这里收敛回 ViewId（设计 v0.2 §7 / 复评 R3）。 */
-  function goFromRail(view: string) {
+  async function goFromRail(view: string) {
     go(view as ViewId);
+    await tick();
+    /* 遥控没有 Tab：在导航里"选中即进入"之后，焦点必须跟着进内容区，否则方向键会一直
+       困在导航条里（↑↓ 在导航组内循环，←→ 又是折叠分组），用户会觉得换了页面却动不了。 */
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active.closest('.rail')) moveFocusSpatial('down');
   }
 
   /* P3c R5 / D11：语音检索时间轴——白名单动作 x.fluxhub.chrono.search 只写请求 store；
@@ -1471,7 +1537,7 @@
             tabindex={railStop === item.id ? 0 : -1}
             aria-current={view === item.id ? 'page' : undefined}
             use:tip={{ text: `${item.label} · ${item.hint}`, key: viewShortcut(item.id), placement: 'right' }}
-            onclick={() => go(item.id)}
+            onclick={() => void goFromRail(item.id)}
             onkeydown={(e) => onRailKey(e, item.id)}
             onfocus={() => (railFocused = item.id)}
           >

@@ -3231,6 +3231,23 @@ check('R36: remote arrow keys move focus spatially and per-group; back/home walk
       app.includes('let viewHistory = $state<ViewId[]>([])') &&
       app.includes('function goBack(fromRemote = false): boolean') &&
       app.includes('function goHome(): void') &&
+      // 组件级浮层自己收 Esc：它们在 window 上注册得比 App 晚，App 不让路就会一按退两层。
+      app.includes('function overlayVisible(): boolean') &&
+      app.includes('const OVERLAY_SELECTOR =') &&
+      !app.includes('if (!overlayVisible()) goBack();') &&
+      app.includes("if ((event as KeyboardEvent & { __fluxhubSynth?: boolean }).__fluxhubSynth) return;") &&
+      app.includes('function dispatchEscapeToComponents(): void') &&
+      app.includes('if (overlayVisible()) {') &&
+      // 空分组不做落点：焦点扔到 tabindex=-1 的容器上看不见焦点环，等于死路。
+      !spatial.includes("group.setAttribute('tabindex', '-1')") &&
+      // 目标分组没有可聚焦项时停住，不回退线性移动（回退会把焦点甩到页面另一头）。
+      !spatial.includes('return target ? focusFirstIn(target) : false;') &&
+      // 导航里选中视图后把焦点交给内容区，否则方向键困在导航组里出不来。
+      app.includes("active.closest('.rail')") &&
+      // 原生滑杆：←/→ 调值、↑/↓ 离开控件，否则遥控停上去就出不来。
+      app.includes("el?.closest('input[type=\"range\"]')") &&
+      // 回退后旧视图节点已卸载：焦点会掉到 body，必须交接给新视图的首个可聚焦项。
+      app.includes("active === (document.body as HTMLElement)") &&
       app.includes('go(prev, false)') &&
       // 旧的抽屉 Esc 监听已并入 goBack：两处都拦会让一次按键关两层。
       !app.includes('const onEsc = (e: KeyboardEvent) =>') &&

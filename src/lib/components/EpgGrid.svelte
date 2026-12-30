@@ -756,7 +756,7 @@
     {#if selected}
       {@const up = progressPct(selected)}
       {@const nxt = nextOf(selected)}
-      <div class="detail">
+      <div class="detail" role="dialog" aria-label="节目详情">
         <div class="detail-text">
           <strong>{selected.title}</strong>
           <span>

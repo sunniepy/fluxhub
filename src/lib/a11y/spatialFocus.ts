@@ -196,18 +196,17 @@ export function focusGroups(scope: HTMLElement = focusScope()): HTMLElement[] {
   return list;
 }
 
-/** 把焦点送进某分组的落点：组内首个可聚焦项；组内没有可聚焦项时退化成聚焦分组本身。 */
+/**
+ * 把焦点送进某分组的落点：组内首个可聚焦项。
+ * 组内没有可聚焦项就**不动**——把焦点扔到容器上（tabindex=-1 的 div）会看不见焦点环，
+ * 遥控用户会以为按键失灵；留在原地至少方向键还能继续往下试。
+ */
 function focusFirstIn(group: HTMLElement): boolean {
   const first = focusablesIn(group)[0];
-  if (first) {
-    first.focus({ preventScroll: true });
-    reveal(first);
-    return true;
-  }
-  if (!group.hasAttribute('tabindex')) group.setAttribute('tabindex', '-1');
-  group.focus({ preventScroll: true });
-  reveal(group);
-  return document.activeElement === group;
+  if (!first) return false;
+  first.focus({ preventScroll: true });
+  reveal(first);
+  return true;
 }
 
 /**
@@ -230,7 +229,12 @@ export function jumpFocusGroup(dir: Dir): boolean {
     .map((g) => ({ box: boxOf(g), value: g }));
   const picked = pickDirectional(boxOf(here), candidates, dir);
   const target = picked ?? domNeighbor(groups, here, dir);
-  return target ? focusFirstIn(target) : false;
+  if (!target) return false;
+  // 目标组里没有可聚焦项就**停住**，不把按键还给线性移动：线性移动会挑到页面另一头
+  // 最近"看起来在右边"的元素（实测从源管理左栏按 → 会飞到顶栏的「说明」按钮），
+  // 比"这一下没动"更让人失去方位。
+  focusFirstIn(target);
+  return true;
 }
 
 /** DOM 顺序兜底：`right`/`down` 取下一块，`left`/`up` 取上一块。 */

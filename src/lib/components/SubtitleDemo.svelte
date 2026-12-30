@@ -183,7 +183,7 @@
   </div>
 
   {#if showImport}
-    <div class="import-panel">
+    <div class="import-panel" role="dialog" aria-label="导入字幕">
       <div class="imp-main">
         <div class="imp-row">
           <div class="v-seg" role="group" aria-label="字幕格式">

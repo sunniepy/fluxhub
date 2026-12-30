@@ -669,9 +669,11 @@
   };
 
   /**
-   * radiogroup 的键盘行为：←→/↑↓ 循环、Home/End 到两端，**选中即生效**。
-   * 必须 preventDefault + stopPropagation：全局 onKey 把 ←→ 当 seek、空格当播放/暂停，
-   * 不挡就会出现「在设置页按方向键，播放器跳了 10 秒」。
+   * radiogroup 的键盘行为：←→ 循环、Home/End 到两端，**选中即生效**。
+   *
+   * 只拦横向：↑↓ 留给页面层的空间导航（R36）——分段控件里按 ↑↓ 也能"离开这一行"，
+   * 到相邻控件/相邻卡片去；四方向全拦的话，遥控进入某张卡片就再也退不出来（遥控没有 Tab）。
+   * 必须 preventDefault + stopPropagation：宿主把方向键当 seek，不挡会出现「在设置页按方向键，播放器跳了 10 秒」。
    */
   function rove<T extends string | number>(
     e: KeyboardEvent,
@@ -681,8 +683,8 @@
   ): void {
     const i = order.indexOf(current);
     let next = -1;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % order.length;
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + order.length) % order.length;
+    if (e.key === 'ArrowRight') next = (i + 1) % order.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + order.length) % order.length;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = order.length - 1;
     if (next < 0) return;
