@@ -29,6 +29,7 @@ const { load, cleanup } = bundleTsModule(
     `export * from '${src}/lib/stores/playlistLibrary';`,
     `export * from '${src}/lib/stores/liveRecovery';`,
     `export * from '${src}/lib/playerArea';`,
+    `export * from '${src}/lib/a11y/spatialFocus';`,
   ].join('\n'),
 );
 
@@ -752,6 +753,45 @@ try {
     clock += 110;
     timers.pop().fn();
     check('reset 后同一矩形会重发（换会话需重新对齐宿主）', sent.length, 5);
+  }
+  // ── 方向键空间移动（R36）：3×2 网格，行高 40、列间距 20 ─────────────────
+  section('方向键空间移动（spatialFocus）');
+  {
+    const box = (x, y) => ({ x, y, width: 100, height: 40 });
+    const grid = {
+      A1: box(0, 0), A2: box(120, 0), A3: box(240, 0),
+      B1: box(0, 60), B2: box(120, 60), B3: box(240, 60),
+    };
+    const cands = (skip) =>
+      Object.entries(grid)
+        .filter(([k]) => k !== skip)
+        .map(([value, b]) => ({ box: b, value }));
+    const pick = (from, dir, list) => M.pickDirectional(grid[from], list ?? cands(from), dir);
+
+    check('同行的右邻优先于斜下方（重叠零惩罚）', pick('A1', 'right'), 'A2');
+    check('同行的左邻', pick('A3', 'left'), 'A2');
+    check('正下方的同列优先', pick('A1', 'down'), 'B1');
+    check('正上方的同列优先', pick('B3', 'up'), 'A3');
+    check('整行没有候选时走斜向，取主轴最近的', pick('A1', 'right', cands('A1').filter((c) => c.value.startsWith('B'))), 'B2');
+    check('该方向没有候选时返回 null（不反向乱跳）', pick('A1', 'left'), null);
+    check('中心未越过起点的一律不算（防抖回跳）', pick('A2', 'right', [{ box: grid.A2, value: 'self' }]), null);
+    check(
+      '对齐行压过近处的错行',
+      pick('A1', 'right', [
+        { box: grid.B2, value: 'B2' },
+        { box: grid.A2, value: 'A2' },
+      ]),
+      'A2',
+    );
+    const g = (x, y, w, h) => ({ x, y, width: w, height: h });
+    check(
+      '分组整块跳：取方向上的邻块（左栏 → 右栏）',
+      M.pickDirectional(g(0, 0, 200, 400), [
+        { box: g(240, 0, 200, 400), value: 'right' },
+        { box: g(0, 420, 200, 200), value: 'below' },
+      ], 'right'),
+      'right',
+    );
   }
 } catch (e) {
   boom = e;

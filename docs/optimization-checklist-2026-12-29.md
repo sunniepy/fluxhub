@@ -2,9 +2,9 @@
 
 > 扫描范围：前端视图与 stores（`src/`）、插件市场（`MarketView.svelte` / `marketModel.ts` / `marketSession.ts`）、桥接与设置同步、播放列表与收藏、Windows 主壳（`windows-shell/`：TTS、播报、AI、日志、下载）、桌宠壳（`pet-shell/`：IPC、离线 TTS、日志）、探针与构建脚本。
 >
-> 当前基线（2026-12-30，R35 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 134 项 ALL PASS；`probe:pet` 27/27；`probe:win` 308/308；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
+> 当前基线（2026-12-30，R36 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 143 项 ALL PASS；`probe:pet` 27/27；`probe:win` 309/309；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
 >
-> 最近提交：`2e7b81d`；本清单后续各轮（含 R31–R33）对应改动仍在工作区，待提交推送。
+> 最近提交：`acacc80`（R35）；本清单 R36 一节对应改动仍在工作区，待提交推送。
 
 ## 一、已完成清单
 
@@ -517,3 +517,21 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
   `[boot] ui first frame painted` 与 `[boot] js {"dom_nodes":330,"module_ms":122.5,"mount_ms":159.1,"paint_ms":335.3,"mount_cost_ms":36.6,"paint_cost_ms":176.2}`，
   以及两条 `[theme] A`（启动首报 + MutationObserver 观察到位）。至此 Windows 侧的启动分段与 Linux 壳同构：`[window] setup begin` → `setup ready` → `[boot] js` 三段可直接相减。同一次记录里 `[boot] js` 全库仍只有这 1 条（历史 211 次启动都没有），可直接作为「改动前缺失」的对照。
 - **版本与安装**：升到 **0.6.114**（`VERSION` 单源同步 10 处清单），`npm run check` 与 `build:pet` 通过后重打两个外壳：`fluxhub.exe`（19,384,320 B，`8A6E7074…93E836AC`）与 `fluxhub-pet.exe`（10,308,096 B，`2AC1E803…3BAB6AA6`）覆盖安装，安装版与构建产物 SHA256 一致；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起，停宿主后残留 0。
+
+## 三十二、遥控按键与焦点移动（2026-12-30，R36）
+
+- **背景**：遥控链路本身是通的——宿主把键翻译成动作，前端 `remote.ts::apply` 落地。但**焦点移动几乎没有**：只有时间轴、节目单网格、播放页、播放列表、设置这几个视图各自写了方向键处理（都 `preventDefault`），其余页面（市场、源管理、字幕、阅读、主题、状态记忆、调试壳）按方向键毫无反应，遥控用户在这些页面上只能一路 Tab。另外两个真 bug：宿主已把 `BrowserBack` 翻译成 `back`，前端 `apply` 却没有这个分支，落到 default 打出「该动作尚未在宿主界面层落地」；`home` 只弹一条 OSD 不导航。
+- **产品决定（本轮确认，写在代码注释里避免以后被"优化"掉）**
+  - **←/→ = 整组跳**：直接切到左右相邻的焦点分组，组内横向交给控件自己（按钮行、分段控件、表格行本来就有自己的左右语义）；没有可跳的分组才退化成组内空间移动。
+  - **↑/↓ = 组内移动**：先在作用域里按几何找上方/下方的邻居，到顶/到底再整组跳。
+  - **遥控「返回」= 逐层返回**：面板 → 全局搜索 → 抽屉/更多 → 播放页 → 视图返回栈 → 已在主页；Esc 与遥控返回共用同一套层级。
+  - **跳到分组的落点 = 组内首个可聚焦项**（不是分组的第一个按钮，也不是空白处）。
+- **动作**
+  - 新增 `src/lib/a11y/spatialFocus.ts`，刻意分成三层：`pickDirectional` 是**纯几何打分**（主轴间距 + 垂直重叠零惩罚 + 无重叠重罚 + 中心必须越过起点防抖），能被 node 侧探针直接断言；`moveFocusSpatial` 是 DOM 胶水（`aria-modal` 浮层优先取作用域，否则 `<main>`；焦点不在作用域时先送进首个可聚焦项，避免"空按"）；`jumpFocusGroup` 收集显式 `[data-focus-group]`，几何优先、DOM 顺序兜底，`scrollIntoView({block:'nearest'})` 只做最小滚动。
+  - `App.svelte` 的 `onAppKey` 在输入态判定之后加方向键兜底：只要 `!event.defaultPrevented` 才动手——组件自己处理过的键一律不重复消费，**一次按键永远只产生一次移动**。Esc 与遥控返回共用新的 `goBack()`（帮助面板 → 搜索 → 抽屉 → 播放页 → 视图栈），返回栈 `viewHistory` 上限 20，`go(id, record=false)` 让"回退"这一步不把自己压进栈。
+  - 新增 `src/lib/stores/remoteNav.ts`（与 `chronoSearch` 同款 seq 请求）：`remote.ts` 只写请求，`App` 用 `$effect` 消费。视图栈与浮层层级留在页面层，遥控层继续不认识导航。
+  - `remote.ts::apply` 补 `case 'back'`（不再落到 default 报「尚未落地」）、`case 'home'` 改为请求回主页；原来的 `show('首页', …)` 纯 OSD 删除，回显改由 App 给出（「返回 / 时间轴」「已在主页」）。
+  - 组标记落在主要视图的块上：设置页 7 张卡、市场（工具条 / 分类栏 / 插件栅格）、源管理（发现源 / 候选清单）、播放列表（页头 / 来源库 / 分组栏 / 工具条 / 频道列表）。
+  - 顺带清掉 `onMount` 里那条独立的抽屉 Esc 监听——两处都拦会让一次 Esc 关两层（抽屉关完又把视图退走）。
+- **验证**：`npm run check` 通过（svelte-check 0 errors）；`probe:stores` 新增 9 项几何断言（同行优先、同列优先、整行无候选时走斜向、无候选返回 null、中心未越过起点不算、对齐行压过错行、分组整块跳）→ **143 项 ALL PASS**；`probe:win` 新增 R36 并同步 README 基线锁（308→309、134→143）→ **309 passed / 0 failed**；`probe:playlist`、`probe:sync`、`probe:pet` 27/27 全通过。
+- **版本与安装**：升到 **0.6.115**（`VERSION` 单源同步 10 处清单），`npm run check` 与 `build:pet` 通过后重打两个外壳：`fluxhub.exe`（19,385,856 B，`B739880C…33F85E97`）与 `fluxhub-pet.exe`（10,308,096 B，`2C98F114…3A4DEDF4`）覆盖安装，安装版与构建产物 SHA256 一致；8 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起，boot.log 有 `[boot] ui first frame painted` 与 `[boot] js` 分段，停宿主后残留 0。

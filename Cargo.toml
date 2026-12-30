@@ -6,7 +6,7 @@ members = ["src-tauri"]
 exclude = ["windows-shell", "pet-shell"]
 
 [workspace.package]
-version = "0.6.114"
+version = "0.6.115"
 
 [profile.release]
 lto = "thin"

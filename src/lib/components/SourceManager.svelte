@@ -316,7 +316,7 @@
 
   <div class="grid">
     <!-- 左：发现源配置 -->
-    <div class="panel">
+    <div class="panel" data-focus-group="source-discover">
       <h4>发现源（8 类输入格式）</h4>
       <div class="addrow">
         <select class="v-select" bind:value={kind} aria-label="源类型">
@@ -454,7 +454,7 @@
     </div>
 
     <!-- 右：候选清单 -->
-    <div class="panel">
+    <div class="panel" data-focus-group="source-candidates">
       <h4>发现候选（{selectedCount} 已勾选）</h4>
       {#if $sourceCandidates.length === 0}
         <p class="hint">点击「发现源」后，候选会出现在这里（高可信默认勾选，中/低可信默认不勾选）。</p>

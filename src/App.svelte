@@ -7,6 +7,7 @@
   import { readStorage, writeStorage } from './lib/storage';
   import { copyText } from './lib/clipboard';
   import { modalFocus } from './lib/a11y/modalFocus';
+  import { jumpFocusGroup, moveFocusSpatial, type Dir } from './lib/a11y/spatialFocus';
   import { theme, cycleTheme, applyStoredAppearance, THEME_NAMES } from './lib/stores/themeStore';
   import { initSettingsSync } from './lib/stores/settingsSync';
   import EpgGrid from './lib/components/EpgGrid.svelte';
@@ -30,6 +31,7 @@
   import PlaybackDeniedNotice from './lib/components/PlaybackDeniedNotice.svelte';
   import { installRemote, showOsd, showOsdLevel, cancelVoiceForPlayback } from './lib/stores/remote';
   import { chronoSearchRequest } from './lib/stores/chronoSearch';
+  import { remoteBackRequest, remoteHomeRequest } from './lib/stores/remoteNav';
   import { globalSearchIndex, epgSearchEntries, ensureMarketSearchRepo, requestGlobalJump } from './lib/stores/globalSearch';
   import { epgChannels, epgProgrammes } from './lib/stores/epgStore';
   import {
@@ -133,6 +135,17 @@
     'relay_status',
   ];
   let view = $state<ViewId>('chrono');
+  /** 视图返回栈（R36）：遥控「返回」按停留顺序回退到上一个视图，上限 20。
+      同一视图重复 go 不入栈——否则返回要按两次才动，遥控用户会以为键坏了。 */
+  const VIEW_STACK_CAP = 20;
+  let viewHistory = $state<ViewId[]>([]);
+  /** 方向键 → 空间方向（遥控四方向与物理键盘同一条路径）。 */
+  const ARROW_DIR: Record<string, Dir | undefined> = {
+    ArrowLeft: 'left',
+    ArrowRight: 'right',
+    ArrowUp: 'up',
+    ArrowDown: 'down',
+  };
   /** 全局搜索关键词（跨视图/播放列表/节目单/点播/插件/设置/源/阅读）。 */
   let query = $state('');
   let gsearchOpen = $state(false);
@@ -744,6 +757,29 @@
       }
     }
     if (typing) return;
+    /* 遥控四方向（R36）：组件自己处理过的键已经 preventDefault，全局层只补位。
+       ←/→ 先整组跳（跨卡片/面板），组内没有可跳的再退化成同组内空间移动；
+       ↑/↓ 反过来——先在作用域里找上方/下方的邻居，到顶/到底才整组跳。
+       所有分支都尊重 defaultPrevented，一次按键永远只产生一次焦点移动。 */
+    if (!mod && !event.altKey && !event.shiftKey && !event.isComposing && !event.defaultPrevented && !gsearchOpen) {
+      const dir = ARROW_DIR[event.key];
+      if (dir) {
+        const moved =
+          dir === 'left' || dir === 'right'
+            ? jumpFocusGroup(dir) || moveFocusSpatial(dir)
+            : moveFocusSpatial(dir) || jumpFocusGroup(dir);
+        if (moved) {
+          event.preventDefault();
+          return;
+        }
+      }
+    }
+    /* 返回键（R36）：与遥控「返回」同一套逐层逻辑。放在输入态之后——输入框里的 Esc
+       归控件自己（面板收起 / 清空关键词），别在这一层把整页退走。 */
+    if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey && !event.defaultPrevented) {
+      if (goBack()) event.preventDefault();
+      return;
+    }
     if (!mod && !event.altKey && (event.key === '?' || (event.code === 'Slash' && event.shiftKey))) {
       event.preventDefault();
       helpOpen = true;
@@ -767,7 +803,9 @@
     }
   }
 
-  function go(id: ViewId) {
+  /** 切视图。`record=false` 只用于「返回」自身——回退那一步不能再把自己压进栈里。 */
+  function go(id: ViewId, record = true) {
+    if (record && id !== view) viewHistory = [...viewHistory, view].slice(-VIEW_STACK_CAP);
     view = id;
     railFocused = id;
     // 切视图时收起全局搜索面板（含手机层），避免离开后浮层/关键词残留。
@@ -786,6 +824,59 @@
     if (mainEl) mainEl.scrollTop = 0;
   }
 
+  /**
+   * 逐层返回（R36）：遥控「返回」键与 Esc 共用一套层级，顺序按"从最表面往里退"——
+   * 快捷键面板 → 全局搜索 → 抽屉 / 更多 → 播放页 → 视图返回栈 → 已在主页。
+   * 返回 `true` = 消费了这次返回（退掉了一层）；`false` = 已经无层可退。
+   * 只在遥控路径上回显 OSD：Esc 是键盘用户，屏幕上再弹一条"返回"反而吵。
+   */
+  function goBack(fromRemote = false): boolean {
+    if (helpOpen) {
+      helpOpen = false;
+      return true;
+    }
+    if (gsearchOpen || phoneSearchOpen) {
+      closeGlobalSearch(true, true);
+      return true;
+    }
+    if (drawer !== 'none') {
+      drawer = 'none';
+      return true;
+    }
+    if (moreOpen) {
+      moreOpen = false;
+      return true;
+    }
+    if (player) {
+      closePlayer();
+      return true;
+    }
+    const prev = viewHistory[viewHistory.length - 1];
+    if (prev) {
+      viewHistory = viewHistory.slice(0, -1);
+      go(prev, false);
+      if (fromRemote) showOsd('返回', NAV.find((n) => n.id === prev)?.label ?? prev, 'back');
+      return true;
+    }
+    if (fromRemote) showOsd('返回', '已在主页', 'back');
+    return false;
+  }
+
+  /** 遥控「主页」：先收掉所有浮层，再回时间轴；本来就在主页时只回显一行，不动焦点。 */
+  function goHome(): void {
+    helpOpen = false;
+    if (gsearchOpen || phoneSearchOpen) closeGlobalSearch(true, false);
+    if (drawer !== 'none') drawer = 'none';
+    if (moreOpen) moreOpen = false;
+    if (player) closePlayer();
+    if (view === 'chrono') {
+      showOsd('主页', '已在时间轴主页', 'home');
+      return;
+    }
+    go('chrono');
+    showOsd('主页', '时间轴', 'home');
+  }
+
   /** 主页快捷入口：组件用 string 承接视图 id，在这里收敛回 ViewId（设计 v0.2 §7 / 复评 R3）。 */
   function goFromRail(view: string) {
     go(view as ViewId);
@@ -800,6 +891,25 @@
     if (seq > handledSearchSeq) {
       handledSearchSeq = seq;
       if (view !== 'chrono') go('chrono');
+    }
+  });
+
+  /* R36：遥控「主页 / 返回」与语音检索同款——遥控层只写请求，页面层按 seq 消费。
+     遥控层不认识视图栈与浮层层级，这里才是"逐层"的唯一真值。 */
+  let handledHomeSeq = 0;
+  $effect(() => {
+    const seq = $remoteHomeRequest?.seq ?? 0;
+    if (seq > handledHomeSeq) {
+      handledHomeSeq = seq;
+      goHome();
+    }
+  });
+  let handledBackSeq = 0;
+  $effect(() => {
+    const seq = $remoteBackRequest?.seq ?? 0;
+    if (seq > handledBackSeq) {
+      handledBackSeq = seq;
+      goBack(true);
     }
   });
 
@@ -1033,16 +1143,11 @@
       void bridge.probeNativeEvents().catch((error) => record(`event probe failed: ${String(error)}`));
     }
     const offHole = bridge.onHoleRect((rect) => record(`hole ${rect.width}×${rect.height}`));
-    // 抽屉的 Esc 收口：只在真的开着时拦截，免得抢播放页/输入框的 Esc。
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || drawer === 'none') return;
-      e.preventDefault();
-      drawer = 'none';
-    };
-    window.addEventListener('keydown', onEsc);
+    // 抽屉的 Esc 收口并入 `goBack()`（R36 统一层级），这里不再单独挂监听——
+    // 两处都拦会让同一次按键关两层（抽屉关完又把视图退走）。
     // 遥控入口：只接管页面没处理的键（音量/静音/媒体/数字/菜单），翻译在宿主。
     const offRemote = installRemote();
-    return () => { offEvent(); offHole(); offRemote(); window.removeEventListener('resize', measure); window.removeEventListener('keydown', onEsc); };
+    return () => { offEvent(); offHole(); offRemote(); window.removeEventListener('resize', measure); };
   });
 </script>
 

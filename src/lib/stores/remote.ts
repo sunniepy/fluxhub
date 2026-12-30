@@ -4,6 +4,7 @@ import { bridgeStore } from './bridgeStore';
 import { switchToChannel, stepChannel, type TuneOutcome } from './channelSwitch';
 import { settings } from './settingsStore';
 import { requestChronoSearch } from './chronoSearch';
+import { requestRemoteBack, requestRemoteHome } from './remoteNav';
 import { isTyping } from '../dom';
 
 /**
@@ -573,8 +574,13 @@ async function apply(id: string, count: number, voiceText = ''): Promise<boolean
     case 'menu':
       show('菜单', '长按为背光（设备级，不进业务层）', 'menu');
       return true;
+    // R36：遥控「主页 / 返回」不再只弹一条 OSD——真值在页面层（视图栈 / 浮层层级），
+    // 这里只写请求，由 App.svelte 消费后导航并把结果回显成 OSD。
     case 'home':
-      show('首页', undefined, 'home');
+      requestRemoteHome();
+      return true;
+    case 'back':
+      requestRemoteBack();
       return true;
     // P3c R5 / D11：语音检索时间轴（纯本地白名单动作，零出网、不自动起播、不改意图）。
     case 'x.fluxhub.chrono.search': {

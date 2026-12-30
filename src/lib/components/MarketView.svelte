@@ -955,7 +955,7 @@
     {/if}
   </header>
 
-  <div class="toolbar">
+  <div class="toolbar" data-focus-group="market-toolbar">
     <div class="search-box v-field">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
         <circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l4.5 4.5" />
@@ -1045,7 +1045,7 @@
   {/if}
 
   <div class="body">
-    <aside class="side" style="width:{MARKET_SIDEBAR_W}px">
+    <aside class="side" style="width:{MARKET_SIDEBAR_W}px" data-focus-group="market-cats">
       <div class="side-h">分类</div>
       <button class="cat" class:on={cat === null} onclick={() => (cat = null)}>
         <span>全部</span><i>{countOf(null)}</i>
@@ -1059,7 +1059,7 @@
       {/each}
     </aside>
 
-    <main class="grid">
+    <main class="grid" data-focus-group="market-grid">
       {#if repoLoading && demo.length === 0}
         <div class="no-hit" role="status">正在加载插件…</div>
       {:else if list.length === 0 && localList.length === 0}

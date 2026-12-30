@@ -1508,7 +1508,7 @@
 <svelte:window onclick={onWindowClick} onkeydown={onHelpKey} />
 
 <section class="playlist">
-  <div class="vhead playlist-head">
+  <div class="vhead playlist-head" data-focus-group="playlist-head">
     <div class="v-title">
       <h3>播放列表</h3>
       <p class="v-sub">导入本地播放列表、订阅地址或媒体目录，选台播放</p>
@@ -1630,6 +1630,7 @@
       id="playlist-library"
       role="region"
       aria-label="我的播放列表"
+      data-focus-group="playlist-library"
       bind:this={libPanelEl}
       onkeydown={onLibraryKey}
     >
@@ -1981,7 +1982,7 @@
 
     <div class="bench" class:noside={!hasGroups}>
       {#if hasGroups}
-        <aside class="side">
+        <aside class="side" data-focus-group="playlist-groups">
           <p class="side-lbl">分组</p>
           <div class="glist">
             <button class="grp" class:on={group === null} onclick={() => setGroup(null)}>
@@ -2010,7 +2011,7 @@
       {/if}
 
       <div class="stage">
-        <div class="tbar">
+        <div class="tbar" data-focus-group="playlist-tools">
           <div class="sbox">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
               <circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l4.5 4.5" />
@@ -2105,7 +2106,7 @@
 
         <!-- 列表空白处点击 = 取消选中（纯鼠标便利）；键盘用户用行 / 详情条按钮操作 -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
-        <div class="rows" bind:this={rowsEl} onscroll={onRowsScroll} onclick={onRowsClick} role="listbox" tabindex="-1" aria-label="播放列表频道">
+        <div class="rows" bind:this={rowsEl} onscroll={onRowsScroll} onclick={onRowsClick} role="listbox" tabindex="-1" aria-label="播放列表频道" data-focus-group="playlist-rows">
           {#if visible.length === 0}
             <div class="v-empty fill">
               <span class="v-empty-ico" aria-hidden="true">

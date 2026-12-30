@@ -1621,7 +1621,7 @@
     <div class="settings-main">
       <div class="settings-cards">
   <!-- ── 外观 ─────────────────────────────────────────────── -->
-  <section class="card" aria-labelledby="grp-appearance">
+  <section class="card" data-focus-group aria-labelledby="grp-appearance">
     <header class="card-head">
       <h4 id="grp-appearance">外观</h4>
       <div class="head-acts">
@@ -1701,7 +1701,7 @@
   </section>
 
   <!-- ── 播放 ─────────────────────────────────────────────── -->
-  <section class="card" aria-labelledby="grp-playback">
+  <section class="card" data-focus-group aria-labelledby="grp-playback">
     <header class="card-head">
       <h4 id="grp-playback">播放</h4>
       <div class="head-acts">
@@ -1817,7 +1817,7 @@
   </section>
 
   <!-- ── 语音播报（P0-C：voice.announcements 设置迁移 / 试听 / 熔断） ── -->
-  <section class="card" aria-labelledby="grp-voice">
+  <section class="card" data-focus-group aria-labelledby="grp-voice">
     <header class="card-head">
       <h4 id="grp-voice">语音播报</h4>
       <div class="head-acts">
@@ -2077,7 +2077,7 @@
 
   <!-- ── 桌宠（P2：一键显隐 + 记住上次状态；托盘菜单同源） ── -->
   {#if petKnown}
-    <section class="card" aria-labelledby="grp-pet">
+    <section class="card" data-focus-group aria-labelledby="grp-pet">
       <header class="card-head">
         <h4 id="grp-pet">桌宠</h4>
         <div class="head-acts">
@@ -2284,7 +2284,7 @@
   {/if}
 
   <!-- ── 阅读 ─────────────────────────────────────────────── -->
-  <section class="card" aria-labelledby="grp-reader">
+  <section class="card" data-focus-group aria-labelledby="grp-reader">
     <header class="card-head">
       <h4 id="grp-reader">阅读</h4>
       <div class="head-acts">
@@ -2329,7 +2329,7 @@
   </section>
 
   <!-- ── 翻译与 AI（§9.4 后端选择 / 候选 B ai_status）────────── -->
-  <section class="card" aria-labelledby="grp-translation">
+  <section class="card" data-focus-group aria-labelledby="grp-translation">
     <header class="card-head">
       <h4 id="grp-translation">翻译与 AI</h4>
       <div class="head-acts">
@@ -2540,7 +2540,7 @@
   </section>
 
   <!-- ── 插件 ─────────────────────────────────────────────── -->
-  <section class="card" aria-labelledby="grp-plugin">
+  <section class="card" data-focus-group aria-labelledby="grp-plugin">
     <header class="card-head">
       <h4 id="grp-plugin">插件</h4>
       <div class="card-actions">
@@ -2698,7 +2698,7 @@
   </section>
 
   <!-- ── 存储与诊断 ───────────────────────────────────────── -->
-  <section class="card" aria-labelledby="grp-storage">
+  <section class="card" data-focus-group aria-labelledby="grp-storage">
     <header class="card-head">
       <h4 id="grp-storage">存储与诊断</h4>
       <div class="head-acts">
