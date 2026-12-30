@@ -186,7 +186,7 @@
     <div class="import-panel">
       <div class="imp-main">
         <div class="imp-row">
-          <div class="seg" role="group" aria-label="字幕格式">
+          <div class="v-seg" role="group" aria-label="字幕格式">
             {#each FORMATS as f (f)}
               <button class="v-btn sm" class:on={importFormat === f} aria-pressed={importFormat === f} onclick={() => (importFormat = f)}>
                 {f.toUpperCase()}
@@ -253,7 +253,7 @@
               {#if c.hasTranslation}<span class="trans-line">{c.translated}</span>{/if}
             </span>
             <span class="dur">{((c.end_ms - c.start_ms) / 1000).toFixed(1)}s</span>
-            {#if c.hasTranslation}<span class="tag ok">译</span>{:else}<span class="tag miss">原</span>{/if}
+            {#if c.hasTranslation}<span class="v-tag pill ok">译</span>{:else}<span class="v-tag pill warn">原</span>{/if}
           </button>
         {:else}
           <p class="muted">点「导入字幕」粘贴文本，或直接点示例。</p>
@@ -332,9 +332,7 @@
   }
   .imp-main { flex: 1; min-width: 0; display: grid; gap: 8px; }
   .imp-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--bg-app); }
-  .seg .v-btn { border-color: transparent; background: transparent; min-height: var(--ctl-h); }
-  .seg .v-btn.on { background: var(--accent); color: var(--text-on-accent); }
+  /* 分段控件走 shell 的 .v-seg。 */
   .imp-tip { color: var(--text-2); font-size: var(--fs-11); margin-left: 4px; }
   .ghost-sample { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .import-panel textarea {
@@ -364,9 +362,7 @@
   .cue .orig-line { font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cue .trans-line { font-size: var(--fs-11); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cue .dur { flex: none; color: var(--text-2); font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; padding-top: 1px; }
-  .tag { flex: none; padding: 1px 7px; border-radius: 999px; font-size: var(--fs-11); line-height: 1.5; }
-  .tag.ok { color: var(--ok-fg); background: var(--ok-soft); }
-  .tag.miss { color: var(--warn-fg); background: var(--warn-soft); }
+  /* 标签走 shell 的 .v-tag（pill + ok/warn）。 */
   .muted { margin: 0; color: var(--text-2); font-size: var(--fs-12); }
   .audit {
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider);
@@ -407,5 +403,5 @@
   .play-dot { transition: background-color 140ms var(--ease); }
   .bar-track i { transition: width 120ms linear; }
   .pill { box-shadow: 0 2px 10px rgba(0, 0, 0, .34); }
-  .tag { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+  /* 标签过渡由 shell 的 .v-tag 统一给出。 */
 </style>

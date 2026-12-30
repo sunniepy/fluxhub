@@ -1,7 +1,7 @@
 {
   "name": "fluxhub-desktop",
   "private": true,
-  "version": "0.6.101",
+  "version": "0.6.112",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
     "probe:voice-gesture": "node scripts/voice-gesture-report.mjs",
     "verify:pet-tts-assets": "node scripts/verify-pet-tts-assets.mjs",
     "bench:playlist": "node scripts/bench-playlist.mjs",
+    "bench:epg": "node scripts/bench-epg-fling.mjs",
     "build:pet": "vite build --config vite.pet.config.ts"
   },
   "devDependencies": {

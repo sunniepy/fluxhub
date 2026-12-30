@@ -44,9 +44,9 @@
     <div class="body">
       <div class="head">
         <strong>上次没有正常退出</strong>
-        <span class="tag">{KIND_LABEL[notice.kind] ?? notice.kind}</span>
+        <span class="v-tag pill">{KIND_LABEL[notice.kind] ?? notice.kind}</span>
         {#if notice.similar > 1}
-          <span class="tag warn">同类 {notice.similar} 次</span>
+          <span class="v-tag pill err">同类 {notice.similar} 次</span>
         {/if}
       </div>
       <p class="line">{notice.summary}</p>
@@ -93,14 +93,7 @@
   .body { flex: 1 1 auto; min-width: 0; }
   .head { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
   .head strong { font-size: var(--fs-14); color: var(--text-1); }
-  .tag {
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--chip-bg);
-    color: var(--warn-fg);
-    font-size: var(--fs-11);
-  }
-  .tag.warn { color: var(--err-fg); }
+  /* 标签走 shell 的 .v-tag（pill / err）。 */
   .line {
     margin: 0;
     color: var(--text-2);
@@ -142,7 +135,7 @@
   .mark { box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
   :global([data-theme="C"]) .crash { box-shadow: 0 1px 3px rgba(11, 18, 32, .08); }
   :global([data-theme="C"]) .mark { box-shadow: 0 1px 2px rgba(11, 18, 32, .12); }
-  .tag { transition: background-color 140ms var(--ease), color 140ms var(--ease); }
+  /* 标签过渡由 shell 的 .v-tag 统一给出。 */
   .close {
     transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
   }

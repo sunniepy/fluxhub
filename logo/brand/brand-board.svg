@@ -1,0 +1,401 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1140" viewBox="0 0 1400 1140" fill="none"><rect width="1400" height="1140" fill="#070A10"/><defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#141B26" stroke-width="1"/></pattern></defs><rect width="1400" height="1140" fill="url(#grid)" opacity=".7"/><text x="60" y="70" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="34" font-weight="700" fill="#E8EDF4">FluxHub · 品牌标识系统</text><text x="60" y="104" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="17" fill="#8B98AD">纯抽象 · 汇聚核心 — 不含字母形态，双流注入播放核心，分段轨道环抱成枢纽</text><line x1="60" y1="132" x2="1340" y2="132" stroke="#1E2734" stroke-width="1"/><rect x="60" y="164" width="330" height="330" rx="24" fill="#0B0F15" stroke="#1E2734"/><svg x="100" y="204" width="250" height="250" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#34D7C6">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#E8EDF4"/>
+  </g></g></svg><text x="225" y="516" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="16" font-weight="600" fill="#C9D4E4">主标 · 暗底（默认主题 A）</text><rect x="410" y="164" width="330" height="330" rx="24" fill="#F7F9FC" stroke="#D3DDEA"/><svg x="450" y="204" width="250" height="250" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g></g></svg><text x="575" y="516" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="16" font-weight="600" fill="#C9D4E4">亮底版（主题 C / 浅色场景）</text><rect x="770" y="164" width="570" height="142" rx="20" fill="#0B0F15" stroke="#1E2734"/><svg x="790" y="174" width="530" height="122" viewBox="0 0 920 240"><g transform="translate(24 24) scale(0.375)">
+      <rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+      <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="3"/>
+      <g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#34D7C6">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#E8EDF4"/>
+  </g>
+    </g>
+    <text x="232" y="136" font-family="Segoe UI, Arial, sans-serif" font-size="104" font-weight="700" letter-spacing="-3" fill="#E8EDF4">Flux<tspan fill="#4285F4">Hub</tspan></text>
+    <text x="236" y="178" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="3" fill="#8B98AD">STREAM  ·  TRANSLATE  ·  COMPANION</text></svg><rect x="770" y="322" width="570" height="172" rx="20" fill="#F7F9FC" stroke="#D3DDEA"/><svg x="790" y="332" width="530" height="152" viewBox="0 0 920 240"><g transform="translate(24 24) scale(0.375)">
+      <rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+      <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="3"/>
+      <g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g>
+    </g>
+    <text x="232" y="136" font-family="Segoe UI, Arial, sans-serif" font-size="104" font-weight="700" letter-spacing="-3" fill="#0B1220">Flux<tspan fill="#2563EB">Hub</tspan></text>
+    <text x="236" y="178" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="3" fill="#5D697B">STREAM  ·  TRANSLATE  ·  COMPANION</text></svg><text x="770" y="524" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="16" font-weight="600" fill="#C9D4E4">横排字标 · Flux 白 / Hub 蓝（汲取主题 A 令牌）</text><line x1="60" y1="562" x2="1340" y2="562" stroke="#1E2734"/><text x="60" y="602" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="22" font-weight="600" fill="#E8EDF4">构造与语义</text><rect x="60" y="626" width="305" height="126" rx="16" fill="#0E131C" stroke="#1E2734"/><text x="82" y="660" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" font-weight="700" fill="#4285F4">01</text><text x="118" y="661" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="18" font-weight="600" fill="#E8EDF4">分段轨道</text><text x="82" y="696" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">三段蓝青断弧环抱成枢纽</text><text x="82" y="722" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">#5B9BFF → #4285F4 → #22D3EE</text><rect x="385" y="626" width="305" height="126" rx="16" fill="#0E131C" stroke="#1E2734"/><text x="407" y="660" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" font-weight="700" fill="#4285F4">02</text><text x="443" y="661" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="18" font-weight="600" fill="#E8EDF4">双流注入</text><text x="407" y="696" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">两条斜向流带从入口汇入</text><text x="407" y="722" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">#6EA8FF → #4285F4</text><rect x="710" y="626" width="305" height="126" rx="16" fill="#0E131C" stroke="#1E2734"/><text x="732" y="660" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" font-weight="700" fill="#4285F4">03</text><text x="768" y="661" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="18" font-weight="600" fill="#E8EDF4">脉冲节点</text><text x="732" y="696" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">三颗信号点嵌于断口</text><text x="732" y="722" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">#34D7C6，呼应桌宠生机</text><rect x="1035" y="626" width="305" height="126" rx="16" fill="#0E131C" stroke="#1E2734"/><text x="1057" y="660" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" font-weight="700" fill="#4285F4">04</text><text x="1093" y="661" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="18" font-weight="600" fill="#E8EDF4">播放核心</text><text x="1057" y="696" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">圆形能量核内嵌播放键</text><text x="1057" y="722" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">暗底 #E8EDF4 / 亮底 #0B1220</text><line x1="60" y1="782" x2="1340" y2="782" stroke="#1E2734"/><text x="60" y="820" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="22" font-weight="600" fill="#E8EDF4">小尺寸实测（16 / 24 / 32 / 48 / 64 px）</text><rect x="60" y="840" width="660" height="130" rx="16" fill="#0B0F15" stroke="#1E2734"/><rect x="740" y="840" width="600" height="130" rx="16" fill="#F7F9FC" stroke="#D3DDEA"/><svg x="100" y="892" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#34D7C6">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#E8EDF4"/>
+  </g></g></svg><svg x="782" y="892" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g></g></svg><text x="108" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">16px</text><text x="790" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#5D697B">16px</text><svg x="224" y="888" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#34D7C6">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#E8EDF4"/>
+  </g></g></svg><svg x="894" y="888" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g></g></svg><text x="236" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">24px</text><text x="906" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#5D697B">24px</text><svg x="348" y="884" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#34D7C6">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#E8EDF4"/>
+  </g></g></svg><svg x="1006" y="884" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g></g></svg><text x="364" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">32px</text><text x="1022" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#5D697B">32px</text><svg x="472" y="876" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#34D7C6">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#E8EDF4"/>
+  </g></g></svg><svg x="1118" y="876" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g></g></svg><text x="496" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">48px</text><text x="1142" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#5D697B">48px</text><svg x="596" y="868" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#34D7C6">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#E8EDF4"/>
+  </g></g></svg><svg x="1230" y="868" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+    <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="2"/>
+    <g transform="translate(30.72 30.72) scale(0.88)"><g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g></g></svg><text x="628" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">64px</text><text x="1262" y="955" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#5D697B">64px</text><text x="60" y="1010" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="20" font-weight="600" fill="#E8EDF4">色彩规范</text><rect x="60" y="1028" width="168" height="46" rx="10" fill="#0B0F15" stroke="#27334A"/><text x="64" y="1094" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#E8EDF4">#0B0F15</text><text x="64" y="1112" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">深底 bg-base</text><rect x="244" y="1028" width="168" height="46" rx="10" fill="#4285F4" stroke="#27334A"/><text x="248" y="1094" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#E8EDF4">#4285F4</text><text x="248" y="1112" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">主蓝 accent</text><rect x="428" y="1028" width="168" height="46" rx="10" fill="#22D3EE" stroke="#27334A"/><text x="432" y="1094" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#E8EDF4">#22D3EE</text><text x="432" y="1112" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">能量青</text><rect x="612" y="1028" width="168" height="46" rx="10" fill="#34D7C6" stroke="#27334A"/><text x="616" y="1094" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#E8EDF4">#34D7C6</text><text x="616" y="1112" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">脉冲绿 / 桌宠</text><rect x="796" y="1028" width="168" height="46" rx="10" fill="#E8EDF4" stroke="#27334A"/><text x="800" y="1094" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#E8EDF4">#E8EDF4</text><text x="800" y="1112" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">播放键 / 浅字</text><rect x="980" y="1028" width="168" height="46" rx="10" fill="#F7F9FC" stroke="#27334A"/><text x="984" y="1094" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#E8EDF4">#F7F9FC</text><text x="984" y="1112" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">浅底 bg-base(C)</text><rect x="1164" y="1028" width="168" height="46" rx="10" fill="#2563EB" stroke="#27334A"/><text x="1168" y="1094" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#E8EDF4">#2563EB</text><text x="1168" y="1112" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="12" fill="#8B98AD">浅底强调蓝(C)</text></svg>

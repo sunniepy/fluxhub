@@ -19,7 +19,7 @@
    * 队列：内置形态起播时按「当前完整筛选结果」写 `playQueue`；外置清空队列；
    * 清空列表 / 换源 / 导入新列表都同步清队列与「上次」会话态。
    */
-  import { onMount, tick } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { get } from 'svelte/store';
   import { bridge } from '../bridge';
   import { bridgeStore } from '../stores/bridgeStore';
@@ -61,6 +61,7 @@
     markPlaylistLibraryFailed,
     renamePlaylistInLibrary,
     deletePlaylistFromLibrary,
+    undoRemoveFromLibrary,
     buildLibraryBackup,
     mergeLibraryEntries,
     importPlaylistLibrary,
@@ -108,6 +109,8 @@
   const MAX_IMPORT_BYTES = 16 * 1024 * 1024;
   const SORT_OPTIONS: PlaylistSort[] = ['original', 'name', 'group'];
   const ACCEPT = /\.(m3u8?|M3U8?)$/;
+  /** 移除来源后的撤销窗口：只删记录不删源文件，给一次反悔机会就够。 */
+  const LIB_UNDO_MS = 6000;
 
   // 组件会随内置播放页的打开而卸载（App 的 `{#if player}` 整屏切走）：列表与工作态
   // 从模块级会话快照恢复，mpv 退出回来不丢；没有快照才是空态。
@@ -166,6 +169,10 @@
   let libConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   let libImportBtn = $state<HTMLButtonElement | null>(null);
   let libToggleBtn = $state<HTMLButtonElement | null>(null);
+  let libPanelEl = $state<HTMLDivElement | null>(null);
+  /** 移除后的撤销窗口：只留最后一条，6 秒后自动收回。 */
+  let libUndo = $state.raw<PlaylistLibraryEntry | null>(null);
+  let libUndoTimer: ReturnType<typeof setTimeout> | null = null;
   /** 库为空时「收起」会让切换按钮一并卸载：焦点回落到页头「说明」按钮。 */
   let helpBtn = $state<HTMLButtonElement | null>(null);
   let libAutoRestored = false;
@@ -369,6 +376,28 @@
     }
   });
 
+  // 全局搜索「我的播放列表」结果：展开面板并重新读取该来源；当前工作台已是它时只定位不重读。
+  $effect(() => {
+    if ($globalJump?.kind !== 'library') return;
+    const j = takeGlobalJump('library');
+    if (!j) return;
+    libOpen = true;
+    libError = '';
+    resetLibConfirms();
+    const entry = get(playlistLibrary).find((e) => e.id === j.id);
+    if (!entry) {
+      libError = `我的播放列表里已没有「${j.name}」`;
+      return;
+    }
+    // 当前工作台已来自该来源：只展开面板定位，不重复读一遍（预览态也能用）。
+    if (isActiveEntry(entry)) {
+      notice = `已定位当前来源「${entry.name}」`;
+      void focusLibraryEntry(entry.id);
+      return;
+    }
+    onLibraryClick(entry);
+  });
+
   // 启动恢复上次打开：会话没有播放列表时自动重读「我的播放列表」最近一条；只尝试一次。
   $effect(() => {
     if (libAutoRestored || !$bridgeStore.ready) return;
@@ -443,6 +472,11 @@
       window.removeEventListener('resize', onResize);
       if (copyTimer) clearTimeout(copyTimer);
     };
+  });
+
+  // 撤销窗口的定时器随组件卸载一起收掉（切到内置播放页会整屏卸载本视图）。
+  onDestroy(() => {
+    if (libUndoTimer) clearTimeout(libUndoTimer);
   });
 
   function onWindowClick(e: MouseEvent): void {
@@ -1026,7 +1060,21 @@
     libImportBtn?.focus();
   }
 
-  function toggleLibrary(): void {
+  /** 面板内按条目 id 找行：id 可能来自备份且含引号等字符，统一比对 dataset，不拼选择器。 */
+  function libRowEl(id: string): HTMLElement | null {
+    const rows = libPanelEl?.querySelectorAll<HTMLElement>('.lib-row') ?? [];
+    for (const row of Array.from(rows)) if (row.dataset.libId === id) return row;
+    return null;
+  }
+
+  /** 焦点回到指定条目（重命名/撤销后），条目已不在时回落到面板「导入」按钮。 */
+  async function focusLibraryEntry(id: string, selector = '.lib-open'): Promise<void> {
+    await tick();
+    const target = libRowEl(id)?.querySelector<HTMLElement>(selector) ?? libImportBtn;
+    target?.focus();
+  }
+
+  async function toggleLibrary(): Promise<void> {
     const next = !libOpen;
     libOpen = next;
     libError = '';
@@ -1035,39 +1083,103 @@
       libEditingId = null;
       libEditName = '';
       libPending = null;
+      clearLibraryUndo();
       void tick().then(() => (libToggleBtn ?? helpBtn)?.focus());
+      return;
     }
+    // 库里条目按最近打开排序：打开面板先把「当前」这条滚进可视区，20 条时不用自己找。
+    await tick();
+    const current = get(playlistLibrary).find((e) => isActiveEntry(e));
+    const row = current ? libRowEl(current.id) : null;
+    row?.scrollIntoView({ block: 'nearest' });
   }
 
-  function startRename(entry: PlaylistLibraryEntry): void {
+  /** 面板内 Esc：先收确认条，再退出重命名，最后才收起面板（不冒泡去关别的抽屉）。 */
+  function onLibraryKey(e: KeyboardEvent): void {
+    if (e.key !== 'Escape') return;
+    if (libPending) {
+      e.stopPropagation();
+      cancelLibraryImport();
+      return;
+    }
+    if (libExportConfirm) {
+      e.stopPropagation();
+      cancelExportLibrary();
+      return;
+    }
+    if (libEditingId) return;
+    e.stopPropagation();
+    void toggleLibrary();
+  }
+
+  async function startRename(entry: PlaylistLibraryEntry): Promise<void> {
     libEditingId = entry.id;
     libEditName = entry.name;
     libError = '';
+    await tick();
+    // 「重命名」按钮被输入框替换后会卸载，不主动聚焦焦点就会掉到 body。
+    const input = libRowEl(entry.id)?.querySelector<HTMLInputElement>('.lib-name-input');
+    input?.focus();
+    input?.select();
   }
 
-  function cancelRename(): void {
+  async function cancelRename(): Promise<void> {
+    const id = libEditingId;
     libEditingId = null;
     libEditName = '';
+    if (id) await focusLibraryEntry(id, '.lib-rename-btn');
   }
 
-  function commitRename(id: string): void {
+  async function commitRename(id: string): Promise<void> {
     const next = libEditName.trim().slice(0, LIBRARY_NAME_MAX);
     if (!next) {
-      cancelRename();
+      await cancelRename();
       return;
     }
     renamePlaylistInLibrary(id, next);
-    cancelRename();
+    await cancelRename();
+  }
+
+  function clearLibraryUndo(): void {
+    if (libUndoTimer) clearTimeout(libUndoTimer);
+    libUndoTimer = null;
+    libUndo = null;
   }
 
   function removeLibrary(entry: PlaylistLibraryEntry): void {
+    const list = get(playlistLibrary);
+    const idx = list.findIndex((e) => e.id === entry.id);
+    const neighbour = list[idx + 1] ?? list[idx - 1] ?? null;
     deletePlaylistFromLibrary(entry.id);
-    if (libEditingId === entry.id) cancelRename();
+    libEditingId = null;
+    libEditName = '';
     libError = '';
     notice =
       entry.kind === 'url'
         ? `已从我的播放列表移除：${entry.name}（仅移除记录，不影响订阅源）`
         : `已从我的播放列表移除：${entry.name}（源文件未删除）`;
+    clearLibraryUndo();
+    libUndo = entry;
+    libUndoTimer = setTimeout(() => {
+      libUndo = null;
+      libUndoTimer = null;
+    }, LIB_UNDO_MS);
+    // 被移除的那一行连同按钮一起卸载：焦点交给相邻行，不留到 body。
+    if (neighbour) void focusLibraryEntry(neighbour.id);
+    else void focusLibraryImport();
+  }
+
+  function undoLibraryRemove(): void {
+    const entry = libUndo;
+    clearLibraryUndo();
+    if (!entry) return;
+    if (undoRemoveFromLibrary(entry)) {
+      libError = '';
+      notice = `已恢复「${entry.name}」到我的播放列表（源文件未改动）`;
+      void focusLibraryEntry(entry.id);
+      return;
+    }
+    libError = `无法恢复「${entry.name}」：我的播放列表已满或该来源已在列表中`;
   }
 
   function exportLibrary(): void {
@@ -1458,7 +1570,7 @@
           <dt>本地导入</dt><dd>拖入或粘贴路径；支持 ~ 开头，UTF-8 直读、GBK 转码，上限 16 MiB / 5000 条。也可粘贴 http(s) 订阅地址由宿主下载解析。</dd>
           <dt>媒体目录</dt><dd>填入本地目录递归扫描视频/音频（深度 4、上限 5000 条），由本地文件源插件提供。</dd>
           <dt>播放形态</dt><dd>内置在主窗口视频区播放，当前筛选组成为播放队列；外置另开独立原生窗口，关窗即停。</dd>
-          <dt>我的播放列表</dt><dd>默认只保存本地文件/目录路径或订阅地址（上限 20 个），重启后自动恢复上次列表；打开时重新读取来源。拖入或临时选择的文件仅本次使用，不保存；带 token/密钥参数的订阅地址默认仅本次使用。移除记录不会删除源文件；面板可导出/导入 fluxhub-playlists.json（含 token 地址的导出会先确认明文落盘，覆盖恢复需二次确认），设置备份也会附带来源元数据。</dd>
+          <dt>我的播放列表</dt><dd>默认只保存本地文件/目录路径或订阅地址（上限 20 个），重启后自动恢复上次列表；打开时重新读取来源。拖入或临时选择的文件仅本次使用，不保存；带 token/密钥参数的订阅地址默认仅本次使用。移除记录不会删除源文件，移除后 6 秒内可撤销；面板可导出/导入 fluxhub-playlists.json（含 token 地址的导出会先确认明文落盘，覆盖恢复需二次确认），设置备份也会附带来源元数据。面板内按 Esc 收起。</dd>
           <dt>直链下载</dt><dd>需要时展开下载面板，下载后可导入为播放列表。</dd>
           <dt>重新加载</dt><dd>保留当前分组、搜索、排序、收藏筛选与选中，重新读取磁盘上的源文件、目录或订阅地址，并提示新增/移除数量。</dd>
           <dt>快捷键</dt><dd>/ 搜索、Esc 清空搜索或取消起播、方向键与 Enter 操作列表。</dd>
@@ -1471,7 +1583,7 @@
   {#if driverOff || (data && (data.truncated || data.warning)) || notice || (playing !== null && playSlow)}
     <div class="notices">
       {#if playing !== null && playSlow}
-        <div class="banner warn col" role="status">
+        <div class="banner v-banner warn col flush" role="status">
           <span class="msg">
             <b>正在起播{lastRequest?.title ? `：${lastRequest.title}` : ''}…</b>
             <span>
@@ -1494,7 +1606,7 @@
         </div>
       {/if}
       {#if data?.truncated}
-        <div class="banner warn">
+        <div class="banner v-banner warn flush">
           <span class="msg">
             <b>文件共 {data.total} 条，已导入前 {data.count} 条</b>
             <span>超出上限的部分未导入；已导入条目仍可搜索与播放</span>
@@ -1502,18 +1614,25 @@
         </div>
       {/if}
       {#if data?.warning}
-        <div class="banner warn">
+        <div class="banner v-banner warn flush">
           <span class="msg"><span title={data.warning}>{data.warning}</span></span>
         </div>
       {/if}
       {#if notice}
-        <div class="banner ok" role="status">{notice}</div>
+        <div class="banner v-banner ok flush" role="status">{notice}</div>
       {/if}
     </div>
   {/if}
 
   {#if libOpen}
-    <div class="lib-panel" id="playlist-library" role="region" aria-label="我的播放列表">
+    <div
+      class="lib-panel"
+      id="playlist-library"
+      role="region"
+      aria-label="我的播放列表"
+      bind:this={libPanelEl}
+      onkeydown={onLibraryKey}
+    >
       <div class="lib-head">
         <b>我的播放列表</b>
         <span class="lib-sub">只保存来源路径或订阅地址（上限 {LIBRARY_MAX} 个），打开时重新读取；移除不会删除源文件</span>
@@ -1556,7 +1675,7 @@
         </div>
       {/if}
       {#if libError}
-        <div class="banner err" role="alert">
+        <div class="banner v-banner err flush" role="alert">
           <span class="msg"><b>我的播放列表</b><span title={libError}>{libError}</span></span>
         </div>
       {/if}
@@ -1578,29 +1697,35 @@
           </span>
         </div>
       {/if}
+      {#if libUndo}
+        <div class="lib-undo" role="status">
+          <span class="lib-undo-text">已移除「{libUndo.name}」（源文件未删除）</span>
+          <button class="v-btn sm ghost lib-undo-btn" onclick={undoLibraryRemove}>撤销</button>
+        </div>
+      {/if}
       {#if $playlistLibrary.length === 0}
-        <p class="lib-empty">还没有保存的播放列表。用路径、目录或订阅地址导入并勾选「保存到我的播放列表」即可常驻这里。</p>
+        <p class="v-empty-inline">还没有保存的播放列表。用路径、目录或订阅地址导入并勾选「保存到我的播放列表」即可常驻这里。</p>
       {:else}
         <div class="lib-list">
           {#each $playlistLibrary as entry (entry.id)}
             {@const active = isActiveEntry(entry)}
-            <div class="lib-row" class:failed={!!entry.lastError} class:current={active}>
+            <div class="lib-row v-tile plain" data-lib-id={entry.id} class:failed={!!entry.lastError} class:current={active}>
               {#if libEditingId === entry.id}
-                <form class="lib-rename" onsubmit={(e) => { e.preventDefault(); commitRename(entry.id); }}>
+                <form class="lib-rename" onsubmit={(e) => { e.preventDefault(); void commitRename(entry.id); }}>
                   <input
-                    class="path lib-name-input"
+                    class="path v-input mono lib-name-input"
                     bind:value={libEditName}
                     maxlength={LIBRARY_NAME_MAX}
                     aria-label={`重命名 ${entry.name}`}
                     onkeydown={(e) => {
                       if (e.key === 'Escape') {
                         e.stopPropagation();
-                        cancelRename();
+                        void cancelRename();
                       }
                     }}
                   />
                   <button class="v-btn sm primary" type="submit">保存</button>
-                  <button class="v-btn sm ghost" type="button" onclick={cancelRename}>取消</button>
+                  <button class="v-btn sm ghost" type="button" onclick={() => void cancelRename()}>取消</button>
                 </form>
               {:else}
                 <button
@@ -1630,8 +1755,18 @@
                   </span>
                 </button>
                 <div class="lib-acts">
-                  <button class="v-btn sm ghost" onclick={() => startRename(entry)} disabled={loading}>重命名</button>
-                  <button class="v-btn sm ghost lib-del" onclick={() => removeLibrary(entry)} disabled={loading}>移除</button>
+                  <button
+                    class="v-btn sm ghost lib-rename-btn"
+                    onclick={() => void startRename(entry)}
+                    disabled={loading}
+                    aria-label={`重命名 ${entry.name}`}
+                  >重命名</button>
+                  <button
+                    class="v-btn sm ghost lib-del"
+                    onclick={() => removeLibrary(entry)}
+                    disabled={loading}
+                    aria-label={`从我的播放列表移除 ${entry.name}`}
+                  >移除</button>
                 </div>
               {/if}
             </div>
@@ -1706,7 +1841,7 @@
 
         <div class="pathrow">
           <input
-            class="path"
+            class="path v-input mono"
             bind:value={path}
             placeholder="粘贴播放列表路径或 http(s) 订阅地址…"
             spellcheck="false"
@@ -1722,7 +1857,7 @@
 
         <div class="pathrow localrow">
           <input
-            class="path"
+            class="path v-input mono"
             bind:value={localPath}
             placeholder="或填本地媒体目录…"
             spellcheck="false"
@@ -1755,7 +1890,7 @@
         <DownloadPanel onImport={importDownloadedFile} />
 
         {#if error}
-          <div class="banner err col" role="alert">
+          <div class="banner v-banner err col flush" role="alert">
             <span class="msg">
               <b>{errorTitle || '无法导入'}</b>
               <span>{error}</span>
@@ -1803,7 +1938,7 @@
     </div>
   {:else}
     {#if playError}
-      <div class="banner err stage-banner" role="status">
+      <div class="banner v-banner err stage-banner" role="status">
         <span class="ico" aria-hidden="true">!</span>
         <div class="msg">
           <b>无法播放：{playError.title}</b>
@@ -1825,7 +1960,7 @@
     {/if}
 
     {#if error}
-      <div class="banner err stage-banner" role="alert">
+      <div class="banner v-banner err stage-banner" role="alert">
         <span class="ico" aria-hidden="true">!</span>
         <div class="msg">
           <b>{errorTitle || '无法重新加载'}</b>
@@ -1972,40 +2107,38 @@
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div class="rows" bind:this={rowsEl} onscroll={onRowsScroll} onclick={onRowsClick} role="listbox" tabindex="-1" aria-label="播放列表频道">
           {#if visible.length === 0}
-            <div class="empty">
-              <div class="in">
-                <span class="ico" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-                    <path d="M8 6h12M8 12h12M8 18h12" />
-                    <circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none" />
-                    <circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none" />
-                    <circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none" />
-                  </svg>
+            <div class="v-empty fill">
+              <span class="v-empty-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                  <path d="M8 6h12M8 12h12M8 18h12" />
+                  <circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none" />
+                  <circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none" />
+                  <circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <b class="v-empty-title">{favOnly ? '没有已收藏的频道' : '这个分组还没有频道'}</b>
+              {#if favOnly}
+                <span class="v-empty-sub">
+                  {group !== null || queryApplied.trim()
+                    ? '当前分组或搜索条件下没有已收藏的频道'
+                    : '还没有收藏的频道：点频道右侧的星标即可收藏'}
                 </span>
-                <b>{favOnly ? '没有已收藏的频道' : '这个分组还没有频道'}</b>
-                {#if favOnly}
-                  <span>
-                    {group !== null || queryApplied.trim()
-                      ? '当前分组或搜索条件下没有已收藏的频道'
-                      : '还没有收藏的频道：点频道右侧的星标即可收藏'}
-                  </span>
-                  <div class="acts">
-                    <button class="v-btn sm" onclick={showAllFromFavEmpty}>查看全部频道</button>
-                  </div>
-                {:else if queryApplied.trim()}
-                  <span>当前搜索「<em>{queryApplied.trim()}</em>」无匹配，清空搜索可看全部</span>
-                  <div class="acts">
-                    <button class="v-btn sm" onclick={clearSearch}>清空搜索 <kbd>Esc</kbd></button>
-                  </div>
-                {:else if group !== null}
-                  <span>换一个分组或回到「全部」看看</span>
-                  <div class="acts">
-                    <button class="v-btn sm" onclick={() => setGroup(null)}>查看全部</button>
-                  </div>
-                {:else}
-                  <span>选一个文件重新导入，或点上方「重试」</span>
-                {/if}
-              </div>
+                <div class="v-empty-ops">
+                  <button class="v-btn sm" onclick={showAllFromFavEmpty}>查看全部频道</button>
+                </div>
+              {:else if queryApplied.trim()}
+                <span class="v-empty-sub">当前搜索「<em>{queryApplied.trim()}</em>」无匹配，清空搜索可看全部</span>
+                <div class="v-empty-ops">
+                  <button class="v-btn sm" onclick={clearSearch}>清空搜索 <kbd>Esc</kbd></button>
+                </div>
+              {:else if group !== null}
+                <span class="v-empty-sub">换一个分组或回到「全部」看看</span>
+                <div class="v-empty-ops">
+                  <button class="v-btn sm" onclick={() => setGroup(null)}>查看全部</button>
+                </div>
+              {:else}
+                <span class="v-empty-sub">选一个文件重新导入，或点上方「重试」</span>
+              {/if}
             </div>
           {:else}
             <div class="rows-inner" style={`padding-top:${win.topPad}px;padding-bottom:${win.bottomPad}px`}>
@@ -2013,7 +2146,7 @@
                 {@const displayPos = win.start + i + 1}
                 {@const fav = favUrls.has(item.url)}
                 <div
-                  class="row"
+                  class="row v-row"
                   data-row={item.index}
                   class:on={selectedIndex === item.index}
                   role="option"
@@ -2046,7 +2179,7 @@
                         <b class="mono-title" title={item.url}>
                           {#each highlight(item.url) as part, k (k)}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
                         </b>
-                        {#if $lastPlayed?.url === item.url}<span class="tag last">上次</span>{/if}
+                        {#if $lastPlayed?.url === item.url}<span class="v-tag pill accent">上次</span>{/if}
                         {#if hasGroups && group === null}<span class="chip">{item.group}</span>{/if}
                       </span>
                     {:else}
@@ -2054,7 +2187,7 @@
                         <b title={item.title}>
                           {#each highlight(item.title) as part, k (k)}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
                         </b>
-                        {#if $lastPlayed?.url === item.url}<span class="tag last">上次</span>{/if}
+                        {#if $lastPlayed?.url === item.url}<span class="v-tag pill accent">上次</span>{/if}
                         {#if hasGroups && group === null}<span class="chip">{item.group}</span>{/if}
                       </span>
                       <span class="url" title={item.url}>
@@ -2109,7 +2242,7 @@
                     {#each highlight(selected.title) as part, k (k)}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
                   </b>
                 {/if}
-                {#if $lastPlayed?.url === selected.url}<span class="tag last">上次</span>{/if}
+                {#if $lastPlayed?.url === selected.url}<span class="v-tag pill accent">上次</span>{/if}
                 {#if hasGroups}<span class="chip">{selected.group}</span>{/if}
                 {#if selected.index + 1 !== selectedPos}<span class="orig">原始 #{selected.index + 1}</span>{/if}
               </div>
@@ -2194,15 +2327,14 @@
   }
   .prewarn .go:hover { background: var(--chip-bg); }
 
+  /* 富提示条：底色/语义字/左侧 3px 等级色条走 shell 的 .v-banner，这里只保留「标题 + 说明 + 操作」的排布。 */
   .banner {
+    margin: 0;
     display: flex; flex-wrap: wrap; align-items: center; gap: 5px 6px;
     padding: 7px 8px; border-radius: 8px; font-size: var(--fs-12); line-height: 1.45;
   }
   .notices .banner { flex: none; }
   .stage-banner { flex: none; margin: 8px 10px 0; }
-  .banner.err { background: var(--err-soft); color: var(--err-fg); }
-  .banner.warn { background: var(--warn-soft); color: var(--warn-fg); }
-  .banner.ok { background: var(--ok-soft); color: var(--ok-fg); }
   .banner .ico {
     flex: none; display: grid; place-items: center; width: 18px; height: 18px;
     border-radius: 50%; border: 1px solid currentColor;
@@ -2249,15 +2381,8 @@
   .drop .sub { color: var(--text-2); font-size: var(--fs-11); }
 
   .pathrow { display: flex; gap: 6px; flex: none; }
-  .path {
-    flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 10px;
-    border: 1px solid var(--btn-border); border-radius: 8px;
-    background: var(--bg-app); color: var(--text-1);
-    font: var(--fs-12) ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .path::placeholder { color: var(--text-2); }
-  .path:hover { border-color: var(--card-border-strong); }
-  .path:focus { border-color: var(--accent); }
+  /* 路径框视觉走 shell 的 .v-input（.mono 等宽），这里只留「占满剩余宽度」。 */
+  .path { flex: 1 1 auto; min-width: 0; }
   .import-btn { min-height: 34px; padding: 0 18px; }
   .localrow { margin-top: 2px; align-items: center; }
   .local-btn { min-height: 34px; padding: 0 14px; white-space: nowrap; }
@@ -2271,6 +2396,18 @@
     color: var(--text-2); font: inherit; font-size: var(--fs-11); cursor: pointer;
   }
   .recent-clear:hover { color: var(--text-1); background: var(--row-hover); }
+  /* 行尾「清空」是 19px 高的次级文字按钮：视觉保持小，命中区纵向扩到 --ctl-h-sm，
+     免得在收起状态下一行两三个字只有 19px 可点（实测是整页唯一低于 24px 的目标）。 */
+  .recent-clear { position: relative; }
+  .recent-clear::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 100%;
+    height: var(--ctl-h-sm);
+    transform: translateY(-50%);
+  }
   .ritem-row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
   .ritem-row:hover { background: var(--row-hover); }
   .ritem {
@@ -2435,11 +2572,9 @@
     display: grid; grid-template-columns: 28px 32px minmax(0, 1fr) auto;
     align-items: center; column-gap: 10px; min-height: var(--density-list-row);
     padding: 4px 16px 4px 10px; border-bottom: 1px solid var(--divider);
-    border-left: 2px solid transparent; box-sizing: border-box; outline: none;
+    box-sizing: border-box; outline: none;
   }
-  .row:hover { background: var(--row-hover); }
-  .row.on { background: var(--surface-2); border-left-color: var(--accent); }
-  .row:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+  /* 行派选中态（灰底 + 左侧 3px 强调条）与焦点环走 shell 的 .v-row。 */
   .idx { color: var(--text-2); text-align: right; font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
   .row.on .idx { color: var(--text-1); font-weight: 600; }
   .lg {
@@ -2455,12 +2590,7 @@
   .tt b.mono-title { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--fs-11); font-weight: 500; color: var(--text-2); }
   .url { margin-top: 1px; color: var(--text-2); font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45; }
   mark { background: transparent; color: var(--accent-weak); font-weight: 700; }
-  .tag {
-    flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px;
-    border-radius: 4px; font-size: var(--fs-11); line-height: 1.5; white-space: nowrap;
-  }
-  /* 自带宽 1px 边：只改边色 + 软底 + text-1 字（accent 作 11px 文字压 chip-bg 仅 4.23:1）。 */
-  .tag.last { background: var(--accent-soft); color: var(--text-1); border: 1px solid var(--accent-edge); }
+  /* 「上次」标签走 shell 的 .v-tag.pill.accent；.chip 是行内键名，样式不同义，保留。 */
   .chip {
     flex: none; padding: 1px 7px; border-radius: 6px; background: var(--chip-bg); color: var(--text-2);
     font-size: var(--fs-11); line-height: 1.5; white-space: nowrap; overflow: hidden;
@@ -2490,17 +2620,9 @@
     .pbtn { opacity: 1; pointer-events: auto; }
   }
 
-  .empty { min-height: 100%; display: grid; place-items: center; padding: 24px 16px; text-align: center; }
-  .empty .in { display: grid; justify-items: center; gap: 3px; }
-  .empty .ico {
-    display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 4px;
-    border-radius: 10px; background: var(--surface-2); color: var(--text-2);
-  }
-  .empty b { font-size: var(--fs-13); font-weight: 600; }
-  .empty span { color: var(--text-2); font-size: var(--fs-11); }
-  .empty span em { font-style: normal; color: var(--text-1); }
-  .empty .acts { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-  .empty kbd { font: var(--fs-10) ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--card-border); border-radius: 4px; color: var(--text-2); margin-left: 4px; }
+  /* 空态卡面走 shell 的 .v-empty 家族，这里只保留搜索词高亮与键帽这两处局部细节。 */
+  .v-empty-sub em { font-style: normal; color: var(--text-1); }
+  .v-empty-ops kbd { font: var(--fs-10) ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border: 1px solid var(--card-border); border-radius: 4px; color: var(--text-2); margin-left: 4px; }
 
   .detail {
     flex: none; display: flex; align-items: center; gap: 12px;
@@ -2611,13 +2733,20 @@
     border-color: var(--err-border, var(--card-border-strong));
     background: var(--err-bg, var(--surface-2));
   }
-  .lib-empty { margin: 0; padding: 2px 2px 4px; color: var(--text-2); font-size: var(--fs-12); line-height: 1.6; }
+  /* 移除后的撤销条：只占一行，与确认条同底色，不抢列表视线。 */
+  .lib-undo {
+    display: flex; align-items: center; gap: 8px;
+    padding: 4px 4px 4px 10px; border: 1px solid var(--card-border); border-radius: 8px;
+    background: var(--surface-2);
+  }
+  .lib-undo-text { flex: 1 1 auto; min-width: 0; color: var(--text-1); font-size: var(--fs-11); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lib-undo-btn { flex: none; }
+  /* 空态一句话走 shell 的 .v-empty-inline。 */
   .lib-list { display: flex; flex-direction: column; gap: 4px; max-height: 236px; overflow: auto; }
   .lib-row {
     display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 2px;
-    border: 1px solid transparent; border-radius: 8px; background: transparent;
   }
-  .lib-row:hover { background: var(--row-hover); }
+  /* 边/底/选中态走 shell 的 .v-tile；failed / current 是本地状态名，映射到同一口径。 */
   .lib-row.failed { border-color: var(--err-border, var(--card-border-strong)); }
   .lib-row.current { background: var(--accent-soft); border-color: var(--accent-edge, var(--card-border)); }
   .lib-open {

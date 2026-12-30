@@ -1528,7 +1528,7 @@
   </div>
 
   <div class="v-toolbar settings-bar">
-    <div class="search-box">
+    <div class="search-box v-field">
       <UiIcon name="search" size={14} />
       <input
         class="search"
@@ -1625,7 +1625,7 @@
     <header class="card-head">
       <h4 id="grp-appearance">外观</h4>
       <div class="head-acts">
-        <span class="badge" class:zero={diffCount('appearance') === 0}>已改 {diffCount('appearance')} 项</span>
+        <span class="badge v-tag pill num warn" class:zero={diffCount('appearance') === 0}>已改 {diffCount('appearance')} 项</span>
         <button class="ghost" onclick={() => resetGroup('appearance')} disabled={diffCount('appearance') === 0}>恢复本组默认</button>
       </div>
     </header>
@@ -1635,7 +1635,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-theme">
         {#each THEMES as t (t.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.appearance.theme === t.v}
             tabindex={$settings.appearance.theme === t.v ? 0 : -1}
@@ -1652,7 +1652,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-density" aria-describedby="density-note">
         {#each DENSITIES as d (d.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.appearance.density === d.v}
             tabindex={$settings.appearance.density === d.v ? 0 : -1}
@@ -1670,7 +1670,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-motion">
         {#each MOTIONS as m (m.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.appearance.motion === m.v}
             tabindex={$settings.appearance.motion === m.v ? 0 : -1}
@@ -1687,7 +1687,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-textscale">
         {#each TEXT_SCALES as t (t.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.appearance.textScale === t.v}
             tabindex={$settings.appearance.textScale === t.v ? 0 : -1}
@@ -1705,7 +1705,7 @@
     <header class="card-head">
       <h4 id="grp-playback">播放</h4>
       <div class="head-acts">
-        <span class="badge" class:zero={diffCount('playback') === 0}>已改 {diffCount('playback')} 项</span>
+        <span class="badge v-tag pill num warn" class:zero={diffCount('playback') === 0}>已改 {diffCount('playback')} 项</span>
         <button class="ghost" onclick={() => resetGroup('playback')} disabled={diffCount('playback') === 0}>恢复本组默认</button>
       </div>
     </header>
@@ -1715,7 +1715,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-mode">
         {#each MODES as m (m.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.playback.mode === m.v}
             tabindex={$settings.playback.mode === m.v ? 0 : -1}
@@ -1733,7 +1733,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-hwdec">
         {#each HWDEC as h (h.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.playback.hwdec === h.v}
             tabindex={$settings.playback.hwdec === h.v ? 0 : -1}
@@ -1821,8 +1821,8 @@
     <header class="card-head">
       <h4 id="grp-voice">语音播报</h4>
       <div class="head-acts">
-        <span class="badge" class:live={$settings.voice.announcements.enabled} class:zero={!$settings.voice.announcements.enabled}>{voiceSummary}</span>
-        <span class="badge" class:zero={diffCount('voice') === 0}>已改 {diffCount('voice')} 项</span>
+        <span class="badge v-tag pill num warn" class:live={$settings.voice.announcements.enabled} class:zero={!$settings.voice.announcements.enabled}>{voiceSummary}</span>
+        <span class="badge v-tag pill num warn" class:zero={diffCount('voice') === 0}>已改 {diffCount('voice')} 项</span>
         <button class="ghost" onclick={() => resetGroup('voice')} disabled={diffCount('voice') === 0}>恢复本组默认</button>
       </div>
     </header>
@@ -1847,7 +1847,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-va-preset">
         {#each VOICE_PRESETS as p (p.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.voice.announcements.preset === p.v}
             tabindex={$settings.voice.announcements.preset === p.v ? 0 : -1}
@@ -1963,7 +1963,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-va-rate">
         {#each VOICE_RATES as r (r.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={Math.abs($settings.voice.announcements.rate - r.v) < 0.005}
             tabindex={Math.abs($settings.voice.announcements.rate - r.v) < 0.005 ? 0 : -1}
@@ -2054,7 +2054,7 @@
         <p class="note" role="status">最近未播原因：{voiceProbe.recentErrors.join('；')}</p>
       {/if}
       <div class="probe-row">
-        <div class="search-box">
+        <div class="search-box v-field">
           <input
             class="search"
             type="text"
@@ -2081,7 +2081,7 @@
       <header class="card-head">
         <h4 id="grp-pet">桌宠</h4>
         <div class="head-acts">
-          <span class="badge" class:live={petVisible && petInstalled} class:zero={!petVisible || !petInstalled}>{petSummary}</span>
+          <span class="badge v-tag pill num warn" class:live={petVisible && petInstalled} class:zero={!petVisible || !petInstalled}>{petSummary}</span>
         </div>
       </header>
 
@@ -2114,7 +2114,7 @@
         <div class="seg" role="radiogroup" aria-labelledby="lbl-pet-size" aria-describedby="pet-size-note">
           {#each PET_SIZES as s (s.v)}
             <button
-              class="focus-corner"
+              class="focus-corner v-chip"
               role="radio"
               aria-checked={petSize === s.v}
               tabindex={petSize === s.v ? 0 : -1}
@@ -2133,7 +2133,7 @@
         <div class="seg" role="radiogroup" aria-labelledby="lbl-pet-skin" aria-describedby="pet-skin-note">
           {#each PET_SKINS as s (s.v)}
             <button
-              class="focus-corner"
+              class="focus-corner v-chip"
               role="radio"
               aria-checked={petSkin === s.v}
               tabindex={petSkin === s.v ? 0 : -1}
@@ -2152,7 +2152,7 @@
         <div class="seg" role="radiogroup" aria-labelledby="lbl-pet-accessory" aria-describedby="pet-accessory-note">
           {#each PET_ACCESSORIES as a (a.v)}
             <button
-              class="focus-corner"
+              class="focus-corner v-chip"
               role="radio"
               aria-checked={petAccessory === a.v}
               tabindex={petAccessory === a.v ? 0 : -1}
@@ -2204,7 +2204,7 @@
           <div class="seg" role="radiogroup" aria-labelledby="lbl-pet-voicetone" aria-describedby="pet-voicetone-note">
             {#each PET_VOICE_TONES as t (t.v)}
               <button
-                class="focus-corner"
+                class="focus-corner v-chip"
                 role="radio"
                 aria-checked={petVoiceTone === t.v}
                 tabindex={petVoiceTone === t.v ? 0 : -1}
@@ -2288,7 +2288,7 @@
     <header class="card-head">
       <h4 id="grp-reader">阅读</h4>
       <div class="head-acts">
-        <span class="badge" class:zero={diffCount('reader') === 0}>已改 {diffCount('reader')} 项</span>
+        <span class="badge v-tag pill num warn" class:zero={diffCount('reader') === 0}>已改 {diffCount('reader')} 项</span>
         <button class="ghost" onclick={() => resetGroup('reader')} disabled={diffCount('reader') === 0}>恢复本组默认</button>
       </div>
     </header>
@@ -2298,7 +2298,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-rtheme">
         {#each READER_THEMES as r (r.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.reader.theme === r.v}
             tabindex={$settings.reader.theme === r.v ? 0 : -1}
@@ -2333,7 +2333,7 @@
     <header class="card-head">
       <h4 id="grp-translation">翻译与 AI</h4>
       <div class="head-acts">
-        <span class="badge" class:zero={diffCount('translation') === 0}>已改 {diffCount('translation')} 项</span>
+        <span class="badge v-tag pill num warn" class:zero={diffCount('translation') === 0}>已改 {diffCount('translation')} 项</span>
         <button class="ghost" onclick={() => resetGroup('translation')} disabled={diffCount('translation') === 0}>恢复本组默认</button>
       </div>
     </header>
@@ -2372,7 +2372,7 @@
       <div class="seg" role="radiogroup" aria-labelledby="lbl-backend">
         {#each BACKENDS as b (b.v)}
           <button
-            class="focus-corner"
+            class="focus-corner v-chip"
             role="radio"
             aria-checked={$settings.translation.backend === b.v}
             tabindex={$settings.translation.backend === b.v ? 0 : -1}
@@ -2420,7 +2420,7 @@
     <div class="field">
       <span class="label" id="lbl-probe">试译（translation_route）</span>
       <div class="probe-row">
-        <div class="search-box">
+        <div class="search-box v-field">
           <input
             class="search"
             bind:value={probeText}
@@ -2442,7 +2442,7 @@
       <span class="label" id="lbl-online">在线模型配置（硅基流动 Hunyuan-MT-7B / OpenAI 兼容）</span>
       <div class="online-rows">
         <div class="probe-row">
-          <div class="search-box">
+          <div class="search-box v-field">
             <input
               class="search"
               aria-label="在线接口地址"
@@ -2455,7 +2455,7 @@
           <button class="ghost" onclick={fillOnlinePreset} disabled={onlineBusy}>填入硅基流动预设</button>
         </div>
         <div class="probe-row">
-          <div class="search-box">
+          <div class="search-box v-field">
             <input
               class="search"
               aria-label="在线模型名"
@@ -2467,7 +2467,7 @@
           </div>
         </div>
         <div class="probe-row">
-          <div class="search-box">
+          <div class="search-box v-field">
             <input
               class="search"
               type="password"
@@ -2632,6 +2632,7 @@
                     ><i aria-hidden="true"></i>{draft[key] ? '开' : '关'}</button>
                   {:else if spec.type === 'enum'}
                     <select
+                      class="v-select"
                       id={`cfg-${p.id}-${key}`}
                       value={String(draft[key] ?? '')}
                       onchange={(e) => setDraft(key, e.currentTarget.value)}
@@ -2641,6 +2642,7 @@
                     </select>
                   {:else if spec.type === 'number'}
                     <input
+                      class="v-input"
                       id={`cfg-${p.id}-${key}`}
                       type="number"
                       min={spec.minimum}
@@ -2650,6 +2652,7 @@
                     />
                   {:else if spec.type === 'array'}
                     <textarea
+                      class="v-input area"
                       id={`cfg-${p.id}-${key}`}
                       rows="2"
                       value={Array.isArray(draft[key]) ? (draft[key] as unknown[]).join('\n') : ''}
@@ -2657,6 +2660,7 @@
                     ></textarea>
                   {:else}
                     <input
+                      class="v-input"
                       id={`cfg-${p.id}-${key}`}
                       type="text"
                       value={String(draft[key] ?? '')}
@@ -2674,7 +2678,7 @@
           {/if}
         </li>
       {:else}
-        <li class="empty">没有装载插件，或宿主尚未返回清单。</li>
+        <li class="v-empty-inline">没有装载插件，或宿主尚未返回清单。</li>
       {/each}
     </ul>
     {#if $pluginStateStorage === 'ephemeral'}
@@ -2867,14 +2871,10 @@
 
   .settings-bar { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; margin: 4px 0 10px; }
   .settings-bar .search-box { width: 240px; }
-  .search-box {
-    display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; width: 320px; max-width: 100%;
-    border: 1px solid var(--btn-border); border-radius: 8px; background: var(--btn-bg); color: var(--fg-2);
-  }
-  .search-box:focus-within { border-color: var(--accent); }
+  /* 搜索框描边/底/焦点环走 shell 的 .v-field，这里只留尺寸。 */
+  .search-box { height: 34px; width: 320px; max-width: 100%; }
   .search {
-    flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
-    color: var(--fg-1); font: inherit; font-size: var(--fs-12);
+    flex: 1; min-width: 0;
   }
   .search::placeholder { color: var(--fg-2); opacity: .75; }
   /* 翻译试译 / AI 状态操作行：复用上面已有控件样式，不另起一套色板或字号。 */
@@ -2914,10 +2914,7 @@
 
   .card-head { flex-wrap: wrap; }
   .head-acts { display: inline-flex; align-items: center; gap: 8px; }
-  .badge {
-    padding: 2px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn-fg);
-    font: var(--fs-11)/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap;
-  }
+  /* 计数徽标：形状/字号/语义走 shell 的 .v-tag.pill.num.warn，这里只留两种状态覆盖。 */
   .badge.zero { background: var(--chip-bg); color: var(--fg-2); }
   .badge.live { background: var(--ok-soft); color: var(--ok-fg); }
 
@@ -2955,19 +2952,11 @@
   }
   .link-btn:hover { color: var(--accent-hover, var(--accent)); }
 
+  /* 选项组容器只负责换行布局；按钮本身的描边/底色/悬停/选中态走 shell 的 .v-chip。 */
   .seg { display: flex; gap: 6px; flex-wrap: wrap; }
-  .seg button {
-    display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl-h); padding: 4px 12px;
-    border: 1px solid var(--btn-border); border-radius: 8px; background: var(--btn-bg);
-    color: var(--fg-2); font: inherit; font-size: var(--fs-12); cursor: pointer;
-    transition: border-color 120ms var(--ease), background-color 120ms var(--ease), color 120ms var(--ease);
-  }
-  .seg button em { color: var(--fg-2); font-style: normal; font-size: var(--fs-11); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .seg button:hover { border-color: var(--accent); color: var(--fg-1); }
-  /* 选中：软底 + accent 边 + text-1 字（accent 作 11–12px 文字在 accent-soft 上仅 3.92:1，
-     达不到 4.5；强调靠底色与字重，字退回 text-1）。按钮自带 1px 边，只改边色不压几何。 */
-  .seg button.on { background: var(--accent-soft); border-color: var(--accent-edge); color: var(--text-1); font-weight: 600; }
-  .seg button.on em { color: var(--text-2); opacity: 1; }
+  /* 选项里的括号提示（密度「32 / 112 / 16」等）：比主标签低一档，选中后仍可读。 */
+  .v-chip em { color: var(--fg-2); font-style: normal; font-size: var(--fs-11); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .v-chip.on em { color: var(--text-2); opacity: 1; }
 
   .switch {
     display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-h); padding: 4px 12px 4px 6px;
@@ -3016,7 +3005,7 @@
   .plugins .prow .why.warn { flex: 1 0 100%; margin: 0; }
   .plugins .pname { color: var(--fg-1); font-weight: 500; min-width: 120px; }
   .plugins code { font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fg-2); flex: 1; min-width: 140px; overflow-wrap: anywhere; }
-  .plugins .empty { color: var(--fg-2); }
+  /* 插件清单的空态一句话走 shell 的 .v-empty-inline。 */
 
   /* schema 表单：只占插件行下方的一块，不弹窗、不改路由 */
   .editor { margin: 6px 0 6px 12px; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 10px; background: var(--code-bg); }
@@ -3025,12 +3014,7 @@
   .editor-row label { width: 148px; flex: none; color: var(--fg-2); font-size: var(--fs-12); }
   .editor-row label em { color: var(--warn-fg); font-style: normal; margin-left: 5px; font-size: var(--fs-11); }
   .editor-row label small { display: block; color: var(--fg-2); font-size: var(--fs-11); }
-  .editor-row input[type='text'], .editor-row input[type='number'], .editor-row textarea {
-    flex: 1; min-width: 80px; border: 1px solid var(--btn-border); background: var(--btn-bg);
-    color: var(--fg-1); color-scheme: dark; border-radius: 7px; padding: 5px 8px; font: inherit; font-size: var(--fs-12);
-  }
-  :global([data-theme='C']) .editor-row input, :global([data-theme='C']) .editor-row textarea { color-scheme: light; }
-  .editor-row textarea { resize: vertical; }
+  .editor-row input, .editor-row textarea, .editor-row select { flex: 1; min-width: 80px; }
   .editor-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .editor-actions .why { color: var(--fg-2); font-size: var(--fs-11); }
   .ghost.primary { border-color: var(--accent); background: var(--accent); color: var(--text-on-accent); }
@@ -3055,6 +3039,9 @@
      `color-scheme` 是唯一能让原生控件跟着主题亮暗的开关，C 主题（白底）要显式回浅色。 */
   select { color-scheme: dark; border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--fg-1); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: var(--fs-12); min-height: 32px; }
   :global([data-theme='C']) select { color-scheme: light; }
+  /* 本文件另有几处未挂 .v-select 的原生下拉，焦点反馈与 .v-input 保持同一口径。 */
+  select:hover { border-color: var(--card-border-strong); }
+  select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
   .json { margin-top: 10px; }
   .json summary { cursor: pointer; font-size: var(--fs-11); color: var(--fg-2); }
@@ -3087,15 +3074,7 @@
   }
   :global([data-theme="C"]) .card { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
   .card:hover { border-color: var(--card-border-strong); }
-  .search-box {
-    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
-  }
-  .search-box:hover { border-color: var(--card-border-strong); }
-  .search-box:focus-within {
-    border-color: var(--accent);
-    background: var(--card-bg);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
+  /* 搜索框的 hover / 焦点环由 shell 的 .v-field 统一给出。 */
   .settings-info { box-shadow: 0 16px 40px rgba(0, 0, 0, .35); }
   :global([data-theme="C"]) .settings-info { box-shadow: 0 16px 40px rgba(11, 18, 32, .14); }
   .switch:hover:not(:disabled) { border-color: var(--accent-edge); }
@@ -3110,15 +3089,6 @@
     transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
   }
   :global([data-theme="C"]) .editor { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
-  .editor-row input, .editor-row textarea, select {
-    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
-  }
-  .editor-row input:hover, .editor-row textarea:hover, select:hover { border-color: var(--card-border-strong); }
-  .editor-row input:focus, .editor-row textarea:focus, select:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
   .switch {
     transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
   }

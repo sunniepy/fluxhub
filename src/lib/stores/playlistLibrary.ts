@@ -395,6 +395,21 @@ export function removeLibraryEntry(list: PlaylistLibraryEntry[], id: string): Pl
   return list.filter((e) => e.id !== id);
 }
 
+/**
+ * 撤销移除：把原条目连同 id / 时间戳放回（排序仍按最近打开，位置与移除前一致）。
+ * 库已满、同 id 或同来源已存在、条目结构坏了都返回 null（调用方提示，不改库）。
+ */
+export function restoreLibraryEntry(
+  list: PlaylistLibraryEntry[],
+  entry: PlaylistLibraryEntry,
+): PlaylistLibraryEntry[] | null {
+  const clean = sanitizeLibraryEntry(entry, list.length);
+  if (!clean) return null;
+  if (list.length >= LIBRARY_MAX) return null;
+  if (list.some((e) => e.id === clean.id || (e.kind === clean.kind && e.source === clean.source))) return null;
+  return normalizeLibrary([...list, clean]);
+}
+
 /** 重命名：空名/超长自动收口；找不到 id 返回原列表。 */
 export function renameLibraryEntry(list: PlaylistLibraryEntry[], id: string, rawName: string): PlaylistLibraryEntry[] {
   const name = rawName.trim().slice(0, LIBRARY_NAME_MAX);
@@ -521,6 +536,19 @@ export function renamePlaylistInLibrary(id: string, name: string): void {
 
 export function deletePlaylistFromLibrary(id: string): void {
   updateLibrary((list) => removeLibraryEntry(list, id));
+}
+
+/** 撤销移除（落盘）：恢复失败返回 false，库保持原样。 */
+export function undoRemoveFromLibrary(entry: PlaylistLibraryEntry): boolean {
+  let restored = false;
+  playlistLibrary.update((list) => {
+    const next = restoreLibraryEntry(list, entry);
+    if (!next) return list;
+    saveLibrary(next);
+    restored = true;
+    return next;
+  });
+  return restored;
 }
 
 /** 导入库备份（合并式）：结构非法直接抛错且不改现有库；返回各项计数。 */

@@ -766,7 +766,7 @@
   </div>
   {#if canMore}
     <div class="more">
-      <button class="btn" onclick={() => void moreResults()} disabled={viewLoading}>
+      <button class="v-btn" onclick={() => void moreResults()} disabled={viewLoading}>
         {viewLoading ? '加载中…' : '加载更多'}
       </button>
     </div>
@@ -789,17 +789,17 @@
       {:else}
         <span class="v-pill">未配置点播源</span>
       {/if}
-      <button class="btn" aria-expanded={configOpen} onclick={() => (configOpen ? closeConfig() : openConfig())}>配置</button>
+      <button class="v-btn" aria-expanded={configOpen} onclick={() => (configOpen ? closeConfig() : openConfig())}>配置</button>
     </div>
   </header>
 
   {#if !configOpen && notice}
-    <div class="bar {notice.kind}" role={notice.kind === 'err' ? 'alert' : 'status'}>{notice.text}</div>
+    <div class="v-banner {notice.kind} flush" role={notice.kind === 'err' ? 'alert' : 'status'}>{notice.text}</div>
   {/if}
 
-  <div class="seg" role="tablist" aria-label="点播分段">
-    <button class="seg-btn" class:on={tab === 'library'} role="tab" aria-selected={tab === 'library'} onclick={() => switchTab('library')}>片库</button>
-    <button class="seg-btn" class:on={tab === 'history'} role="tab" aria-selected={tab === 'history'} onclick={() => switchTab('history')}>
+  <div class="v-seg" role="tablist" aria-label="点播分段">
+    <button class="v-btn" class:on={tab === 'library'} role="tab" aria-selected={tab === 'library'} onclick={() => switchTab('library')}>片库</button>
+    <button class="v-btn" class:on={tab === 'history'} role="tab" aria-selected={tab === 'history'} onclick={() => switchTab('history')}>
       观看记录<span class="seg-n">{$watchHistory.length}</span>
     </button>
   </div>
@@ -813,7 +813,7 @@
             {$vodSearch.errors.length} 源失败
           </span>
         {/if}
-        <button class="btn ghost" onclick={endSearch}>清除搜索</button>
+        <button class="v-btn ghost" onclick={endSearch}>清除搜索</button>
       </div>
     {:else if activeLib}
       <div class="toolbar">
@@ -826,69 +826,69 @@
             </select>
           </label>
         {:else}
-          <span class="src-name" title={activeLib.id}>{activeLib.label || activeLib.id} <span class="tag">{activeLib.brand}</span></span>
+          <span class="src-name" title={activeLib.id}>{activeLib.label || activeLib.id} <span class="v-tag">{activeLib.brand}</span></span>
         {/if}
         {#if isXtream}
           <div class="chips" role="group" aria-label="分类">
-            <button class="chip" class:on={$vodBrowse.category === ''} onclick={() => void switchCategory('')}>电影</button>
-            <button class="chip" class:on={$vodBrowse.category === 'series'} onclick={() => void switchCategory('series')}>剧集</button>
+            <button class="v-chip" class:on={$vodBrowse.category === ''} onclick={() => void switchCategory('')}>电影</button>
+            <button class="v-chip" class:on={$vodBrowse.category === 'series'} onclick={() => void switchCategory('series')}>剧集</button>
           </div>
         {/if}
       </div>
     {/if}
 
     <form class="search-row" onsubmit={(e) => { e.preventDefault(); void submitSearch(); }}>
-      <input type="search" placeholder="搜索片名（跨已入库源）" bind:value={kwDraft} aria-label="搜索点播" spellcheck="false" />
-      <button class="btn" type="submit" disabled={$vodSearch.loading}>{$vodSearch.loading ? '搜索中…' : '搜索'}</button>
+      <input class="v-input" type="search" placeholder="搜索片名（跨已入库源）" bind:value={kwDraft} aria-label="搜索点播" spellcheck="false" />
+      <button class="v-btn" type="submit" disabled={$vodSearch.loading}>{$vodSearch.loading ? '搜索中…' : '搜索'}</button>
     </form>
 
     {#if $vodSearch.active}
       {#if $vodSearch.error}
-        <div class="empty">
-          <p class="empty-title">搜索失败</p>
-          <p class="empty-sub">{$vodSearch.error}</p>
+        <div class="v-empty lg">
+          <p class="v-empty-title">搜索失败</p>
+          <p class="v-empty-sub">{$vodSearch.error}</p>
         </div>
       {:else if $vodSearch.loading && $vodSearch.items.length === 0}
         <p class="hint" role="status">搜索中…</p>
       {:else if $vodSearch.items.length === 0}
-        <div class="empty">
-          <p class="empty-title">没有找到匹配「{$vodSearch.kw}」的条目</p>
-          <p class="empty-sub">换个关键词试试。LibreTV 只搜当前页；Xtream 搜直播 / 电影 / 剧集三类。</p>
+        <div class="v-empty lg">
+          <p class="v-empty-title">没有找到匹配「{$vodSearch.kw}」的条目</p>
+          <p class="v-empty-sub">换个关键词试试。LibreTV 只搜当前页；Xtream 搜直播 / 电影 / 剧集三类。</p>
         </div>
       {:else}
         {@render results()}
       {/if}
     {:else if !activeLib}
       {#if cfgSources.length === 0}
-        <div class="empty">
-          <p class="empty-title">还没有配置点播源</p>
-          <p class="empty-sub">不内置任何源：点「配置」添加你信任的 Xtream（baseUrl + 账号）或 LibreTV（CMS 接口地址），只访问公网地址。</p>
-          <button class="btn primary" onclick={openConfig}>打开配置</button>
+        <div class="v-empty lg">
+          <p class="v-empty-title">还没有配置点播源</p>
+          <p class="v-empty-sub">不内置任何源：点「配置」添加你信任的 Xtream（baseUrl + 账号）或 LibreTV（CMS 接口地址），只访问公网地址。</p>
+          <button class="v-btn primary" onclick={openConfig}>打开配置</button>
         </div>
       {:else}
-        <div class="empty">
-          <p class="empty-title">片库为空</p>
-          <p class="empty-sub">片库是进程内投影（不落盘），重启后需重新入库。已配置 {cfgSources.length} 个源。</p>
-          <div class="empty-ops">
-            <button class="btn primary" onclick={() => void quickProbeCommit()} disabled={!!busy}>
+        <div class="v-empty lg">
+          <p class="v-empty-title">片库为空</p>
+          <p class="v-empty-sub">片库是进程内投影（不落盘），重启后需重新入库。已配置 {cfgSources.length} 个源。</p>
+          <div class="v-empty-ops">
+            <button class="v-btn primary" onclick={() => void quickProbeCommit()} disabled={!!busy}>
               {busy === 'quick' ? '探活并入库中…' : '探活并入库'}
             </button>
-            <button class="btn" onclick={openConfig}>打开配置</button>
+            <button class="v-btn" onclick={openConfig}>打开配置</button>
           </div>
         </div>
       {/if}
     {:else if $vodBrowse.error}
-      <div class="empty">
-        <p class="empty-title">片库加载失败</p>
-        <p class="empty-sub">{$vodBrowse.error}</p>
-        <button class="btn" onclick={() => void loadVodBrowse()} disabled={$vodBrowse.loading}>重试</button>
+      <div class="v-empty lg">
+        <p class="v-empty-title">片库加载失败</p>
+        <p class="v-empty-sub">{$vodBrowse.error}</p>
+        <button class="v-btn" onclick={() => void loadVodBrowse()} disabled={$vodBrowse.loading}>重试</button>
       </div>
     {:else if $vodBrowse.loading && $vodBrowse.items.length === 0}
       <p class="hint" role="status">正在加载片库…</p>
     {:else if $vodBrowse.items.length === 0}
-      <div class="empty">
-        <p class="empty-title">该分类暂无内容</p>
-        <p class="empty-sub">换个分类，或在「配置」里重新探活入库。</p>
+      <div class="v-empty lg">
+        <p class="v-empty-title">该分类暂无内容</p>
+        <p class="v-empty-sub">换个分类，或在「配置」里重新探活入库。</p>
       </div>
     {:else}
       {@render results()}
@@ -901,23 +901,23 @@
       {#if $watchHistory.length > 0}
         {#if clearConfirm}
           <span class="confirm">确定清空全部观看记录？
-            <button class="btn danger" onclick={() => void doClearAll()}>确认清空</button>
-            <button class="btn ghost" onclick={() => (clearConfirm = false)}>取消</button>
+            <button class="v-btn danger" onclick={() => void doClearAll()}>确认清空</button>
+            <button class="v-btn ghost" onclick={() => (clearConfirm = false)}>取消</button>
           </span>
         {:else}
-          <button class="btn ghost" onclick={() => (clearConfirm = true)}>清空全部</button>
+          <button class="v-btn ghost" onclick={() => (clearConfirm = true)}>清空全部</button>
         {/if}
       {/if}
     </div>
     {#if $watchHistory.length === 0}
-      <div class="empty">
-        <p class="empty-title">还没有观看记录</p>
-        <p class="empty-sub">点播页起播或播放本地视频后，进度会记到这里，下次可以从上次位置继续。</p>
+      <div class="v-empty lg">
+        <p class="v-empty-title">还没有观看记录</p>
+        <p class="v-empty-sub">点播页起播或播放本地视频后，进度会记到这里，下次可以从上次位置继续。</p>
       </div>
     {:else}
       <ul class="hist-list">
         {#each $watchHistory as w (w.id)}
-          <li class="hist-row">
+          <li class="hist-row v-tile">
             <div class="hist-main">
               <span class="hist-title" title={w.title}>{w.title}</span>
               <span class="hist-sub">
@@ -925,8 +925,8 @@
               </span>
             </div>
             <div class="hist-ops">
-              <button class="btn primary" onclick={() => void resumeWatch(w)} disabled={playing}>{resumeLabel(w)}</button>
-              <button class="btn ghost" onclick={() => void doRemove(w)}>移除</button>
+              <button class="v-btn primary" onclick={() => void resumeWatch(w)} disabled={playing}>{resumeLabel(w)}</button>
+              <button class="v-btn ghost" onclick={() => void doRemove(w)}>移除</button>
             </div>
           </li>
         {/each}
@@ -946,13 +946,13 @@
       </header>
       <div class="drawer-body">
         {#if notice}
-          <div class="bar {notice.kind}" role={notice.kind === 'err' ? 'alert' : 'status'}>{notice.text}</div>
+          <div class="v-banner {notice.kind} flush" role={notice.kind === 'err' ? 'alert' : 'status'}>{notice.text}</div>
         {/if}
         {#if cfgError}
-          <div class="bar err" role="alert">{cfgError}</div>
+          <div class="v-banner err flush" role="alert">{cfgError}</div>
         {/if}
         <div class="cfg-acts">
-          <button class="btn primary" onclick={() => void saveDraft()} disabled={!!busy}>
+          <button class="v-btn primary" onclick={() => void saveDraft()} disabled={!!busy}>
             {busy === 'save' ? '保存中…' : '保存配置'}
           </button>
           <span class="hint">当前 {cfgBytes} / {VOD_CONFIG_MAX_BYTES} 字节（≤ 32 KiB）</span>
@@ -961,7 +961,7 @@
         <section class="sec">
           <div class="sec-head">
             <h4>源列表</h4>
-            <button class="btn" onclick={addSource} disabled={!!busy}>添加源</button>
+            <button class="v-btn" onclick={addSource} disabled={!!busy}>添加源</button>
           </div>
           {#if cfgDraft.sources.length === 0}
             <p class="hint">还没有源。「添加源」后填写地址：Xtream 需 baseUrl + 用户名 + 密码；LibreTV 填 CMS 接口地址（含 <code>api.php/provide/vod</code> 的地址）。</p>
@@ -969,26 +969,26 @@
           {#each cfgDraft.sources as s, i (i)}
             <div class="src-row" class:off={!s.enabled}>
               <div class="row-line">
-                <select bind:value={s.brand} aria-label="品牌">
+                <select class="v-select" bind:value={s.brand} aria-label="品牌">
                   <option value="xtream">Xtream</option>
                   <option value="libretv">LibreTV</option>
                   <option value="tvbox">TVBox（BoxJS 脚本）</option>
                 </select>
-                <input class="grow" placeholder="显示名（可选）" bind:value={s.label} aria-label="显示名" />
+                <input class="grow v-input" placeholder="显示名（可选）" bind:value={s.label} aria-label="显示名" />
                 <label class="chk"><input type="checkbox" bind:checked={s.enabled} />启用</label>
-                <button class="btn ghost" onclick={() => removeSource(i)} disabled={!!busy}>删除</button>
+                <button class="v-btn ghost" onclick={() => removeSource(i)} disabled={!!busy}>删除</button>
               </div>
               <div class="row-line">
-                <input class="grow" placeholder="https://example.com（Xtream 源地址）" bind:value={s.baseUrl} aria-label="源地址" spellcheck="false" />
+                <input class="grow v-input" placeholder="https://example.com（Xtream 源地址）" bind:value={s.baseUrl} aria-label="源地址" spellcheck="false" />
               </div>
               {#if s.brand === 'xtream'}
                 <div class="row-line">
-                  <input class="grow" placeholder="用户名" bind:value={s.username} aria-label="用户名" spellcheck="false" autocomplete="off" />
-                  <input class="grow" placeholder="密码" type="password" bind:value={s.password} aria-label="密码" autocomplete="off" />
+                  <input class="grow v-input" placeholder="用户名" bind:value={s.username} aria-label="用户名" spellcheck="false" autocomplete="off" />
+                  <input class="grow v-input" placeholder="密码" type="password" bind:value={s.password} aria-label="密码" autocomplete="off" />
                 </div>
               {:else if s.brand === 'tvbox'}
                 <textarea
-                  class="grow tvbox-script"
+                  class="grow v-input area mono tvbox-script"
                   rows="5"
                   placeholder="粘贴 BoxJS 脚本源码（需定义 home / categoryContent / detailContent / searchContent / playerContent 中的至少一个）"
                   bind:value={s.script}
@@ -1005,21 +1005,21 @@
         <section class="sec">
           <div class="sec-head">
             <h4>发现源（可选）</h4>
-            <button class="btn" onclick={addDiscovery} disabled={!!busy}>添加发现源</button>
+            <button class="v-btn" onclick={addDiscovery} disabled={!!busy}>添加发现源</button>
           </div>
           {#each cfgDraft.discovery as d, i (i)}
             <div class="row-line">
-              <select bind:value={d.kind} aria-label="发现类型">
+              <select class="v-select" bind:value={d.kind} aria-label="发现类型">
                 <option value="subscribe_json">subscribe_json</option>
                 <option value="cms_home">cms_home</option>
               </select>
-              <input class="grow" placeholder="订阅 JSON 或 CMS 首页地址" bind:value={d.url} aria-label="发现源地址" spellcheck="false" />
+              <input class="grow v-input" placeholder="订阅 JSON 或 CMS 首页地址" bind:value={d.url} aria-label="发现源地址" spellcheck="false" />
               <label class="chk"><input type="checkbox" bind:checked={d.enabled} />启用</label>
-              <button class="btn ghost" onclick={() => removeDiscovery(i)} disabled={!!busy}>删除</button>
+              <button class="v-btn ghost" onclick={() => removeDiscovery(i)} disabled={!!busy}>删除</button>
             </div>
           {/each}
           <div class="row-line">
-            <button class="btn" onclick={() => void runDiscover()} disabled={!!busy}>
+            <button class="v-btn" onclick={() => void runDiscover()} disabled={!!busy}>
               {busy === 'discover' ? '发现中…' : '发现候选'}
             </button>
             <span class="hint">先自动保存当前配置，再按启用的发现源抓候选（只读、不入库）</span>
@@ -1037,9 +1037,9 @@
             {:else}
               {#each $vodDiscoverReport.candidates as c (c.key)}
                 <div class="cand-row">
-                  <span class="tag">{c.brand}</span>
+                  <span class="v-tag">{c.brand}</span>
                   <span class="url" title={c.baseUrl}>{c.label} · {c.baseUrl}</span>
-                  <button class="btn" onclick={() => addCandidate(c)} disabled={!!busy}>添加为源</button>
+                  <button class="v-btn" onclick={() => addCandidate(c)} disabled={!!busy}>添加为源</button>
                 </div>
               {/each}
             {/if}
@@ -1051,10 +1051,10 @@
             <h4>探活与入库</h4>
           </div>
           <div class="row-line">
-            <button class="btn primary" onclick={() => void runProbe()} disabled={!!busy}>
+            <button class="v-btn primary" onclick={() => void runProbe()} disabled={!!busy}>
               {busy === 'probe' ? '探活中…' : '探活已配置源'}
             </button>
-            <button class="btn" onclick={() => void runCommit()} disabled={!!busy || probePicked.length === 0}>
+            <button class="v-btn" onclick={() => void runCommit()} disabled={!!busy || probePicked.length === 0}>
               {busy === 'commit' ? '入库中…' : `入库所选（${probePicked.length}）`}
             </button>
             <span class="hint">探活复用首屏列表、不写片库；只有入库成功才进片库</span>
@@ -1073,7 +1073,7 @@
                     />
                   </label>
                   <div class="probe-main">
-                    <span class="p-name">{p.label || p.id} <span class="tag">{p.brand || '?'}</span></span>
+                    <span class="p-name">{p.label || p.id} <span class="v-tag">{p.brand || '?'}</span></span>
                     {#if p.ok}
                       <span class="p-sub">样本 {p.sampleCount} 条 · 分类 {p.categories.length} · {p.latencyMs} ms</span>
                     {:else}
@@ -1097,7 +1097,7 @@
             <span class="hint">≤ 32 KiB · 当前 {cfgJsonBytes} / {VOD_CONFIG_MAX_BYTES} B</span>
           </div>
           <textarea
-            class="json"
+            class="v-input area mono"
             rows="8"
             spellcheck="false"
             bind:value={cfgJson}
@@ -1108,8 +1108,8 @@
             <p class="hint err-line">JSON 超过 32 KiB 上限，无法应用/保存。</p>
           {/if}
           <div class="row-line">
-            <button class="btn" onclick={applyJsonToForm} disabled={!!busy}>应用 JSON 到表单</button>
-            <button class="btn ghost" onclick={refreshJson} disabled={!!busy}>从表单刷新 JSON</button>
+            <button class="v-btn" onclick={applyJsonToForm} disabled={!!busy}>应用 JSON 到表单</button>
+            <button class="v-btn ghost" onclick={refreshJson} disabled={!!busy}>从表单刷新 JSON</button>
             {#if jsonEdited}
               <span class="hint warn-line">JSON 文本有未应用改动（保存/探活前会先应用并校验）</span>
             {/if}
@@ -1133,7 +1133,7 @@
         {#if detailLoading}
           <p class="hint">正在读取详情…</p>
         {:else if detailError}
-          <div class="bar err" role="alert">读取详情失败：{detailError}</div>
+          <div class="v-banner err flush" role="alert">读取详情失败：{detailError}</div>
         {:else if detail}
           <div class="d-meta">
             <div class="d-poster">
@@ -1152,9 +1152,9 @@
             <div class="d-info">
               <p class="d-title">{detail.meta.title || detailItem.title}</p>
               <p class="d-tags">
-                {#if detail.meta.year}<span class="tag">{detail.meta.year}</span>{/if}
-                {#if detail.meta.group}<span class="tag">{detail.meta.group}</span>{/if}
-                {#if detail.episodes.length > 0}<span class="tag">{detail.episodes.length} 集</span>{/if}
+                {#if detail.meta.year}<span class="v-tag">{detail.meta.year}</span>{/if}
+                {#if detail.meta.group}<span class="v-tag">{detail.meta.group}</span>{/if}
+                {#if detail.episodes.length > 0}<span class="v-tag">{detail.episodes.length} 集</span>{/if}
               </p>
               {#if detail.meta.plot}<p class="d-plot">{detail.meta.plot}</p>{/if}
             </div>
@@ -1170,7 +1170,7 @@
               {#each episodes as ep (ep.id)}
                 {@const w = vodWatchForEpisode($watchHistory, detailItem.sourceId || '', ep.id)}
                 <li>
-                  <button class="ep" class:on={ep.id === selectedEpId} onclick={() => (selectedEpId = ep.id)}>
+                  <button class="ep v-tile" class:on={ep.id === selectedEpId} onclick={() => (selectedEpId = ep.id)}>
                     <span class="ep-name">{vodEpisodeLabel(ep)}</span>
                     <span class="ep-tag">S{ep.season}E{ep.number}</span>
                     {#if w?.finished === true}<span class="ep-st done">已看完</span>
@@ -1184,7 +1184,7 @@
       </div>
       {#if detail && !detailLoading && detailPrimary}
         <footer class="drawer-foot">
-          <button class="btn primary big" onclick={playDetail} disabled={playing}>
+          <button class="v-btn primary big" onclick={playDetail} disabled={playing}>
             {playing ? '起播中…' : detailPrimary.label}
           </button>
         </footer>
@@ -1210,98 +1210,24 @@
   .vod-hud { gap: 8px; justify-content: flex-end; }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
   .dot.ok { background: var(--ok-fg); }
-  /* 与 shell .v-banner 同一口径：软底 + 语义字 + 透明边，字号 12 档。 */
-  .bar { border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; font-size: var(--fs-12); }
-  .bar.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok-fg); }
-  .bar.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-fg); }
-  .bar.err { background: var(--err-soft); border-color: transparent; color: var(--err-fg); }
-  /* 与 shell .v-btn 对齐：定高 --ctl-h（桌面 32 / 触控 44–48）+ 12px 内距。 */
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: var(--ctl-h);
-    background: var(--surface-2);
-    color: var(--text-1);
-    border: 1px solid var(--btn-border);
-    border-radius: 8px;
-    padding: 0 12px;
-    font: inherit;
-    font-size: var(--fs-12);
-    line-height: 1;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .btn.primary { background: var(--accent); color: var(--text-on-accent); border-color: transparent; }
-  .btn.danger { background: var(--danger); color: var(--text-on-accent); border-color: transparent; }
-  .btn.ghost { background: transparent; color: var(--text-2); }
-  .btn:disabled { opacity: .5; cursor: default; }
-  .btn.big { flex: 1 1 auto; padding: 9px 14px; font-size: var(--fs-14); font-weight: 600; }
+  /* 提示条走 shell 的 .v-banner（软底 + 语义字 + 左侧 3px 等级色条），这里不再本地定义。 */
+  /* 按钮走 shell 的 .v-btn（含 primary / ghost / danger / big），这里不再本地定义。 */
   .hint { margin: 0; font-size: var(--fs-12); color: var(--text-3); line-height: 1.55; }
   .hint.end { text-align: center; padding: 6px 0 2px; }
   .hint.warn-line { color: var(--warn-fg); }
   .hint.err-line { color: var(--err-fg); }
-  .tag {
-    flex: none;
-    font-size: var(--fs-11);
-    color: var(--text-3);
-    border: 1px solid var(--btn-border);
-    border-radius: 4px;
-    padding: 0 4px;
-  }
-  .seg {
-    align-self: flex-start;
-    display: inline-flex;
-    gap: 4px;
-    padding: 3px;
-    border-radius: 10px;
-    background: var(--surface-2);
-    border: 1px solid var(--card-border);
-  }
-  .seg-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: var(--ctl-h);
-    border: none;
-    background: transparent;
-    color: var(--text-2);
-    border-radius: 8px;
-    padding: 0 14px;
-    font-size: var(--fs-12);
-    cursor: pointer;
-  }
-  /* 选中页签：软底 + text-1 字（accent 作 12px 文字压 accent-soft 仅 3.92:1），
-     实底 accent 只留给「打开配置」这一处主操作。border: none 的件不加边。 */
-  .seg-btn.on { background: var(--accent-soft); color: var(--text-1); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-edge); }
+  /* 品牌/年份这类只读标签走 shell 的 .v-tag。 */
+  /* 分段控件与筛选胶囊走 shell 的 .v-seg / .v-chip，这里只留布局与计数。 */
+  .v-seg { align-self: flex-start; }
   .seg-n { margin-left: 6px; font-size: var(--fs-11); opacity: .8; }
   .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .lbl { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: var(--fs-12); }
   .src-name { font-size: var(--fs-13); color: var(--text-1); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
   .search-pill { font-size: var(--fs-12); color: var(--text-1); }
   .chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-  .chip {
-    border: 1px solid var(--btn-border);
-    background: transparent;
-    color: var(--text-2);
-    border-radius: 999px;
-    padding: 3px 12px;
-    font-size: var(--fs-12);
-    cursor: pointer;
-  }
-  .chip.on { background: var(--accent-soft); border-color: var(--accent-edge); color: var(--text-1); font-weight: 600; }
   .search-row { display: flex; gap: 6px; }
-  .search-row input {
-    flex: 1 1 auto;
-    min-width: 0;
-    background: var(--surface-2);
-    color: var(--text-1);
-    border: 1px solid var(--btn-border);
-    border-radius: 8px;
-    padding: 6px 10px;
-    font-size: var(--fs-12);
-  }
+  /* 搜索框视觉走 shell 的 .v-input，这里只保留「占满剩余宽度」的布局。 */
+  .search-row > .v-input { flex: 1 1 auto; min-width: 0; }
   .count { margin: 0; font-size: var(--fs-12); color: var(--text-3); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
   .card {
@@ -1360,20 +1286,7 @@
     max-width: 100%;
   }
   .more { display: flex; justify-content: center; padding: 4px 0 2px; }
-  .empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 34px 18px;
-    border: 1px dashed var(--card-border-strong);
-    border-radius: var(--radius-md);
-    background: var(--card-bg-soft);
-    text-align: center;
-  }
-  .empty-title { margin: 0; font-size: var(--fs-14); color: var(--text-1); font-weight: 600; }
-  .empty-sub { margin: 0; max-width: 520px; font-size: var(--fs-12); color: var(--text-2); line-height: 1.6; }
-  .empty-ops { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  /* 空态卡与标题/说明/操作行全部走 shell.css 的 .v-empty 家族，这里不再本地定义。 */
   .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .confirm { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-12); color: var(--warn-fg); }
   .hist-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -1383,9 +1296,6 @@
     justify-content: space-between;
     gap: 10px;
     padding: 8px 12px;
-    border: 1px solid var(--card-border);
-    border-radius: 10px;
-    background: var(--card-bg);
   }
   .hist-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
   .hist-title { font-size: var(--fs-13); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1437,20 +1347,9 @@
   .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .sec-head h4 { margin: 0; font-size: var(--fs-13); color: var(--text-2); font-weight: 600; }
   .row-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .row-line select,
-  .row-line input:not([type='checkbox']),
-  .json {
-    background: var(--surface-2);
-    color: var(--text-1);
-    border: 1px solid var(--btn-border);
-    border-radius: 8px;
-    padding: 5px 8px;
-    font-size: var(--fs-12);
-    min-width: 0;
-  }
+  /* 抽屉里的输入框/下拉走 shell 的 .v-input / .v-select，这里只留「占满剩余宽度」的布局。 */
   .row-line .grow { flex: 1 1 150px; }
-  .json { width: 100%; box-sizing: border-box; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.5; }
-  .tvbox-script { width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; background: var(--surface-2); color: var(--text-1); border: 1px solid var(--btn-border); border-radius: 8px; padding: 6px 8px; font-size: var(--fs-12); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.5; }
+  .tvbox-script { min-height: 96px; }
   .chk { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--text-2); flex: none; cursor: pointer; }
   .src-row {
     display: flex;
@@ -1511,22 +1410,20 @@
   .d-watch { margin: 0; font-size: var(--fs-12); color: var(--text-2); }
   .d-h { margin: 4px 0 0; font-size: var(--fs-13); color: var(--text-2); font-weight: 600; }
   .eps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+  /* 分集是可点卡片：外观（边/圆角/底/选中态）走 shell 的 .v-tile，这里只留排布。 */
   .ep {
     width: 100%;
     display: flex;
     align-items: center;
     gap: 6px;
     padding: 6px 8px;
-    border: 1px solid var(--btn-border);
-    border-radius: 8px;
-    background: var(--surface-2);
     color: var(--text-1);
     font-size: var(--fs-12);
     text-align: left;
     cursor: pointer;
     min-width: 0;
   }
-  .ep.on { border-color: var(--accent-edge); background: var(--accent-soft); }
+
   .ep-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ep-tag { flex: none; font-size: var(--fs-11); color: var(--text-3); }
   .ep-st { flex: none; font-size: var(--fs-11); color: var(--text-2); }
@@ -1549,14 +1446,8 @@
   }
   :global([data-theme="C"]) .card:hover { box-shadow: 0 6px 16px rgba(11, 18, 32, .08); }
   .poster .ph { letter-spacing: .04em; }
-  .ep, .hist-row, .btn, .chip, .seg-btn {
+  .ep, .hist-row {
     transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
   }
-  .ep:hover { border-color: var(--accent); background: var(--row-hover); }
-  .hist-row:hover { border-color: var(--card-border-strong); background: var(--row-hover); }
-  .search-row input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
+  .hist-row:hover { background: var(--row-hover); }
 </style>

@@ -1,0 +1,313 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="840" viewBox="0 0 1400 840"><rect width="1400" height="840" fill="#070A10"/><defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#141B26" stroke-width="1"/></pattern></defs><rect width="1400" height="840" fill="url(#grid)" opacity=".7"/><text x="60" y="68" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="32" font-weight="700" fill="#E8EDF4">FluxHub · F 与 H 叠印提案</text><text x="60" y="102" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="16" fill="#8B98AD">两个完整字母叠在一块，主蓝 F 在前、亮蓝 H 在后，交叠处以白色播放三角收束</text><line x1="60" y1="128" x2="1340" y2="128" stroke="#1E2734"/><rect x="60" y="160" width="410" height="580" rx="20" fill="#0E1726" stroke="#4285F4" stroke-width="2"/><rect x="80" y="178" width="76" height="26" rx="13" fill="rgba(66,133,244,.22)"/><text x="118" y="196" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#8FB6FF">推荐</text><svg x="115" y="222" width="300" height="300" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H behind -->
+  <rect x="184" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="344" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="224" width="220" height="64" rx="32" fill="#8FB6FF"/>
+  <!-- F in front -->
+  <rect x="112" y="112" width="60" height="256" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="224" width="160" height="64" rx="32" fill="url(#main)"/>
+  <!-- play key at the overlap -->
+  <path d="M248 198 L316 256 L248 314 Z" fill="#E8EDF4"/></svg><text x="265" y="556" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="20" font-weight="600" fill="#E8EDF4">叠 A · 错位叠印</text><text x="265" y="584" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">F 前 / H 后，双轨并行</text><rect x="80" y="608" width="370" height="86" rx="12" fill="#0B0F15" stroke="#1E2734"/><svg x="98" y="634" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H behind -->
+  <rect x="184" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="344" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="224" width="220" height="64" rx="32" fill="#8FB6FF"/>
+  <!-- F in front -->
+  <rect x="112" y="112" width="60" height="256" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="224" width="160" height="64" rx="32" fill="url(#main)"/>
+  <!-- play key at the overlap -->
+  <path d="M248 198 L316 256 L248 314 Z" fill="#E8EDF4"/></svg><text x="106" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">16px</text><svg x="168" y="630" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H behind -->
+  <rect x="184" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="344" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="224" width="220" height="64" rx="32" fill="#8FB6FF"/>
+  <!-- F in front -->
+  <rect x="112" y="112" width="60" height="256" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="224" width="160" height="64" rx="32" fill="url(#main)"/>
+  <!-- play key at the overlap -->
+  <path d="M248 198 L316 256 L248 314 Z" fill="#E8EDF4"/></svg><text x="180" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">24px</text><svg x="238" y="626" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H behind -->
+  <rect x="184" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="344" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="224" width="220" height="64" rx="32" fill="#8FB6FF"/>
+  <!-- F in front -->
+  <rect x="112" y="112" width="60" height="256" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="224" width="160" height="64" rx="32" fill="url(#main)"/>
+  <!-- play key at the overlap -->
+  <path d="M248 198 L316 256 L248 314 Z" fill="#E8EDF4"/></svg><text x="254" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">32px</text><svg x="308" y="618" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H behind -->
+  <rect x="184" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="344" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="224" width="220" height="64" rx="32" fill="#8FB6FF"/>
+  <!-- F in front -->
+  <rect x="112" y="112" width="60" height="256" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="224" width="160" height="64" rx="32" fill="url(#main)"/>
+  <!-- play key at the overlap -->
+  <path d="M248 198 L316 256 L248 314 Z" fill="#E8EDF4"/></svg><text x="332" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">48px</text><svg x="378" y="610" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H behind -->
+  <rect x="184" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="344" y="148" width="60" height="256" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="224" width="220" height="64" rx="32" fill="#8FB6FF"/>
+  <!-- F in front -->
+  <rect x="112" y="112" width="60" height="256" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="224" width="160" height="64" rx="32" fill="url(#main)"/>
+  <!-- play key at the overlap -->
+  <path d="M248 198 L316 256 L248 314 Z" fill="#E8EDF4"/></svg><text x="410" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">64px</text><text x="80" y="720" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">两字母完整可辨，错位形成双轨</text><rect x="495" y="160" width="410" height="580" rx="20" fill="#0B1018" stroke="#1E2734" stroke-width="1"/><rect x="515" y="178" width="76" height="26" rx="13" fill="#182130"/><text x="553" y="196" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#8B98AD">备选</text><svg x="550" y="222" width="300" height="300" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H echo layer -->
+  <rect x="132" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="332" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="132" y="228" width="260" height="60" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <!-- F front layer -->
+  <rect x="112" y="112" width="64" height="264" rx="32" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="64" rx="32" fill="url(#main)"/>
+  <rect x="112" y="216" width="160" height="64" rx="32" fill="url(#main)"/>
+  <path d="M252 194 L320 256 L252 318 Z" fill="#E8EDF4"/></svg><text x="700" y="556" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="20" font-weight="600" fill="#E8EDF4">叠 B · 流动叠影</text><text x="700" y="584" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">同心微错位 20px，残影感</text><rect x="515" y="608" width="370" height="86" rx="12" fill="#0B0F15" stroke="#1E2734"/><svg x="533" y="634" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H echo layer -->
+  <rect x="132" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="332" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="132" y="228" width="260" height="60" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <!-- F front layer -->
+  <rect x="112" y="112" width="64" height="264" rx="32" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="64" rx="32" fill="url(#main)"/>
+  <rect x="112" y="216" width="160" height="64" rx="32" fill="url(#main)"/>
+  <path d="M252 194 L320 256 L252 318 Z" fill="#E8EDF4"/></svg><text x="541" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">16px</text><svg x="603" y="630" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H echo layer -->
+  <rect x="132" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="332" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="132" y="228" width="260" height="60" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <!-- F front layer -->
+  <rect x="112" y="112" width="64" height="264" rx="32" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="64" rx="32" fill="url(#main)"/>
+  <rect x="112" y="216" width="160" height="64" rx="32" fill="url(#main)"/>
+  <path d="M252 194 L320 256 L252 318 Z" fill="#E8EDF4"/></svg><text x="615" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">24px</text><svg x="673" y="626" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H echo layer -->
+  <rect x="132" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="332" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="132" y="228" width="260" height="60" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <!-- F front layer -->
+  <rect x="112" y="112" width="64" height="264" rx="32" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="64" rx="32" fill="url(#main)"/>
+  <rect x="112" y="216" width="160" height="64" rx="32" fill="url(#main)"/>
+  <path d="M252 194 L320 256 L252 318 Z" fill="#E8EDF4"/></svg><text x="689" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">32px</text><svg x="743" y="618" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H echo layer -->
+  <rect x="132" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="332" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="132" y="228" width="260" height="60" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <!-- F front layer -->
+  <rect x="112" y="112" width="64" height="264" rx="32" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="64" rx="32" fill="url(#main)"/>
+  <rect x="112" y="216" width="160" height="64" rx="32" fill="url(#main)"/>
+  <path d="M252 194 L320 256 L252 318 Z" fill="#E8EDF4"/></svg><text x="767" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">48px</text><svg x="813" y="610" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H echo layer -->
+  <rect x="132" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="332" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="132" y="228" width="260" height="60" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <!-- F front layer -->
+  <rect x="112" y="112" width="64" height="264" rx="32" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="64" rx="32" fill="url(#main)"/>
+  <rect x="112" y="216" width="160" height="64" rx="32" fill="url(#main)"/>
+  <path d="M252 194 L320 256 L252 318 Z" fill="#E8EDF4"/></svg><text x="845" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">64px</text><text x="515" y="720" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">轮廓紧凑，具「Flux」流动意象</text><rect x="930" y="160" width="410" height="580" rx="20" fill="#0B1018" stroke="#1E2734" stroke-width="1"/><rect x="950" y="178" width="76" height="26" rx="13" fill="#182130"/><text x="988" y="196" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#8B98AD">备选</text><svg x="985" y="222" width="300" height="300" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- F upper-left -->
+  <rect x="112" y="112" width="60" height="224" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="184" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="212" width="164" height="60" rx="30" fill="url(#main)"/>
+  <!-- H lower-right -->
+  <rect x="184" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="340" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="260" width="216" height="60" rx="30" fill="#8FB6FF"/>
+  <path d="M248 206 L316 262 L248 318 Z" fill="#E8EDF4"/></svg><text x="1135" y="556" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="20" font-weight="600" fill="#E8EDF4">叠 C · 对角叠合</text><text x="1135" y="584" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">F 上左 / H 下右，阶梯交叠</text><rect x="950" y="608" width="370" height="86" rx="12" fill="#0B0F15" stroke="#1E2734"/><svg x="968" y="634" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- F upper-left -->
+  <rect x="112" y="112" width="60" height="224" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="184" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="212" width="164" height="60" rx="30" fill="url(#main)"/>
+  <!-- H lower-right -->
+  <rect x="184" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="340" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="260" width="216" height="60" rx="30" fill="#8FB6FF"/>
+  <path d="M248 206 L316 262 L248 318 Z" fill="#E8EDF4"/></svg><text x="976" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">16px</text><svg x="1038" y="630" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- F upper-left -->
+  <rect x="112" y="112" width="60" height="224" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="184" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="212" width="164" height="60" rx="30" fill="url(#main)"/>
+  <!-- H lower-right -->
+  <rect x="184" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="340" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="260" width="216" height="60" rx="30" fill="#8FB6FF"/>
+  <path d="M248 206 L316 262 L248 318 Z" fill="#E8EDF4"/></svg><text x="1050" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">24px</text><svg x="1108" y="626" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- F upper-left -->
+  <rect x="112" y="112" width="60" height="224" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="184" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="212" width="164" height="60" rx="30" fill="url(#main)"/>
+  <!-- H lower-right -->
+  <rect x="184" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="340" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="260" width="216" height="60" rx="30" fill="#8FB6FF"/>
+  <path d="M248 206 L316 262 L248 318 Z" fill="#E8EDF4"/></svg><text x="1124" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">32px</text><svg x="1178" y="618" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- F upper-left -->
+  <rect x="112" y="112" width="60" height="224" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="184" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="212" width="164" height="60" rx="30" fill="url(#main)"/>
+  <!-- H lower-right -->
+  <rect x="184" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="340" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="260" width="216" height="60" rx="30" fill="#8FB6FF"/>
+  <path d="M248 206 L316 262 L248 318 Z" fill="#E8EDF4"/></svg><text x="1202" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">48px</text><svg x="1248" y="610" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- F upper-left -->
+  <rect x="112" y="112" width="60" height="224" rx="30" fill="url(#main)"/>
+  <rect x="112" y="112" width="184" height="60" rx="30" fill="url(#main)"/>
+  <rect x="112" y="212" width="164" height="60" rx="30" fill="url(#main)"/>
+  <!-- H lower-right -->
+  <rect x="184" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="340" y="220" width="60" height="180" rx="30" fill="#8FB6FF"/>
+  <rect x="184" y="260" width="216" height="60" rx="30" fill="#8FB6FF"/>
+  <path d="M248 206 L316 262 L248 318 Z" fill="#E8EDF4"/></svg><text x="1280" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">64px</text><text x="950" y="720" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">上下错层，中横交叠出播放键</text><text x="60" y="782" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="15" fill="#8B98AD">叠印层次：主蓝 #5B9BFF→#4285F4（F，输入） · 亮蓝 #8FB6FF（H，汇聚） · 白色 #E8EDF4（播放核心）</text><text x="60" y="810" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">选定后即可生成暗/亮底、字标、多尺寸 PNG 与 ICO，并同步到应用图标。</text></svg>

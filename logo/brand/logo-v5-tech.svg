@@ -1,0 +1,367 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="840" viewBox="0 0 1400 840"><rect width="1400" height="840" fill="#070A10"/><defs><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#141B26" stroke-width="1"/></pattern></defs><rect width="1400" height="840" fill="url(#grid)" opacity=".7"/><text x="60" y="68" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="32" font-weight="700" fill="#E8EDF4">FluxHub · 科技感标志提案</text><text x="60" y="102" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="16" fill="#8B98AD">沿用汇流之环骨架：45° 切角折带 + 分段轨道 + 脉冲节点，蓝青能量渐变</text><line x1="60" y1="128" x2="1340" y2="128" stroke="#1E2734"/><rect x="60" y="160" width="410" height="580" rx="20" fill="#0E1726" stroke="#4285F4" stroke-width="2"/><rect x="80" y="178" width="76" height="26" rx="13" fill="rgba(66,133,244,.22)"/><text x="118" y="196" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#8FB6FF">推荐</text><svg x="115" y="222" width="300" height="300" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <g stroke="url(#tech)" stroke-width="44" stroke-linecap="butt" fill="none">
+    <path d="M136.5 155.7 A156 156 0 0 1 375.5 155.7"/>
+    <path d="M402.6 202.7 A156 156 0 0 1 283.1 409.6"/>
+    <path d="M228.9 409.6 A156 156 0 0 1 109.4 202.7"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="9"/><circle cx="256" cy="412" r="9"/><circle cx="121" cy="178" r="9"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="265" y="556" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="20" font-weight="600" fill="#E8EDF4">科技 A · 分段轨道</text><text x="265" y="584" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">断弧 + 脉冲节点，干净利落</text><rect x="80" y="608" width="370" height="86" rx="12" fill="#0B0F15" stroke="#1E2734"/><svg x="98" y="634" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <g stroke="url(#tech)" stroke-width="44" stroke-linecap="butt" fill="none">
+    <path d="M136.5 155.7 A156 156 0 0 1 375.5 155.7"/>
+    <path d="M402.6 202.7 A156 156 0 0 1 283.1 409.6"/>
+    <path d="M228.9 409.6 A156 156 0 0 1 109.4 202.7"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="9"/><circle cx="256" cy="412" r="9"/><circle cx="121" cy="178" r="9"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="106" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">16px</text><svg x="168" y="630" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <g stroke="url(#tech)" stroke-width="44" stroke-linecap="butt" fill="none">
+    <path d="M136.5 155.7 A156 156 0 0 1 375.5 155.7"/>
+    <path d="M402.6 202.7 A156 156 0 0 1 283.1 409.6"/>
+    <path d="M228.9 409.6 A156 156 0 0 1 109.4 202.7"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="9"/><circle cx="256" cy="412" r="9"/><circle cx="121" cy="178" r="9"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="180" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">24px</text><svg x="238" y="626" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <g stroke="url(#tech)" stroke-width="44" stroke-linecap="butt" fill="none">
+    <path d="M136.5 155.7 A156 156 0 0 1 375.5 155.7"/>
+    <path d="M402.6 202.7 A156 156 0 0 1 283.1 409.6"/>
+    <path d="M228.9 409.6 A156 156 0 0 1 109.4 202.7"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="9"/><circle cx="256" cy="412" r="9"/><circle cx="121" cy="178" r="9"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="254" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">32px</text><svg x="308" y="618" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <g stroke="url(#tech)" stroke-width="44" stroke-linecap="butt" fill="none">
+    <path d="M136.5 155.7 A156 156 0 0 1 375.5 155.7"/>
+    <path d="M402.6 202.7 A156 156 0 0 1 283.1 409.6"/>
+    <path d="M228.9 409.6 A156 156 0 0 1 109.4 202.7"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="9"/><circle cx="256" cy="412" r="9"/><circle cx="121" cy="178" r="9"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="332" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">48px</text><svg x="378" y="610" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <g stroke="url(#tech)" stroke-width="44" stroke-linecap="butt" fill="none">
+    <path d="M136.5 155.7 A156 156 0 0 1 375.5 155.7"/>
+    <path d="M402.6 202.7 A156 156 0 0 1 283.1 409.6"/>
+    <path d="M228.9 409.6 A156 156 0 0 1 109.4 202.7"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="9"/><circle cx="256" cy="412" r="9"/><circle cx="121" cy="178" r="9"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="410" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">64px</text><text x="80" y="720" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">三段轨道环抱切角 F，冷青能量节点</text><rect x="495" y="160" width="410" height="580" rx="20" fill="#0B1018" stroke="#1E2734" stroke-width="1"/><rect x="515" y="178" width="76" height="26" rx="13" fill="#182130"/><text x="553" y="196" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#8B98AD">备选</text><svg x="550" y="222" width="300" height="300" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <path d="M336 117.4 H416 L456 186.7 M456 325.3 L416 394.6 H176 L136 325.3 M136 186.7 L176 117.4 H256"
+        stroke="url(#tech)" stroke-width="38" stroke-linejoin="bevel" stroke-linecap="butt" fill="none"/>
+  <g fill="#34D7C6">
+    <circle cx="436" cy="256" r="9"/><circle cx="296" cy="256" r="7" opacity=".8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="700" y="556" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="20" font-weight="600" fill="#E8EDF4">科技 B · 六角棱核</text><text x="700" y="584" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">切角六边形，硬核工业感</text><rect x="515" y="608" width="370" height="86" rx="12" fill="#0B0F15" stroke="#1E2734"/><svg x="533" y="634" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <path d="M336 117.4 H416 L456 186.7 M456 325.3 L416 394.6 H176 L136 325.3 M136 186.7 L176 117.4 H256"
+        stroke="url(#tech)" stroke-width="38" stroke-linejoin="bevel" stroke-linecap="butt" fill="none"/>
+  <g fill="#34D7C6">
+    <circle cx="436" cy="256" r="9"/><circle cx="296" cy="256" r="7" opacity=".8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="541" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">16px</text><svg x="603" y="630" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <path d="M336 117.4 H416 L456 186.7 M456 325.3 L416 394.6 H176 L136 325.3 M136 186.7 L176 117.4 H256"
+        stroke="url(#tech)" stroke-width="38" stroke-linejoin="bevel" stroke-linecap="butt" fill="none"/>
+  <g fill="#34D7C6">
+    <circle cx="436" cy="256" r="9"/><circle cx="296" cy="256" r="7" opacity=".8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="615" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">24px</text><svg x="673" y="626" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <path d="M336 117.4 H416 L456 186.7 M456 325.3 L416 394.6 H176 L136 325.3 M136 186.7 L176 117.4 H256"
+        stroke="url(#tech)" stroke-width="38" stroke-linejoin="bevel" stroke-linecap="butt" fill="none"/>
+  <g fill="#34D7C6">
+    <circle cx="436" cy="256" r="9"/><circle cx="296" cy="256" r="7" opacity=".8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="689" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">32px</text><svg x="743" y="618" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <path d="M336 117.4 H416 L456 186.7 M456 325.3 L416 394.6 H176 L136 325.3 M136 186.7 L176 117.4 H256"
+        stroke="url(#tech)" stroke-width="38" stroke-linejoin="bevel" stroke-linecap="butt" fill="none"/>
+  <g fill="#34D7C6">
+    <circle cx="436" cy="256" r="9"/><circle cx="296" cy="256" r="7" opacity=".8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="767" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">48px</text><svg x="813" y="610" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <path d="M336 117.4 H416 L456 186.7 M456 325.3 L416 394.6 H176 L136 325.3 M136 186.7 L176 117.4 H256"
+        stroke="url(#tech)" stroke-width="38" stroke-linejoin="bevel" stroke-linecap="butt" fill="none"/>
+  <g fill="#34D7C6">
+    <circle cx="436" cy="256" r="9"/><circle cx="296" cy="256" r="7" opacity=".8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="845" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">64px</text><text x="515" y="720" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">直线切角更锐利，偏硬件/极客调性</text><rect x="930" y="160" width="410" height="580" rx="20" fill="#0B1018" stroke="#1E2734" stroke-width="1"/><rect x="950" y="178" width="76" height="26" rx="13" fill="#182130"/><text x="988" y="196" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" font-weight="600" fill="#8B98AD">备选</text><svg x="985" y="222" width="300" height="300" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <circle cx="256" cy="256" r="168" stroke="url(#tech)" stroke-width="10" fill="none" opacity=".65"/>
+  <g stroke="url(#tech)" stroke-width="34" stroke-linecap="butt" fill="none">
+    <path d="M138 156 A156 156 0 0 1 374 156"/>
+    <path d="M402 204 A156 156 0 0 1 282 410"/>
+    <path d="M230 410 A156 156 0 0 1 110 204"/>
+  </g>
+  <g stroke="#8FB6FF" stroke-width="6" stroke-linecap="round" opacity=".8">
+    <path d="M256 62 V82"/><path d="M256 430 V450"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="8"/><circle cx="256" cy="412" r="8"/><circle cx="121" cy="178" r="8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="1135" y="556" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="20" font-weight="600" fill="#E8EDF4">科技 C · 精密仪表</text><text x="1135" y="584" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="14" fill="#8B98AD">双层轨 + 刻度，HUD 质感</text><rect x="950" y="608" width="370" height="86" rx="12" fill="#0B0F15" stroke="#1E2734"/><svg x="968" y="634" width="16" height="16" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <circle cx="256" cy="256" r="168" stroke="url(#tech)" stroke-width="10" fill="none" opacity=".65"/>
+  <g stroke="url(#tech)" stroke-width="34" stroke-linecap="butt" fill="none">
+    <path d="M138 156 A156 156 0 0 1 374 156"/>
+    <path d="M402 204 A156 156 0 0 1 282 410"/>
+    <path d="M230 410 A156 156 0 0 1 110 204"/>
+  </g>
+  <g stroke="#8FB6FF" stroke-width="6" stroke-linecap="round" opacity=".8">
+    <path d="M256 62 V82"/><path d="M256 430 V450"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="8"/><circle cx="256" cy="412" r="8"/><circle cx="121" cy="178" r="8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="976" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">16px</text><svg x="1038" y="630" width="24" height="24" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <circle cx="256" cy="256" r="168" stroke="url(#tech)" stroke-width="10" fill="none" opacity=".65"/>
+  <g stroke="url(#tech)" stroke-width="34" stroke-linecap="butt" fill="none">
+    <path d="M138 156 A156 156 0 0 1 374 156"/>
+    <path d="M402 204 A156 156 0 0 1 282 410"/>
+    <path d="M230 410 A156 156 0 0 1 110 204"/>
+  </g>
+  <g stroke="#8FB6FF" stroke-width="6" stroke-linecap="round" opacity=".8">
+    <path d="M256 62 V82"/><path d="M256 430 V450"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="8"/><circle cx="256" cy="412" r="8"/><circle cx="121" cy="178" r="8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="1050" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">24px</text><svg x="1108" y="626" width="32" height="32" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <circle cx="256" cy="256" r="168" stroke="url(#tech)" stroke-width="10" fill="none" opacity=".65"/>
+  <g stroke="url(#tech)" stroke-width="34" stroke-linecap="butt" fill="none">
+    <path d="M138 156 A156 156 0 0 1 374 156"/>
+    <path d="M402 204 A156 156 0 0 1 282 410"/>
+    <path d="M230 410 A156 156 0 0 1 110 204"/>
+  </g>
+  <g stroke="#8FB6FF" stroke-width="6" stroke-linecap="round" opacity=".8">
+    <path d="M256 62 V82"/><path d="M256 430 V450"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="8"/><circle cx="256" cy="412" r="8"/><circle cx="121" cy="178" r="8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="1124" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">32px</text><svg x="1178" y="618" width="48" height="48" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <circle cx="256" cy="256" r="168" stroke="url(#tech)" stroke-width="10" fill="none" opacity=".65"/>
+  <g stroke="url(#tech)" stroke-width="34" stroke-linecap="butt" fill="none">
+    <path d="M138 156 A156 156 0 0 1 374 156"/>
+    <path d="M402 204 A156 156 0 0 1 282 410"/>
+    <path d="M230 410 A156 156 0 0 1 110 204"/>
+  </g>
+  <g stroke="#8FB6FF" stroke-width="6" stroke-linecap="round" opacity=".8">
+    <path d="M256 62 V82"/><path d="M256 430 V450"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="8"/><circle cx="256" cy="412" r="8"/><circle cx="121" cy="178" r="8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="1202" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">48px</text><svg x="1248" y="610" width="64" height="64" viewBox="0 0 512 512"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="core" x1="168" y1="168" x2="312" y2="348" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <circle cx="256" cy="256" r="168" stroke="url(#tech)" stroke-width="10" fill="none" opacity=".65"/>
+  <g stroke="url(#tech)" stroke-width="34" stroke-linecap="butt" fill="none">
+    <path d="M138 156 A156 156 0 0 1 374 156"/>
+    <path d="M402 204 A156 156 0 0 1 282 410"/>
+    <path d="M230 410 A156 156 0 0 1 110 204"/>
+  </g>
+  <g stroke="#8FB6FF" stroke-width="6" stroke-linecap="round" opacity=".8">
+    <path d="M256 62 V82"/><path d="M256 430 V450"/>
+  </g>
+  <g fill="#34D7C6">
+    <circle cx="391" cy="178" r="8"/><circle cx="256" cy="412" r="8"/><circle cx="121" cy="178" r="8"/>
+  </g>
+  
+  <path d="M168 184 L184 168 H292 L312 188 V224 H224 V328 L204 348 H168 Z" fill="url(#core)"/>
+  <path d="M168 240 H284 L304 256 L284 288 H168 Z" fill="url(#core)"/>
+  <path d="M264 206 L336 256 L264 306 Z" fill="#E8EDF4"/></svg><text x="1280" y="682" text-anchor="middle" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="11" fill="#8B98AD">64px</text><text x="950" y="720" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">细节最丰富，适合大尺寸与宣传</text><text x="60" y="782" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="15" fill="#8B98AD">科技色板：#5B9BFF → #4285F4 → #22D3EE 能量渐变 · #34D7C6 脉冲节点（桌宠薄荷绿） · #E8EDF4 播放核心</text><text x="60" y="810" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="13" fill="#6F7D94">选定后生成暗/亮底、单色、字标、多尺寸 PNG 与 ICO，并同步到应用图标。</text></svg>

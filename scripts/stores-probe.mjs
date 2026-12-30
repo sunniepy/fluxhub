@@ -278,7 +278,12 @@ try {
   check('分类截断与总数分离', [gs4.total, gs4.shown, gs4.groups[0].items.length], [10, 3, 3]);
   const settingGroups = [...new Set(M.SETTINGS_SEARCH_INDEX.map((s) => s.groupId))];
   check('设置索引覆盖 8 个分组且条目齐全', [M.SETTINGS_SEARCH_INDEX.length >= 28, settingGroups.length], [true, 8]);
-  check('索引顺序固定包含 10 个分类', [M.KIND_ORDER.length, M.KIND_ORDER[0], M.KIND_ORDER[M.KIND_ORDER.length - 1]], [10, 'view', 'book']);
+  check('索引顺序固定包含 11 个分类（我的播放列表在收藏之后）', [
+    M.KIND_ORDER.length,
+    M.KIND_ORDER[0],
+    M.KIND_ORDER[3],
+    M.KIND_ORDER[M.KIND_ORDER.length - 1],
+  ], [11, 'view', 'library', 'book']);
   const gs5 = M.searchGlobal(gsMany, '频道', 3, 'playlist');
   check('指定分类展开后放宽到 100 条上限', [gs5.total, gs5.shown, gs5.groups[0].items.length], [10, 10, 10]);
   const recentRaw = [' 体育 ', '体育', 'CCTV', 'cctv', '', 3, null, 'a'.repeat(70), '备份', '下载', '节目', '插件', '阅读'];
@@ -290,6 +295,29 @@ try {
     M.pushRecentQuery(['1', '2', '3', '4', '5', '6'], '7').length,
   ], ['CCTV|备份', [], 6]);
   check('非数组最近搜索回空', M.normalizeRecentQueries('bad'), []);
+
+  section('全局搜索：我的播放列表来源库条目');
+  const libSeeds = [
+    { id: 'l1', name: '央视订阅', kindLabel: '订阅地址', source: 'https://a.com/cctv.m3u', count: 12, failed: false },
+    { id: 'l2', name: '本地片库', kindLabel: '本地目录', source: 'E:\\Media', count: null, failed: true },
+  ];
+  const libEntries = M.libraryEntries(libSeeds);
+  check('来源库条目字段、副标题与动作', [
+    libEntries.map((e) => [e.key, e.kind, e.title, e.subtitle, e.action.type, e.action.id, e.action.name]),
+  ], [[
+    ['lib:l1', 'library', '央视订阅', '我的播放列表 · 订阅地址 · 12 条 · https://a.com/cctv.m3u', 'library', 'l1', '央视订阅'],
+    ['lib:l2', 'library', '本地片库', '我的播放列表 · 本地目录 · 源不可用 · E:\\Media', 'library', 'l2', '本地片库'],
+  ]]);
+  check('检索串含来源地址与「我的播放列表」关键词', [
+    libEntries[0].search.includes('我的播放列表'),
+    libEntries[0].search.includes('https://a.com/cctv.m3u'),
+    libEntries[0].search.includes('订阅地址'),
+  ], [true, true, true]);
+  const libHit = M.searchGlobal([...entries, ...libEntries], 'cctv');
+  check('来源库独立成组且排在该分类既有位置', [
+    libHit.groups.map((g) => g.kind),
+    libHit.groups.find((g) => g.kind === 'library')?.items[0]?.key,
+  ], [['playlist', 'library', 'epg'], 'lib:l1']);
 
   section('收藏结果定位：按 URL 精确命中 / 回退标题筛选 / 空列表');
   const favItems = [
@@ -592,6 +620,38 @@ try {
     '我的播放列表已按备份恢复：1 个来源，现有库已替换（源文件未删除）');
   check('恢复提示：无效/超限也计入明细', M.libraryRestoreNote({ imported: 1, duplicate: 0, invalid: 2, overflow: 1, list: [] }),
     '我的播放列表已按备份恢复：1 个来源（跳过无效 2 / 超出上限 1），现有库已替换（源文件未删除）');
+
+  section('我的播放列表：移除后撤销恢复');
+  const undoBase = M.normalizeLibrary([
+    { id: 'u-a', kind: 'm3u', source: 'D:\\a.m3u', name: 'A', addedAt: 100, lastOpenedAt: 300 },
+    { id: 'u-b', kind: 'local', source: 'E:\\媒体', name: 'B', addedAt: 200, lastOpenedAt: 200 },
+    { id: 'u-c', kind: 'url', source: 'https://a.com/c.m3u', name: 'C', addedAt: 300, lastOpenedAt: 100 },
+  ]);
+  const removedB = M.removeLibraryEntry(undoBase, 'u-b');
+  check('撤销恢复原条目：排序按最近打开回到原槽位', (() => {
+    const restored = M.restoreLibraryEntry(removedB, undoBase.find((e) => e.id === 'u-b'));
+    return [restored && restored.length, restored && restored.map((e) => e.id), restored && restored.map((e) => e.lastOpenedAt)];
+  })(), [3, ['u-a', 'u-b', 'u-c'], [300, 200, 100]]);
+  check('撤销拒绝重复 id / 重复来源 / 坏条目', [
+    M.restoreLibraryEntry(undoBase, undoBase[0]),
+    M.restoreLibraryEntry(undoBase, { ...undoBase[0], id: 'other' }),
+    M.restoreLibraryEntry(undoBase, { kind: 'bad', source: 'x' }),
+  ], [null, null, null]);
+  check('库已满 20 时撤销拒绝', M.restoreLibraryEntry(fullLibrary, {
+    id: 'undo-full', kind: 'm3u', source: 'D:\\undo-full.m3u', name: '满', addedAt: 1, lastOpenedAt: 1, lastCount: 1, lastError: null,
+  }), null);
+  M.playlistLibrary.set(removedB);
+  let afterUndo = [];
+  const unsubUndo = M.playlistLibrary.subscribe((v) => {
+    afterUndo = v;
+  });
+  check('撤销落盘：store 与 localStorage 同步', [
+    M.undoRemoveFromLibrary(undoBase[1]),
+    afterUndo.map((e) => e.id),
+    JSON.parse(mem.get(M.LIBRARY_STORAGE_KEY)).length,
+  ], [true, ['u-a', 'u-b', 'u-c'], 3]);
+  check('重复撤销返回 false 且不改库', [M.undoRemoveFromLibrary(undoBase[1]), afterUndo.length], [false, 3]);
+  unsubUndo();
 
   section('播放语义：直播/点播唯一判定（起播声明优先）');
   check('协议/扩展名：http 无扩展名、rtmp、rtmps 按直播；点播扩展与本地路径按点播',

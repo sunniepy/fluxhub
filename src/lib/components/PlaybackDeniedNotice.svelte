@@ -22,7 +22,7 @@
   <aside class="denied" role="alert" aria-live="assertive">
     <div class="mark" aria-hidden="true">!</div>
     <div class="body">
-      <div class="head"><strong>无法播放</strong><span class="tag">播放驱动已停用</span></div>
+      <div class="head"><strong>无法播放</strong><span class="v-tag pill">播放驱动已停用</span></div>
       <p class="line">{$playbackDenied}</p>
     </div>
     <button class="go" onclick={goSettings}>去设置 → 插件</button>
@@ -46,10 +46,7 @@
   .body { flex: 1 1 auto; min-width: 0; }
   .head { display: flex; align-items: center; gap: 8px; }
   .head strong { font-size: var(--fs-13); }
-  .tag {
-    font: var(--fs-11)/1 ui-monospace, monospace; padding: 2px 6px; border-radius: 999px;
-    background: var(--chip-bg); color: var(--fg-2);
-  }
+  /* 标签走 shell 的 .v-tag.pill。 */
   .line { margin: 4px 0 0; color: var(--fg-2); }
   .go, .close {
     font: inherit; cursor: pointer; border-radius: 8px; padding: 6px 11px;

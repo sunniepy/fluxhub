@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="240" viewBox="0 0 920 240" fill="none"><g transform="translate(24 24) scale(0.375)">
+      <rect x="8" y="8" width="496" height="496" rx="112" fill="#F7F9FC"/>
+      <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(37,99,235,.18)" stroke-width="3"/>
+      <g><defs>
+    <linearGradient id="fh-main" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6EA8FF"/><stop offset="1" stop-color="#4285F4"/>
+    </linearGradient>
+    <linearGradient id="fh-main-light" x1="128" y1="186" x2="364" y2="326" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="fh-tech" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B9BFF"/><stop offset=".55" stop-color="#4285F4"/><stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="fh-tech-light" x1="112" y1="112" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4285F4"/><stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+    <g stroke="url(#fh-tech-light)" stroke-width="30" stroke-linecap="butt" fill="none">
+      <path d="M141.1 159.6 A150 150 0 0 1 370.9 159.6"/>
+      <path d="M396.9 204.7 A150 150 0 0 1 282.1 403.7"/>
+      <path d="M229.9 403.7 A150 150 0 0 1 115.1 204.7"/>
+    </g>
+    <g fill="#0E9F97">
+      <circle cx="386" cy="181" r="8"/><circle cx="256" cy="406" r="8"/><circle cx="126" cy="181" r="8"/>
+    </g>
+    <path d="M128 186 L214 242" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <path d="M128 326 L214 270" stroke="url(#fh-main-light)" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="292" cy="256" r="72" fill="url(#fh-main-light)"/>
+    <path d="M276 224 L328 256 L276 288 Z" fill="#0B1220"/>
+  </g>
+    </g>
+    <text x="232" y="136" font-family="Segoe UI, Arial, sans-serif" font-size="104" font-weight="700" letter-spacing="-3" fill="#0B1220">Flux<tspan fill="#2563EB">Hub</tspan></text>
+    <text x="236" y="178" font-family="Segoe UI, Microsoft YaHei, Arial, sans-serif" font-size="22" font-weight="400" letter-spacing="3" fill="#5D697B">STREAM  ·  TRANSLATE  ·  COMPANION</text></svg>

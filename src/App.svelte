@@ -547,6 +547,10 @@
         requestGlobalJump({ kind: 'playlist', query: action.title, url: action.url });
         go('playlist');
         break;
+      case 'library':
+        requestGlobalJump({ kind: 'library', id: action.id, name: action.name });
+        go('playlist');
+        break;
       case 'market':
         requestGlobalJump({ kind: 'market', query: action.query });
         go('market');
@@ -1097,7 +1101,7 @@
       {#if !query.trim()}
         <div class="gs-head">
           <strong>全局搜索</strong>
-          <span>一次搜遍视图、播放列表、节目单、点播、插件、设置、直播源与阅读</span>
+          <span>一次搜遍视图、播放列表与来源库、节目单、点播、插件、设置、直播源与阅读</span>
         </div>
         {#if gsearchRecent.length}
           <div class="gs-sec-head">
@@ -1197,10 +1201,10 @@
     </button>
 
     <div
-      class="search"
+      class="search v-field"
       class:gs-open={gsearchOpen}
       role="search"
-      use:tip={{ text: '全局搜索：视图 / 播放列表 / 节目单 / 点播 / 插件 / 设置 / 直播源 / 阅读', key: 'Ctrl+K', placement: 'bottom' }}
+      use:tip={{ text: '全局搜索：视图 / 播放列表 / 我的播放列表 / 节目单 / 点播 / 插件 / 设置 / 直播源 / 阅读', key: 'Ctrl+K', placement: 'bottom' }}
       onfocusin={openGlobalSearch}
     >
       <UiIcon name="search" size={16} />
@@ -1750,7 +1754,8 @@
     letter-spacing: 1px;
   }
 
-  /* 规格区域 2：34h · max380w · r8 · 12px · placeholder 用 --text-3 */
+  /* 规格区域 2：34h · max380w · r8 · 12px · placeholder 用 --text-3。
+     描边/底/焦点环走 shell 的 .v-field（与所有输入框同一套），这里只留顶栏布局。 */
   .search {
     position: relative;
     display: flex;
@@ -1760,21 +1765,11 @@
     max-width: 520px;
     flex: 1 1 300px;
     padding: 0 10px;
-    border: 1px solid var(--card-border);
-    border-radius: 8px;
-    background: var(--surface-1);
     color: var(--text-3);
   }
-  .search:focus-within { border-color: var(--accent); }
   .search input {
     flex: 1;
     min-width: 0;
-    border: 0;
-    outline: none;
-    background: transparent;
-    color: var(--text-1);
-    font: inherit;
-    font-size: var(--fs-12);
   }
   .search input::placeholder { color: var(--text-3); }
   .search .hit {

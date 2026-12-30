@@ -41,6 +41,8 @@
   const CHANNEL_W = 190;
   const AXIS_H = 40;
   const GRID_W = 24 * HOUR_W;
+  /** 横向渲染缓冲（像素）：与 30px 分桶配合，最坏情况仍有 1 个节目块的提前量。 */
+  const X_BUFFER = HOUR_W / 2;
   const hours = Array.from({ length: 24 }, (_, i) => i);
 
   let scrollTop = $state(0);
@@ -155,8 +157,8 @@
   let lastRight = NaN;
   let rowCache = new Map<string, EpgRowView>();
   let visibleRows = $derived.by(() => {
-    const left = scrollLeftState - HOUR_W;
-    const right = scrollLeftState + viewportW + HOUR_W;
+    const left = scrollLeftState - X_BUFFER;
+    const right = scrollLeftState + viewportW + X_BUFFER;
     if (
       cellsByChannel !== lastCells ||
       shownChannels !== lastShownChannels ||
@@ -202,8 +204,8 @@
       rowWindowKey = key;
       scrollTop = el.scrollTop;
     }
-    // 横向按 60px 分桶（±1h 缓冲远大于分桶步长，新露出列必已提前渲染）。
-    const bx = Math.floor(el.scrollLeft / 60);
+    // 横向按 30px 分桶（X_BUFFER 远大于分桶步长，新露出列必已提前渲染）。
+    const bx = Math.floor(el.scrollLeft / 30);
     if (bx !== scrollXKey) {
       scrollXKey = bx;
       scrollLeftState = el.scrollLeft;
@@ -602,11 +604,11 @@
 
   {#if channels.length > 0}
     <div class="v-toolbar epg-bar">
-      <div class="search-box">
+      <div class="search-box v-field">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
           <circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l4.5 4.5" />
         </svg>
-        <input class="ch-search" placeholder="筛选频道 / 频道 id" bind:value={channelQuery} aria-label="筛选频道" />
+        <input placeholder="筛选频道 / 频道 id" bind:value={channelQuery} aria-label="筛选频道" />
         {#if channelQuery}<button class="qclear" onclick={() => (channelQuery = '')} aria-label="清除频道筛选" use:tip={{ text: '清除频道筛选', placement: 'bottom' }}><UiIcon name="close" size={12} /></button>{/if}
       </div>
       <button
@@ -623,7 +625,7 @@
     <div class="import-panel">
       <div class="import-url">
         <input
-          class="url-input"
+          class="url-input v-input mono"
           type="url"
           placeholder="XMLTV 地址，例如 http://epg.51zmt.top:8000/e1.xml.gz（支持 .xml / .xml.gz）"
           aria-label="XMLTV 地址"
@@ -642,7 +644,7 @@
         />
       </div>
       <div class="import-paste">
-        <textarea bind:value={xmlText} placeholder="或粘贴 XMLTV &lt;tv&gt;…&lt;/tv&gt; 文本（全量替换当前节目单）" aria-label="XMLTV 文本"></textarea>
+        <textarea class="v-input area mono" bind:value={xmlText} placeholder="或粘贴 XMLTV &lt;tv&gt;…&lt;/tv&gt; 文本（全量替换当前节目单）" aria-label="XMLTV 文本"></textarea>
         <div class="import-actions">
           <button class="v-btn" disabled={importing} onclick={() => void doImport()}>粘贴导入</button>
           <button class="v-btn" onclick={() => (showImport = false)}>取消</button>
@@ -658,21 +660,28 @@
   {#if notice}<div class="v-banner ok">{notice}</div>{/if}
 
   {#if channels.length === 0 && !$epgLoading && !$epgError}
-    <div class="empty">
-      <div class="empty-ico" aria-hidden="true">
+    <div class="v-empty lg">
+      <div class="v-empty-ico" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" />
         </svg>
       </div>
-      <strong>尚无 EPG 数据</strong>
-      <span>原生壳未加载节目单。可从地址或本地 .xml / .xml.gz 导入 XMLTV，或加载内置示例走通导入链路。</span>
-      <div class="empty-actions">
+      <strong class="v-empty-title">尚无 EPG 数据</strong>
+      <span class="v-empty-sub">原生壳未加载节目单。可从地址或本地 .xml / .xml.gz 导入 XMLTV，或加载内置示例走通导入链路。</span>
+      <div class="v-empty-ops">
         <button class="v-btn" onclick={() => (showImport = true)}>导入 XMLTV</button>
         <button class="v-btn primary" disabled={importing} onclick={() => void loadSample()}>加载示例节目单</button>
       </div>
     </div>
   {:else if $epgLoading && channels.length === 0}
-    <div class="empty"><span role="status">正在载入节目单…</span></div>
+    <div class="v-empty lg"><span role="status">正在载入节目单…</span></div>
+  {:else if shownChannels.length === 0}
+    <!-- 筛选后无结果：整块换成空态卡，不保留一张 0 行的空网格（否则卡被挤到视口外） -->
+    <div class="v-empty lg">
+      <strong class="v-empty-title">没有匹配「{channelQuery}」的频道</strong>
+      <span class="v-empty-sub">换个关键词，或者清掉筛选看全部 {channels.length} 个频道。</span>
+      <div class="v-empty-ops"><button class="v-btn" onclick={() => (channelQuery = '')}>清除筛选</button></div>
+    </div>
   {:else}
     <div class="epg-body">
       <div class="sidebar" style="width:{CHANNEL_W}px">
@@ -682,7 +691,7 @@
             {@const ch = rowData.ch}
             {@const cur = currentByChannel.get(ch.id)}
             <button
-              class="channel"
+              class="channel v-row"
               class:active={selected?.channel_id === ch.id}
               style="top:{AXIS_H + rowData.row * ROW_H}px; height:{ROW_H}px"
               title={cur ? `${ch.name} · 正在播：${cur.title}` : `${ch.name} · 点一下看正在播的节目`}
@@ -734,22 +743,15 @@
           {/each}
 
           {#if isToday && nowX >= 0 && nowX <= GRID_W}
-            <div class="now-line" style="left:{nowX}px; top:{AXIS_H}px; height:{shownChannels.length * ROW_H}px">
-              <span class="now-dot"></span>
-            </div>
+            <!-- 「现在」线只画当前虚拟窗口那段：整表 1.2 万像素高的竖线在滚动时要整段参与绘制，
+                 而实际可见的只有几百像素。圆点仍固定在时间轴下方（内容坐标），行为与之前一致。 -->
+            <div class="now-line" style="left:{nowX}px; top:{AXIS_H + first * ROW_H}px; height:{(last - first) * ROW_H}px"></div>
+            <span class="now-dot" style="left:{nowX - 3.5}px; top:{AXIS_H - 4}px" aria-hidden="true"></span>
           {/if}
         </div>
       </div>
 
     </div>
-
-    {#if shownChannels.length === 0 && channels.length > 0}
-      <div class="empty">
-        <strong>没有匹配「{channelQuery}」的频道</strong>
-        <span>换个关键词，或者清掉筛选看全部 {channels.length} 个频道。</span>
-        <div class="empty-actions"><button class="v-btn" onclick={() => (channelQuery = '')}>清除筛选</button></div>
-      </div>
-    {/if}
 
     {#if selected}
       {@const up = progressPct(selected)}
@@ -792,8 +794,10 @@
      切到 B 柔光 / C 浅色时节目单仍是黑底，和壳体的两套语言对不上。 */
   .epg { max-width: 1120px; }
   .tools { gap: 8px; flex-wrap: wrap; }
-  .v-btn.danger:not(:disabled) { color: var(--err-fg); border-color: var(--err-fg); }
-  .v-btn.danger:not(:disabled):hover { background: var(--danger); color: var(--text-on-accent); }
+  /* 工具条里的「清空节目单」是低频危险操作：常态描边红字、悬停才实底，
+     不能吃 shell 的 .v-btn.danger 实底（实底会把红字压在红底上变成一块无字红砖）。 */
+  .v-btn.danger:not(:disabled) { background: transparent; color: var(--err-fg); border-color: var(--err-fg); }
+  .v-btn.danger:not(:disabled):hover { background: var(--danger); border-color: var(--danger); color: var(--text-on-accent); }
   .clear-confirm { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
   .clear-confirm span { flex: 1; min-width: 0; }
   .day-nav { display: inline-flex; align-items: center; gap: 4px; }
@@ -802,16 +806,8 @@
     color: var(--text-1); font-size: var(--fs-12); white-space: nowrap;
   }
   .epg-bar { gap: 8px; align-items: center; }
-  .search-box {
-    display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; width: 220px;
-    border: 1px solid var(--btn-border); border-radius: 8px; background: var(--btn-bg); color: var(--text-2);
-  }
-  .search-box:focus-within { border-color: var(--accent); }
-  .ch-search {
-    flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
-    color: var(--text-1); font: inherit; font-size: var(--fs-12);
-  }
-  .ch-search::placeholder { color: var(--text-2); }
+  /* 筛选框走 shell 的 .v-field（容器描边 + 焦点环），这里只留宽度。 */
+  .search-box { width: 220px; }
   .qclear {
     flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
     background: var(--chip-bg); color: var(--text-2); font: inherit; font-size: var(--fs-12);
@@ -825,37 +821,15 @@
     border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg);
   }
   .import-url { display: flex; gap: 8px; align-items: center; }
-  .url-input {
-    flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 10px;
-    border: 1px solid var(--btn-border); border-radius: 8px; background: var(--bg-app);
-    color: var(--text-1); font: var(--fs-12) ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .url-input::placeholder { color: var(--text-2); }
-  .url-input:focus { outline: none; border-color: var(--accent); }
+  /* 地址框/粘贴框走 shell 的 .v-input（.mono / .area），这里只留弹性布局。 */
+  .url-input { flex: 1 1 auto; min-width: 0; }
   .file-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .import-paste { display: flex; gap: 10px; }
-  .import-panel textarea {
-    flex: 1; min-width: 0; min-height: 72px; resize: vertical; padding: 8px 10px;
-    border: 1px solid var(--btn-border); border-radius: 8px; background: var(--bg-app);
-    color: var(--text-1); font: var(--fs-11)/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .import-panel textarea::placeholder { color: var(--text-2); }
-  .import-panel textarea:focus { outline: none; border-color: var(--accent); }
+  .import-panel textarea { flex: 1; min-width: 0; }
   .import-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
   .import-hint { margin: 0; color: var(--text-2); font-size: var(--fs-11); line-height: 1.6; }
 
-  .empty {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    padding: 44px 20px 46px; text-align: center;
-    border: 1px dashed var(--card-border-strong); border-radius: 12px; background: var(--card-bg);
-  }
-  .empty-ico {
-    display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 10px;
-    border-radius: 12px; background: var(--chip-bg); color: var(--accent);
-  }
-  .empty strong { color: var(--text-1); font-size: var(--fs-14); font-weight: 600; }
-  .empty span { max-width: 460px; color: var(--text-2); font-size: var(--fs-12); line-height: 1.7; }
-  .empty-actions { display: flex; gap: 8px; margin-top: 12px; }
+  /* 空态卡与图标/标题/说明/操作行全部走 shell.css 的 .v-empty 家族，这里不再本地定义。 */
 
   .epg-body {
     position: relative;
@@ -889,10 +863,10 @@
     border: 0; border-bottom: 1px solid var(--divider); background: transparent;
     color: var(--text-2); font: inherit; text-align: left; cursor: pointer;
     white-space: nowrap; overflow: hidden;
-    border-left: 2px solid transparent;
   }
-  .channel:hover { background: var(--row-hover); color: var(--text-1); }
-  .channel.active { background: var(--surface-2); border-left-color: var(--accent); color: var(--text-1); }
+  /* 行派选中态走 shell 的 .v-row；这里只保留「选中/悬停时字色提亮」这一层。 */
+  .channel:hover { color: var(--text-1); }
+  .channel.active { color: var(--text-1); }
   .ch-name { font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; }
   .ch-now { font-size: var(--fs-11); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; }
 
@@ -903,7 +877,7 @@
     position: relative;
     min-width: 0;
   }
-  .grid-inner { position: relative; }
+  .grid-inner { position: relative; will-change: transform; }
   .axis {
     position: sticky; top: 0; z-index: 5;
     background: var(--bg-app);
@@ -923,7 +897,7 @@
     background: var(--chip-bg); color: var(--text-1);
     text-align: left; overflow: hidden; cursor: pointer;
     font: inherit;
-    transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
   }
   .programme:hover { border-color: var(--card-border-strong); background: var(--surface-3); }
   /* 「正在播」不再占一圈 accent 边（与焦点环打架，一屏看着全是框）：软底 + 左侧 3px 竖条，
@@ -936,7 +910,7 @@
   .arrow { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); color: var(--text-2); font-size: var(--fs-15); line-height: 1; }
   .arrow.pre { left: 3px; right: auto; }
   .now-line { position: absolute; width: 2px; margin-left: -1px; background: var(--accent); z-index: 4; pointer-events: none; }
-  .now-dot { position: absolute; top: -4px; left: -2.5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .now-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); z-index: 4; pointer-events: none; }
 
   .detail {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -973,21 +947,14 @@
   }
 
   /* ── 视觉打磨层：节目单容器深度、频道选中态与表单反馈 ── */
-  .epg-body, .import-panel, .detail, .empty {
+  .epg-body, .import-panel, .detail, .v-empty {
     box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
   }
   :global([data-theme="C"]) .epg-body,
   :global([data-theme="C"]) .import-panel,
   :global([data-theme="C"]) .detail,
-  :global([data-theme="C"]) .empty { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
-  .search-box, .url-input, .import-panel textarea {
-    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
-  }
-  .search-box:hover, .url-input:hover, .import-panel textarea:hover { border-color: var(--card-border-strong); }
-  .search-box:focus-within, .url-input:focus, .import-panel textarea:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
+  :global([data-theme="C"]) .v-empty { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  /* 输入框的 hover / focus 反馈由 shell 的 .v-input / .v-field 统一给出。 */
   .channel {
     transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
   }

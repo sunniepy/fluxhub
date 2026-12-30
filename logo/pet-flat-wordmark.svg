@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="200" viewBox="0 0 760 200" fill="none">
+  <svg x="20" y="20" width="160" height="160" viewBox="0 0 512 512">
+    <rect width="512" height="512" rx="108" fill="#0E1116"/>
+    <rect x="7" y="7" width="498" height="498" rx="101" fill="none" stroke="#1C2430" stroke-width="2"/>
+    <g stroke="#34D7C6" stroke-width="9" stroke-linecap="round">
+      <path d="M206 78 L206 96"/><path d="M188 70 L188 104"/>
+      <path d="M306 78 L306 96" opacity="0.55"/><path d="M324 70 L324 104" opacity="0.55"/>
+    </g>
+    <path d="M256 150 L256 106" stroke="#1DBFAF" stroke-width="14" stroke-linecap="round"/>
+    <circle cx="256" cy="96" r="21" fill="#FFC94D"/>
+    <circle cx="249" cy="89" r="6" fill="#FFF6D8"/>
+    <path d="M256 150 C 330 150 388 210 388 300 C 388 388 330 442 256 442 C 182 442 124 388 124 300 C 124 210 182 150 256 150 Z" fill="#34D7C6"/>
+    <path d="M136 344 C 168 402 220 428 256 428 C 292 428 344 402 376 344 C 360 400 316 436 256 436 C 196 436 152 400 136 344 Z" fill="#1DBFAF"/>
+    <circle cx="214" cy="300" r="25" fill="#0E1A24"/><circle cx="298" cy="300" r="25" fill="#0E1A24"/>
+    <circle cx="206" cy="289" r="8" fill="#FFFFFF"/><circle cx="290" cy="289" r="8" fill="#FFFFFF"/>
+    <path d="M229 360 Q256 382 283 360" stroke="#0E1A24" stroke-width="9" stroke-linecap="round" fill="none"/>
+    <circle cx="182" cy="356" r="13" fill="#FF9DB0"/><circle cx="330" cy="356" r="13" fill="#FF9DB0"/>
+    <circle cx="382" cy="388" r="60" fill="#0E1116"/><circle cx="382" cy="388" r="48" fill="#3B82F6"/>
+    <path d="M370 366 L370 410 L404 388 Z" fill="#FFFFFF"/>
+  </svg>
+  <text x="212" y="128" font-family="Segoe UI, Arial, sans-serif" font-size="82" font-weight="700" letter-spacing="-1">
+    <tspan fill="#EDEFF5">Flux</tspan><tspan fill="#34D7C6">Hub</tspan>
+  </text>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none"><rect x="8" y="8" width="496" height="496" rx="112" fill="#0B0F15"/>
+  <rect x="9" y="9" width="494" height="494" rx="111" stroke="rgba(66,133,244,.28)" stroke-width="2"/><defs>
+  <linearGradient id="main" x1="100" y1="100" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#5B9BFF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+  <linearGradient id="echo" x1="110" y1="110" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+    <stop stop-color="#8FB6FF"/><stop offset="1" stop-color="#4285F4"/>
+  </linearGradient>
+</defs>
+  <!-- H echo layer -->
+  <rect x="132" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="332" y="132" width="60" height="264" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <rect x="132" y="228" width="260" height="60" rx="30" fill="#8FB6FF" opacity=".85"/>
+  <!-- F front layer -->
+  <rect x="112" y="112" width="64" height="264" rx="32" fill="url(#main)"/>
+  <rect x="112" y="112" width="188" height="64" rx="32" fill="url(#main)"/>
+  <rect x="112" y="216" width="160" height="64" rx="32" fill="url(#main)"/>
+  <path d="M252 194 L320 256 L252 318 Z" fill="#E8EDF4"/></svg>

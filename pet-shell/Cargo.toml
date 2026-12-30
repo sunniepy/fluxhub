@@ -1,6 +1,6 @@
 [package]
 name = "fluxhub-pet"
-version = "0.6.101"
+version = "0.6.112"
 edition = "2021"
 description = "FluxHub desktop pet (standalone Tauri 2 shell)"
 

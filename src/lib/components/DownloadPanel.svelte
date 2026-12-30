@@ -335,7 +335,7 @@
   {/if}
 
   {#if err}
-    <div class="banner err" role="alert">
+    <div class="banner v-banner err flush" role="alert">
       <span class="msg">{err}</span>
       <button class="dl-x" aria-label="关闭错误提示" onclick={() => (err = '')} use:tip={{ text: '关闭错误提示', placement: 'bottom' }}><UiIcon name="close" size={13} /></button>
     </div>
@@ -435,11 +435,12 @@
   .dl-more summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-11); }
   .dl-more .dl-hint { margin-top: 4px; overflow: visible; white-space: normal; line-height: 1.6; }
   .dl-ok { margin: 0; color: var(--ok-fg); font-size: var(--fs-11); overflow-wrap: anywhere; }
+  /* 错误条：底色/语义字/左侧等级色条走 shell 的 .v-banner，这里只保留「消息 + 关闭」横排。 */
   .banner {
+    margin: 0;
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 5px 8px; border-radius: 7px; font-size: var(--fs-11);
   }
-  .banner.err { background: var(--err-soft); color: var(--err-fg); }
   .banner .msg { min-width: 0; overflow-wrap: anywhere; }
   .dl-x {
     flex: none; border: 0; background: transparent; color: inherit; cursor: pointer;
@@ -512,6 +513,5 @@
     transition: opacity 140ms var(--ease), background-color 140ms var(--ease);
   }
   .dl-x:hover { background: var(--surface-2); }
-  .banner.err { box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
-  :global([data-theme="C"]) .banner.err { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
+  /* 投影已由 shell 的 .v-banner（含浅色主题分档）统一给出。 */
 </style>

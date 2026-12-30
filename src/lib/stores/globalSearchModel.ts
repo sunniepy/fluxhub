@@ -10,6 +10,7 @@ export type GlobalKind =
   | 'view'
   | 'playlist'
   | 'favorite'
+  | 'library'
   | 'epg'
   | 'vod'
   | 'history'
@@ -23,6 +24,7 @@ export type GlobalAction =
   | { type: 'settings'; groupId: string }
   | { type: 'playlist'; query: string }
   | { type: 'favorite'; url: string; title: string }
+  | { type: 'library'; id: string; name: string }
   | { type: 'market'; query: string }
   | { type: 'epg'; channelId: string; startMs?: number }
   | { type: 'source' }
@@ -62,13 +64,14 @@ export const KIND_META: Record<GlobalKind, { label: string; order: number }> = {
   view: { label: '视图', order: 0 },
   playlist: { label: '播放列表', order: 1 },
   favorite: { label: '收藏', order: 2 },
-  epg: { label: '节目单', order: 3 },
-  vod: { label: '点播', order: 4 },
-  history: { label: '观看记录', order: 5 },
-  plugin: { label: '插件', order: 6 },
-  setting: { label: '设置', order: 7 },
-  source: { label: '直播源', order: 8 },
-  book: { label: '阅读', order: 9 },
+  library: { label: '我的播放列表', order: 3 },
+  epg: { label: '节目单', order: 4 },
+  vod: { label: '点播', order: 5 },
+  history: { label: '观看记录', order: 6 },
+  plugin: { label: '插件', order: 7 },
+  setting: { label: '设置', order: 8 },
+  source: { label: '直播源', order: 9 },
+  book: { label: '阅读', order: 10 },
 };
 
 export const KIND_ORDER: GlobalKind[] = (Object.keys(KIND_META) as GlobalKind[]).sort(
@@ -121,6 +124,32 @@ export const SETTINGS_SEARCH_INDEX: SettingsSearchSeed[] = [
 /** 统一生成小写检索串。 */
 export function entrySearch(...parts: Array<string | null | undefined>): string {
   return parts.filter((x): x is string => !!x).join(' ').toLowerCase();
+}
+
+/** 「我的播放列表」来源库条目的最小事实（由调用方从 playlistLibrary 映射）。 */
+export interface LibrarySeed {
+  id: string;
+  name: string;
+  /** 类型人话（M3U 文件 / 本地目录 / 订阅地址）。 */
+  kindLabel: string;
+  source: string;
+  count: number | null;
+  failed: boolean;
+}
+
+/**
+ * 来源库搜索条目：点结果等于在面板里打开该来源（不是按标题过滤频道），
+ * 所以 action 带 id + 名称，由播放列表视图消费 globalJump 后重新读取来源。
+ */
+export function libraryEntries(seeds: LibrarySeed[]): GlobalEntry[] {
+  return seeds.map((s) => ({
+    key: `lib:${s.id}`,
+    kind: 'library',
+    title: s.name,
+    subtitle: `我的播放列表 · ${s.kindLabel}${s.failed ? ' · 源不可用' : s.count !== null ? ` · ${s.count} 条` : ''} · ${s.source}`,
+    search: entrySearch(s.name, s.source, s.kindLabel, '我的播放列表 来源库 播放列表'),
+    action: { type: 'library', id: s.id, name: s.name } satisfies GlobalAction,
+  }));
 }
 
 function tokenize(raw: string): string[] {

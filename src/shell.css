@@ -374,6 +374,158 @@ small { font-size: var(--fs-11); }
 .v-btn.on { border-color: transparent; background: var(--accent-soft); color: var(--text-1); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-edge); }
 /* 悬停时不要叠出「accent 外环 + inset accent 内环」双环：`.on` 的边保持透明，只让内环说话。 */
 .v-btn.on:hover:not(:disabled) { border-color: transparent; }
+/* 破坏性操作（清空/回滚/删除确认）：实底 danger + 白字。悬停只提亮、不换色——
+   换色会让「危险」在悬停时变成另一个语义。 */
+.v-btn.danger { background: var(--danger); border-color: var(--danger); color: var(--text-on-accent); }
+.v-btn.danger:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); filter: brightness(1.08); }
+/* 主操作大按钮（详情抽屉 / 空态卡里的「播放、导入」）：可撑满可用宽度、字号升一档。
+   高度跟 --ctl-h 走而不是写死 px，触控形态下自动长到手指能点。 */
+.v-btn.big { flex: 1 1 auto; min-height: calc(var(--ctl-h) + 8px); padding: 0 14px; font-size: var(--fs-14); font-weight: 600; }
+
+/* 分段控件（页签切换）：一个容器内嵌一组按钮。
+   之前每个视图各写一套容器底色（surface-1 / surface-2 / bg-app）和三种选中态
+   （强调软底+内环 / card-bg+阴影 / accent 实底），同一壳里点「分段」长得都不一样。
+   统一为「强调软底 + 内侧 1px 环」：实底 accent 只留给主操作按钮。 */
+.v-seg {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.v-seg > .v-btn {
+  min-height: var(--ctl-h);
+  padding: 0 14px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+}
+.v-seg > .v-btn.sm { min-height: var(--ctl-h-sm); padding: 0 10px; }
+/* 三条都要显式写：全局 .v-btn 的 hover / .on 各带 2–3 个伪类，权重高于容器后代选择器，
+   不写就会被「描边变 accent + surface-2 底」的通用悬停盖掉。 */
+.v-seg > .v-btn:hover:not(:disabled):not(.on) {
+  border-color: transparent;
+  background: var(--chip-bg);
+  color: var(--text-1);
+}
+.v-seg > .v-btn.on {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--text-1);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent-edge);
+}
+
+/* 筛选胶囊（分类 / 分组 / 设置分区）：可点但只切换条件，不执行动作。
+   与 .v-pill 的区别是 pill 只读展示；与 .v-btn 的区别是 chip 不承担「提交」。 */
+.v-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  /* 可点目标跟 --ctl-h-sm 走：桌面 28，触控形态自动长到 40/44。 */
+  min-height: var(--ctl-h-sm);
+  border: 1px solid var(--btn-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  padding: 3px 12px;
+  font: inherit;
+  font-size: var(--fs-12);
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.v-chip:hover { border-color: var(--card-border-strong); color: var(--text-1); }
+.v-chip.on { background: var(--accent-soft); border-color: var(--accent-edge); color: var(--text-1); font-weight: 600; }
+
+/* ── 6.6 只读标签（.v-tag）：状态 / 键名 / 计数 ────────────────────────────
+ * 之前同屏并存三种形状：方角 4–6px（键名、行内提示）、全圆 999（状态、计数）、
+ * 无底无框纯字（信任度）。同一个「ok」在两处长得不一样。
+ * 基准取方角 + 细描边（行内最不抢眼），四个修饰：
+ *   .pill    全圆 + 软底      —— 状态、计数
+ *   .outline 只描边不填底      —— 等级（信任度）这类「程度」表达
+ *   .bare    无框无内距        —— 行尾纯字标注
+ *   .num     等宽数字          —— 计数
+ * 语义只动字与边，不新增颜色值。
+ * 基色用 --text-3 不是随手取的：三主题下它压在 surface-1/2 上实测 4.56–4.59:1，
+ * 刚好越过 11px 小字的 4.5:1 门槛；再往 --text-2 走会让「键名」类标签抢正文视线。 */
+.v-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--btn-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-11);
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.v-tag.num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.v-tag.pill {
+  padding: 1px 7px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--chip-bg);
+  color: var(--text-2);
+}
+.v-tag.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok-fg); }
+.v-tag.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-fg); }
+.v-tag.err { background: var(--err-soft); border-color: transparent; color: var(--err-fg); }
+/* 强调态（「有更新」「本次导入」）：accent 作 11px 字压 accent-soft 不到 4.5:1，
+   强调交给底与字重、字退回 text-1——与 .v-btn.on / .v-seg 选中同一口径。 */
+.v-tag.accent { background: var(--accent-soft); border-color: transparent; color: var(--text-1); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent-edge); }
+.v-tag.muted { background: transparent; border-color: transparent; color: var(--text-2); }
+/* 只描边不填底，且必须排在上面几条语义之后：同权重、靠后者覆盖 soft 底。
+   配合 .pill 用（胶囊描边），单独用就是方角描边标签。 */
+.v-tag.outline { background: transparent; border-color: currentColor; }
+/* 可点标签（如源管理的告警胶囊）：视觉仍是 17px 的小标签，命中区用伪元素纵向扩到
+   --ctl-h（桌面 32 / 触控 44–48）。不靠放大字号凑 44——放大就成了按钮，标签语义会被读错；
+   也不横向扩张，避免盖住紧邻的控件。 */
+.v-tag.tap { position: relative; cursor: pointer; }
+.v-tag.tap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: var(--ctl-h);
+  transform: translateY(-50%);
+  border-radius: inherit;
+}
+
+/* ── 6.7 列表行（.v-row）与可选卡片（.v-tile）────────────────────────────
+ * 两派语义不同，刻意不合并：
+ *   行派  频道行、播放列表行 —— 「当前项」用灰底 + 左侧 3px 强调条，
+ *         不画整圈描边（一行一条整边会读成表格）；
+ *   卡片派 分集、来源卡 —— 本身是可点的卡片，选中用软底 + 强调描边。
+ * 统一的只是悬停底色与焦点环：同屏不能出现两种悬停反馈。 */
+.v-row {
+  border-left: 3px solid transparent;
+  background: transparent;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+}
+.v-row:hover { background: var(--row-hover); }
+/* `.active` 是节目单频道列的历史类名：与 `.on` 等价，避免为了统一去改它的标记。 */
+.v-row.on, .v-row.active { background: var(--surface-2); border-left-color: var(--accent); }
+.v-row:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+
+.v-tile {
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+.v-tile:hover { border-color: var(--card-border-strong); }
+.v-tile.on { background: var(--accent-soft); border-color: var(--accent-edge); }
+/* 卡片派沿用行派的内嵌焦点环：卡片排在网格里，外扩 3px offset 会被相邻卡片压住。 */
+.v-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+/* 嵌在已经是卡片/面板里的条目（片库列表）：不要再垫一层底，只留描边与选中态。 */
+.v-tile.plain { background: transparent; }
 
 /* 提示条：与时间轴同一套（card 底 + 语义软色） */
 .v-banner {
@@ -396,10 +548,20 @@ small { font-size: var(--fs-11); }
 .v-banner.err {
   border-left: 3px solid currentColor;
 }
+/* 贴在 flex/gap 容器（抽屉里的通知列、视图顶部的提示堆）中时不要再叠 10px 下边距：
+   否则容器 gap 与条本身外边距相加，两条通知之间会空出一大块。 */
+.v-banner.flush { margin: 0; }
 
 /* 空态卡（列表/抽屉/面板没有内容时）：虚线描边 + 软底 + 居中说明。
-   以前每个视图各写一套 margin/边框/字号，这里收成一套；视图只补上下文文案。 */
+   以前每个视图各写一套 margin/边框/字号，这里收成一套；视图只补上下文文案。
+   内容排布也上收到这里（纵向居中 + 8px 间距），视图只挂组合子类：
+   .v-empty-ico（图标块）/ .v-empty-title（标题）/ .v-empty-sub（说明）/ .v-empty-ops（操作行）。 */
 .v-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   margin: 10px 4px;
   padding: 18px 14px;
   border: 1px dashed var(--card-border);
@@ -410,6 +572,49 @@ small { font-size: var(--fs-11); }
   line-height: 1.7;
   text-align: center;
   overflow-wrap: anywhere;
+}
+/* 整块替换型空态（节目单这类「整个区域没有内容」）：留白更足、圆角与容器卡一致。 */
+.v-empty.lg { padding: 40px 20px; border-radius: var(--radius-md); }
+/* 列表内空态：撑满滚动容器的高度、去掉外边距，让「没有内容」在整块区域里居中。 */
+.v-empty.fill { min-height: 100%; margin: 0; padding: 24px 16px; }
+.v-empty-ico {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--chip-bg);
+  color: var(--accent);
+}
+.v-empty-title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.v-empty-sub {
+  margin: 0;
+  max-width: 520px;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  line-height: 1.65;
+}
+.v-empty-ops {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+/* 行内空态说明（详情抽屉「暂无配置项」/ 列表子区域的一行占位）：
+   不画卡——只做一句辅助文字，避免半个抽屉被虚线框吃掉。 */
+.v-empty-inline {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  line-height: 1.6;
 }
 
 /* 原生下拉在本套 WebView 下要显式 appearance:none 才肯吃背景色（否则深色主题白底） */
@@ -429,6 +634,72 @@ small { font-size: var(--fs-11); }
   background-size: 5px 5px, 5px 5px;
   background-repeat: no-repeat;
 }
+
+/* ── 6.5 输入控件（input / textarea / 带图标或清除键的复合框）────────────────
+ * 与 .v-select 同一套底/边/圆角/焦点环。之前每个视图各写一套：底色在
+ * surface-2 / bg-app / btn-bg 三种里随机、圆角 7 和 8 混用、焦点态有的只有描边
+ * 有的加 3px 环——同一屏里两个输入框看起来不是一个控件库的。
+ * 两种形态：
+ *   .v-input   裸 input / textarea（.v-input.area 多行、.v-input.mono 等宽）
+ *   .v-field   带图标/清除键的复合框：边框在容器上，内部 input 去掉自身描边，
+ *              焦点态用 :focus-within 落在容器上，图标也跟着高亮。 */
+.v-input {
+  box-sizing: border-box;
+  min-height: var(--ctl-h);
+  padding: 0 10px;
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background: var(--btn-bg);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-12);
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.v-input::placeholder { color: var(--text-2); }
+.v-input:hover:not(:disabled) { border-color: var(--card-border-strong); }
+.v-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.v-input:disabled { border-color: var(--divider); color: var(--text-3); cursor: not-allowed; }
+/* 地址 / JSON / XML 这类「逐字符看」的输入：等宽字（与 .v-hud 同一套等宽栈）。 */
+.v-input.mono { font: var(--fs-12) ui-monospace, SFMono-Regular, Menlo, monospace; }
+.v-input.area {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.v-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--ctl-h);
+  padding: 0 9px;
+  border: 1px solid var(--btn-border);
+  border-radius: 8px;
+  background: var(--btn-bg);
+  color: var(--text-2);
+  transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+}
+.v-field:hover { border-color: var(--card-border-strong); }
+.v-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.v-field > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-12);
+}
+.v-field > input::placeholder { color: var(--text-2); }
+
+/* 原生控件（时间/日期弹层、下拉列表、滚动条）跟随主题明暗：
+   浅色主题里弹出一块深色气泡，是这套壳最刺眼的「不是同一个应用」瞬间。 */
+.v-input, .v-select { color-scheme: dark; }
+[data-theme="C"] .v-input, [data-theme="C"] .v-select { color-scheme: light; }
 
 /* ── 7. 触控目标（§679–681 / §686：平板竖屏与横屏 ≥44，手机 ≥48；桌面保持 32）──
  * 用令牌 --ctl-h / --ctl-h-sm 表达「控件定高」：桌面 32/28 更紧凑，一旦进入

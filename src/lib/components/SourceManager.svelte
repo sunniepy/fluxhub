@@ -265,7 +265,7 @@
     </div>
     <div class="v-hud src-hud">
       {#if badge.count > 0}
-        <button class="badge danger" onclick={() => void doAck()} title={alertDetail(badge.level)}>
+        <button class="badge v-tag pill err tap" onclick={() => void doAck()} title={alertDetail(badge.level)}>
           <span class="badge-dot" aria-hidden="true"></span>
           {alertText(badge.level)} · {badge.count} 源（点击确认）
         </button>
@@ -278,7 +278,7 @@
       <span class="v-pill" class:ok={$sourceConfig.sources.length > 0}>
         已配置 {enabledSources} 源 · 候选 {$sourceCandidates.length}
       </span>
-      <button class="btn ghost" aria-expanded={showHelp} aria-controls="source-help" onclick={() => (showHelp = !showHelp)}>说明</button>
+      <button class="v-btn ghost" aria-expanded={showHelp} aria-controls="source-help" onclick={() => (showHelp = !showHelp)}>说明</button>
     </div>
     {#if showHelp}
       <div class="info-backdrop" onclick={() => (showHelp = false)} role="presentation"></div>
@@ -294,23 +294,23 @@
           <dt>编辑映射</dt><dd>按频道 key 重放人工编辑：隐藏 / 改名 / 改组 / 置顶。key 取自最近一次刷新的列表，改动在下次「刷新并发布」时生效。</dd>
           <dt>刷新报告</dt><dd>验效通过/探测数、内容拒收、冻结、跳过、单源频道与耗时均为诊断真值；失败源可展开查看，回滚会用上次好快照覆盖当前列表。</dd>
         </dl>
-        <div class="info-acts"><button class="btn" onclick={() => (showHelp = false)}>知道了</button></div>
+        <div class="info-acts"><button class="v-btn" onclick={() => (showHelp = false)}>知道了</button></div>
       </div>
     {/if}
   </header>
 
   {#if $sourceRuntime.error}
-    <div class="bar err" role="alert">{ $sourceRuntime.error }</div>
+    <div class="v-banner err flush" role="alert">{ $sourceRuntime.error }</div>
   {/if}
   {#if notice}
-    <div class="bar {noticeKind}" role="status">{notice}</div>
+    <div class="v-banner {noticeKind} flush" role="status">{notice}</div>
   {/if}
 
   {#if $sourcePendingNotice}
-    <div class="bar warn" role="alertdialog" aria-label="上次更新未完成">
+    <div class="v-banner warn flush" role="alertdialog" aria-label="上次更新未完成">
       上次更新未完成（可能进程异常退出）。
-      <button class="btn danger" disabled={busy} onclick={() => void askRollback()}>回滚到上次好列表</button>
-      <button class="btn ghost" disabled={noticeBusy} onclick={() => void doDismissPending()}>忽略</button>
+      <button class="v-btn danger" disabled={busy} onclick={() => void askRollback()}>回滚到上次好列表</button>
+      <button class="v-btn ghost" disabled={noticeBusy} onclick={() => void doDismissPending()}>忽略</button>
     </div>
   {/if}
 
@@ -319,19 +319,20 @@
     <div class="panel">
       <h4>发现源（8 类输入格式）</h4>
       <div class="addrow">
-        <select bind:value={kind} aria-label="源类型">
+        <select class="v-select" bind:value={kind} aria-label="源类型">
           {#each DISCOVERY_KINDS as k (k.kind)}
             <option value={k.kind}>{k.label}</option>
           {/each}
         </select>
         <input
+          class="v-input"
           type="url"
           placeholder="https://example.com/list.m3u"
           bind:value={urlInput}
           onkeydown={(e) => { if (e.key === 'Enter') addDiscovery(); }}
           aria-label="发现源地址"
         />
-        <button class="btn" onclick={addDiscovery}>添加</button>
+        <button class="v-btn" onclick={addDiscovery}>添加</button>
       </div>
       {#if $sourceConfig.discovery.length === 0}
         <p class="hint">还没有发现源。添加订阅地址后点击「发现源」。</p>
@@ -341,10 +342,10 @@
             <li>
               <label class="chk">
                 <input type="checkbox" checked={d.enabled} onchange={() => toggleDiscoveryEnabled(d.id)} />
-                <span class="tag">{d.kind}</span>
+                <span class="v-tag">{d.kind}</span>
                 <span class="url" title={d.url}>{d.url}</span>
               </label>
-              <button class="btn ghost" onclick={() => { removeDiscoveryEntry(d.id); void flushSourceConfig(); }}>删除</button>
+              <button class="v-btn ghost" onclick={() => { removeDiscoveryEntry(d.id); void flushSourceConfig(); }}>删除</button>
             </li>
           {/each}
         </ul>
@@ -357,9 +358,9 @@
         <ul class="rows">
           {#each $sourceConfig.sources as s (s.id)}
             <li>
-              <span class="tag">{s.kind}</span>
+              <span class="v-tag">{s.kind}</span>
               <span class="url" title={s.url}>{s.url}</span>
-              <button class="btn ghost" onclick={() => { removeSourceEntry(s.id); void flushSourceConfig(); }}>移除</button>
+              <button class="v-btn ghost" onclick={() => { removeSourceEntry(s.id); void flushSourceConfig(); }}>移除</button>
             </li>
           {/each}
         </ul>
@@ -383,6 +384,7 @@
         <label class="field">
           <span>TTL（小时）</span>
           <input
+            class="v-input"
             type="number"
             min="1"
             max="168"
@@ -420,24 +422,24 @@
       </div>
 
       <div class="actions">
-        <button class="btn primary" disabled={busy} aria-busy={busy} onclick={() => void doDiscover()}>
+        <button class="v-btn primary" disabled={busy} aria-busy={busy} onclick={() => void doDiscover()}>
           {phase === 'discovering' ? '发现中…' : '发现源'}
         </button>
         {#if confirmingRefresh}
           <span class="confirm" role="alertdialog" aria-label="刷新确认" bind:this={refreshConfirmEl}>
             将覆盖当前播放列表（{enabledSources} 个已确认源{selectedCount > 0 ? `，勾选 ${selectedCount} 个候选` : ''}）。
-            <button class="btn danger" disabled={busy} onclick={() => void doRefresh()}>确认刷新</button>
-            <button class="btn ghost" data-confirm-cancel onclick={() => (confirmingRefresh = false)}>取消</button>
+            <button class="v-btn danger" disabled={busy} onclick={() => void doRefresh()}>确认刷新</button>
+            <button class="v-btn ghost" data-confirm-cancel onclick={() => (confirmingRefresh = false)}>取消</button>
           </span>
         {:else}
-          <button class="btn" disabled={busy} aria-busy={busy} onclick={() => void askRefresh()}>刷新并发布…</button>
+          <button class="v-btn" disabled={busy} aria-busy={busy} onclick={() => void askRefresh()}>刷新并发布…</button>
         {/if}
         {#if phase === 'refreshing' || $sourceRuntime.paused}
-          <button class="btn ghost" disabled={pausing} onclick={() => void doPause()}>
+          <button class="v-btn ghost" disabled={pausing} onclick={() => void doPause()}>
             {$sourceRuntime.paused ? '继续' : '暂停'}
           </button>
         {/if}
-        <button class="btn ghost" onclick={() => { resetSourceRuntime(); say('已重置界面状态（配置与列表未动）'); }}>
+        <button class="v-btn ghost" onclick={() => { resetSourceRuntime(); say('已重置界面状态（配置与列表未动）'); }}>
           重置界面
         </button>
       </div>
@@ -462,10 +464,10 @@
             <li>
               <label class="chk">
                 <input type="checkbox" checked={$sourceSelected.has(c.url)} onchange={() => toggleSelect(c.url)} />
-                <span class="trust {c.trust}">{trustLabel(c.trust)}</span>
+                <span class="v-tag outline {c.trust === 'high' ? 'ok' : c.trust === 'medium' ? 'warn' : ''}">{trustLabel(c.trust)}</span>
                 <span class="url" title={c.url}>{c.url}</span>
               </label>
-              <button class="btn ghost" onclick={() => void dismissCandidate(c.url)} title="不再发现此源">移除</button>
+              <button class="v-btn ghost" onclick={() => void dismissCandidate(c.url)} title="不再发现此源">移除</button>
             </li>
           {/each}
         </ul>
@@ -484,12 +486,12 @@
               <span class="edit-name" title={e.key}>{channelEditLabel(e)}</span>
               <span class="edit-tags">
                 {#each channelEditTags(e) as tag}
-                  <span class="tag">{tag}</span>
+                  <span class="v-tag">{tag}</span>
                 {/each}
               </span>
               <span class="edit-ops">
-                <button class="btn ghost" onclick={() => startEdit(e.key)}>改</button>
-                <button class="btn ghost" onclick={() => doDeleteEdit(e.key)} title="移除此编辑项">删</button>
+                <button class="v-btn ghost" onclick={() => startEdit(e.key)}>改</button>
+                <button class="v-btn ghost" onclick={() => doDeleteEdit(e.key)} title="移除此编辑项">删</button>
               </span>
             </li>
           {/each}
@@ -500,6 +502,7 @@
         <label class="field">
           <span>频道 key {editingKey ? '（编辑中，只读）' : ''}</span>
           <input
+            class="v-input"
             bind:value={editKey}
             readonly={editingKey !== ''}
             list="source-channel-keys"
@@ -515,11 +518,11 @@
         <div class="edit-row">
           <label class="field">
             <span>改名</span>
-            <input bind:value={editRenamed} placeholder="留空则沿用原名" aria-label="改名" />
+            <input class="v-input" bind:value={editRenamed} placeholder="留空则沿用原名" aria-label="改名" />
           </label>
           <label class="field">
             <span>分组</span>
-            <input bind:value={editGroup} placeholder="留空则沿用原分组" aria-label="分组" />
+            <input class="v-input" bind:value={editGroup} placeholder="留空则沿用原分组" aria-label="分组" />
           </label>
         </div>
         <div class="edit-row flags">
@@ -527,9 +530,9 @@
           <label class="chk"><input type="checkbox" bind:checked={editPinned} /> 置顶（刷新后稳定排前）</label>
         </div>
         <div class="actions">
-          <button class="btn primary" onclick={commitEdit}>{editingKey ? '保存修改' : '添加编辑项'}</button>
+          <button class="v-btn primary" onclick={commitEdit}>{editingKey ? '保存修改' : '添加编辑项'}</button>
           {#if editingKey}
-            <button class="btn ghost" onclick={resetEdit}>取消编辑</button>
+            <button class="v-btn ghost" onclick={resetEdit}>取消编辑</button>
           {/if}
         </div>
       </div>
@@ -566,13 +569,13 @@
         {#if confirmingRollback}
           <span class="confirm" role="alertdialog" aria-label="回滚确认" bind:this={rollbackConfirmEl}>
             将用上次好快照覆盖当前列表。
-            <button class="btn danger" disabled={busy} onclick={() => void doRollback()}>确认回滚</button>
-            <button class="btn ghost" data-confirm-cancel onclick={() => (confirmingRollback = false)}>取消</button>
+            <button class="v-btn danger" disabled={busy} onclick={() => void doRollback()}>确认回滚</button>
+            <button class="v-btn ghost" data-confirm-cancel onclick={() => (confirmingRollback = false)}>取消</button>
           </span>
         {:else}
-          <button class="btn" disabled={busy} onclick={() => void askRollback()}>回滚</button>
+          <button class="v-btn" disabled={busy} onclick={() => void askRollback()}>回滚</button>
         {/if}
-        <button class="btn ghost" disabled={busy} onclick={() => void doRefresh()}>重试</button>
+        <button class="v-btn ghost" disabled={busy} onclick={() => void doRefresh()}>重试</button>
       </div>
     </div>
   {/if}
@@ -610,38 +613,26 @@
   .rep-meta .meta { display: block; margin-top: 4px; font-size: var(--fs-11); line-height: 1.6; }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); }
   .dot.ok { background: var(--ok-fg); }
-  .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; border: 1px solid var(--err-fg); background: var(--err-soft); color: var(--err-fg); font-size: var(--fs-12); padding: 4px 10px; cursor: pointer; }
+  /* 只读标签/信任度走 shell 的 .v-tag（base 方角描边 / .outline 语义描边）；
+     告警胶囊的命中区由 .v-tag.tap 纵向扩到 --ctl-h，本地不再重写 cursor。 */
   .badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--err-fg); }
-  /* 与 shell .v-banner 同一口径：软底 + 语义字 + 透明边（不再叠 1px 实边），字号走 12 档。 */
-  .bar { border: 1px solid transparent; border-radius: 8px; padding: 8px 12px; font-size: var(--fs-12); }
-  .bar.ok { background: var(--ok-soft); border-color: transparent; color: var(--ok-fg); }
-  .bar.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-fg); }
-  .bar.err { background: var(--err-soft); border-color: transparent; color: var(--err-fg); }
+  /* 提示条走 shell 的 .v-banner（软底 + 语义字 + 左侧 3px 等级色条），这里不再本地定义。 */
   /* 390 手宽容器的内宽只有 350：minmax 下限若写 360 会横向撑破一列，取 300 让窄屏单列、桌面仍 3 列。 */
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
   .panel { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .panel h4 { margin: 4px 0 0; font-size: var(--fs-13); color: var(--text-2); font-weight: 600; }
   .addrow { display: flex; gap: 6px; flex-wrap: wrap; }
-  .addrow select, .addrow input { background: var(--surface-2); color: var(--text-1); border: 1px solid var(--btn-border); border-radius: 8px; padding: 6px 8px; font-size: var(--fs-12); min-width: 0; }
+  /* 输入框/下拉走 shell 的 .v-input / .v-select，这里只留「占满剩余宽度」的布局。 */
   .addrow input { flex: 1 1 180px; }
   .hint { margin: 0; font-size: var(--fs-12); color: var(--text-3); }
   .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
   .rows li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; border-radius: 6px; background: var(--surface-2); font-size: var(--fs-12); }
   .chk { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; cursor: pointer; }
-  .tag { flex: none; font-size: var(--fs-11); color: var(--text-3); border: 1px solid var(--btn-border); border-radius: 4px; padding: 0 4px; }
   /* 长 URL 吃掉剩余宽度但允许省略号收缩，否则会把右侧「删除」挤成竖排两字。 */
   .url { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
-  .trust { flex: none; font-size: var(--fs-11); border-radius: 4px; padding: 1px 5px; border: 1px solid transparent; }
-  .trust.high { color: var(--ok-fg); border-color: var(--ok-fg); }
-  .trust.medium { color: var(--warn-fg); border-color: var(--warn-fg); }
-  .trust.low { color: var(--text-3); border-color: var(--btn-border); }
+  .trust { flex: none; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
   /* 与 shell .v-btn 对齐：定高 --ctl-h（桌面 32 / 触控 44–48）+ 12px 内距。 */
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--ctl-h); background: var(--surface-2); color: var(--text-1); border: 1px solid var(--btn-border); border-radius: 8px; padding: 0 12px; font: inherit; font-size: var(--fs-12); line-height: 1; white-space: nowrap; cursor: pointer; }
-  .btn.primary { background: var(--accent); color: var(--text-on-accent); border-color: transparent; }
-  .btn.danger { background: var(--danger); color: var(--text-on-accent); border-color: transparent; }
-  .btn.ghost { background: transparent; color: var(--text-2); }
-  .btn:disabled { opacity: .5; cursor: default; }
   .confirm { font-size: var(--fs-12); color: var(--warn-fg); display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .progress { display: flex; align-items: center; gap: 8px; font-size: var(--fs-12); color: var(--text-2); }
   .bar-track { flex: 1 1 auto; height: 6px; background: var(--track-bg); border-radius: 3px; overflow: hidden; }
@@ -650,10 +641,9 @@
   .edits .edit-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); }
   .edit-tags { display: inline-flex; gap: 4px; flex: none; }
   .edit-ops { display: inline-flex; gap: 4px; flex: none; }
-  .edit-ops .btn { padding: 2px 7px; }
+  .edit-ops .v-btn { padding: 2px 7px; }
   .edit-form { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--divider); padding-top: 8px; margin-top: 2px; }
   .field { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-11); color: var(--text-3); flex: 1 1 120px; min-width: 0; }
-  .field input { background: var(--surface-2); color: var(--text-1); border: 1px solid var(--btn-border); border-radius: 8px; padding: 6px 8px; font-size: var(--fs-12); min-width: 0; }
   .field input[readonly] { opacity: .65; }
   .startup-cfg { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
   .startup-cfg .chk { flex: 0 1 auto; }
@@ -682,25 +672,12 @@
   :global([data-theme="C"]) .panel,
   :global([data-theme="C"]) .report { box-shadow: 0 1px 2px rgba(11, 18, 32, .05); }
   .panel:hover { border-color: var(--card-border-strong); }
-  .addrow select, .addrow input, .field input {
-    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
-  }
-  .addrow select:hover, .addrow input:hover, .field input:hover { border-color: var(--card-border-strong); }
-  .addrow select:focus, .addrow input:focus, .field input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
-  }
   .rows li { transition: background-color 140ms var(--ease), box-shadow 140ms var(--ease); }
   .rows li:hover { box-shadow: inset 0 0 0 1px var(--card-border); }
-  .btn, .help-x, .badge {
+  .help-x, .badge {
     transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
   }
-  .btn:not(.primary):not(.danger):hover:not(:disabled) {
-    background: var(--surface-3);
-    border-color: var(--accent);
-  }
-  .btn.primary:hover:not(:disabled), .help-x:hover, .badge:hover {
+  .help-x:hover, .badge:hover {
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
 </style>

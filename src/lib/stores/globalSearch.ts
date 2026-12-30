@@ -14,9 +14,11 @@ import { pluginStore } from './pluginStore';
 import { vodBrowse, vodLibrary, vodSearch } from './vodStore';
 import { watchHistory } from './watchStore';
 import { bookProgressRecent } from './readingStore';
+import { playlistLibrary, libraryKindLabel } from './playlistLibrary';
 import { CATEGORIES } from './marketModel';
 import {
   entrySearch,
+  libraryEntries,
   SETTINGS_SEARCH_INDEX,
   type GlobalAction,
   type GlobalEntry,
@@ -134,6 +136,7 @@ export const globalSearchIndex = derived(
   [
     favorites,
     playlistSession,
+    playlistLibrary,
     sourceConfig,
     pluginStore,
     vodLibrary,
@@ -146,6 +149,7 @@ export const globalSearchIndex = derived(
   ([
     favs,
     session,
+    libs,
     srcCfg,
     plugins,
     vlib,
@@ -177,6 +181,20 @@ export const globalSearchIndex = derived(
         : [];
     }
     entries.push(...cachedPlaylistEntries);
+
+    // 我的播放列表（来源库）：点结果重新读取该来源，而不是按标题过滤频道
+    entries.push(
+      ...libraryEntries(
+        libs.map((e) => ({
+          id: e.id,
+          name: e.name,
+          kindLabel: libraryKindLabel(e.kind),
+          source: e.source,
+          count: e.lastCount,
+          failed: !!e.lastError,
+        })),
+      ),
+    );
 
     // 收藏
     for (const f of favs) {
@@ -312,6 +330,7 @@ export const globalSearchIndex = derived(
 /** 跨组件跳转通道：目标视图挂载（或已挂载）后消费一次。 */
 export type GlobalJump =
   | { seq: number; kind: 'playlist'; query: string; url?: string }
+  | { seq: number; kind: 'library'; id: string; name: string }
   | { seq: number; kind: 'market'; query: string }
   | { seq: number; kind: 'epg'; channelId: string; startMs?: number };
 
@@ -321,6 +340,7 @@ let jumpSeq = 0;
 export function requestGlobalJump(
   jump:
     | { kind: 'playlist'; query: string; url?: string }
+    | { kind: 'library'; id: string; name: string }
     | { kind: 'market'; query: string }
     | { kind: 'epg'; channelId: string; startMs?: number },
 ): void {

@@ -2,9 +2,9 @@
 
 > 扫描范围：前端视图与 stores（`src/`）、插件市场（`MarketView.svelte` / `marketModel.ts` / `marketSession.ts`）、桥接与设置同步、播放列表与收藏、Windows 主壳（`windows-shell/`：TTS、播报、AI、日志、下载）、桌宠壳（`pet-shell/`：IPC、离线 TTS、日志）、探针与构建脚本。
 >
-> 当前基线（2026-12-29，第二十一轮优化后）：`npm run check` 通过；`probe:playlist` ALL PASS；`probe:stores` 115 项 ALL PASS；`probe:pet` 27/27；`probe:win` 289/289；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
+> 当前基线（2026-12-30，R33 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 132 项 ALL PASS；`probe:pet` 27/27；`probe:win` 306/306；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
 >
-> 最近提交：`2e7b81d`；本清单「第二十一轮」对应改动仍在工作区，待提交推送。
+> 最近提交：`2e7b81d`；本清单后续各轮（含 R31–R33）对应改动仍在工作区，待提交推送。
 
 ## 一、已完成清单
 
@@ -427,4 +427,61 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
   - `npm run check` 全绿：`version check ... 0.6.98` → `tsc --noEmit` → `svelte-check found 0 errors and 8 warnings in 5 files` → `vite build` 通过。
   - `probe:win` **289 passed / 0 failed**、`probe:stores` **115 项 ALL PASS**、`probe:playlist` ALL PASS、`probe:sync` ALL PASS、`probe:pet` **27 passed / 0 failed**；README 基线同步加入 `svelte-check`。
   - 本轮仅前端类型/组件与工具链改动，**无 Rust 变更**；未改变功能语义，版本维持 **0.6.98**（不触发升版）。
+
+## 二十七、播放列表库面板操作闭环（2026-12-30，R31）
+
+- **问题（都是可达路径，不是理论风险）**
+  - 点「重命名」后按钮立刻被输入框替换，焦点没有任何落点 → 掉到 `body`；键盘用户必须从头 Tab 回来才能改名。
+  - 点「移除」把整行（含当前焦点按钮）从 DOM 删掉，焦点同样掉到 `body`；而移除只删记录，误点后没有反悔入口。
+  - 面板 20 条来源时打开不会定位「当前」条目，要自己滚；面板内按 Esc 不能收起（只有「收起」按钮）。
+- **动作**
+  - `playlistLibrary.ts`：新增纯函数 `restoreLibraryEntry(list, entry)`——按原 id / 时间戳放回（排序仍按最近打开，位置与移除前一致）；库满 20、同 id、同 `kind+source`、坏条目一律返回 `null` 且不改库。落盘入口 `undoRemoveFromLibrary(entry): boolean`。
+  - `PlaylistImport.svelte`：
+    - `startRename` 在 `tick()` 后聚焦并全选 `.lib-name-input`（不点输入框直接键入即可）；`cancelRename` / `commitRename` 结束把焦点交回该行「重命名」按钮。
+    - `removeLibrary` 先取相邻条目（下一条优先、末条取上一条），移除后焦点交相邻行主按钮，最后一条回落到「导入」按钮。
+    - 新增撤销条 `.lib-undo`（`role="status"`）：「已移除「X」（源文件未删除）」+「撤销」，`LIB_UNDO_MS = 6000` 自动收回；成功后提示「已恢复「X」…」并回焦恢复的行，失败（库满/来源重复）在面板错误条说明。
+    - `onLibraryKey` 接管面板内 Esc：先收「导入预览 / 导出确认」，再退出重命名，最后才收起面板（`stopPropagation`，不误伤其他抽屉）；行补 `data-lib-id`（按 dataset 比对，不把备份里的 id 拼进选择器），重命名/移除按钮补带条目名的 `aria-label`；组件卸载清理撤销定时器。
+    - 打开面板时 `scrollIntoView({ block: 'nearest' })` 定位「当前」条目。
+- **验证**
+  - `npm run check`：`version check 0.6.110` → `tsc --noEmit` → `svelte-check found 0 errors and 313 warnings` → `vite build` 通过。
+  - `probe:stores` 新增 5 项（恢复原槽位、拒绝重复 id/来源/坏条目、满库拒绝、落盘同步、重复撤销 false 且不改库）→ **129 项 ALL PASS**。
+  - `probe:win` 新增 R31 并同步 README 基线锁（303→304、124→129）→ **304 passed / 0 failed**；`probe:playlist` / `probe:sync` ALL PASS、`probe:pet` 27/27。
+  - `windows-shell` 全量 **413 passed / 0 failed / 15 ignored**（无 Rust 改动，回归确认 `include_str!` 文本断言未被前端改名影响）。
+  - 浏览器预览（vite dev，真实组件）实测：导入 `D:\demo.m3u` → 面板「移除」出现「已移除「demo.m3u」（源文件未删除）」+「撤销」→ 点撤销后提示「已恢复「demo.m3u」到我的播放列表（源文件未改动）」、计数 2→3、条目回到第一行；点「重命名」后不点输入框直接键入「测试改名」回车即保存；面板内 Esc 收起。
+  - 版本升到 **0.6.110**（`VERSION` 单源同步 10 处清单，`version:check` 通过）；按 0.6.110 重建前端（`npm run check` + `npm run build:pet`，避免 bundle 里 `__APP_VERSION__` 落后一版）后重打两个外壳：`fluxhub.exe`（19,365,888 B）与 `fluxhub-pet.exe`（10,308,096 B）覆盖安装到 `%LOCALAPPDATA%\Programs\FluxHub`，安装版 SHA256 与构建产物一致；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起（2600 / 42648 / 49776），停止宿主后残留 0。
+
+## 二十八、全局搜索覆盖「我的播放列表」来源库（2026-12-30，R32）
+
+- **缺口**：全局搜索覆盖视图 / 播放列表 / 收藏 / 节目单 / 点播 / 观看记录 / 插件 / 设置 / 直播源 / 阅读共 10 类，唯独漏了来源库——存了 20 个来源后想打开的旧来源，只能先进播放列表再展开面板逐个找；而收藏与播放列表频道都能直接搜到。
+- **动作**
+  - `globalSearchModel.ts`：`GlobalKind` 新增 `library`（`KIND_META` 标签「我的播放列表」，顺序插在「收藏」之后，其余分类顺延）；`GlobalAction` 新增 `{ type: 'library'; id; name }`；新增纯函数 `libraryEntries(seeds)`：key `lib:<id>`、副标题「我的播放列表 · 类型 · N 条 / 源不可用 · 来源」、检索串含名称 / 路径 / 订阅地址 / 类型与「来源库 · 播放列表」关键词，可在 node 侧单测。
+  - `globalSearch.ts`：索引并入 `playlistLibrary`（来源引用变化即重建，最多 20 条，成本可忽略），由 `libraryKindLabel` 映射类型；`GlobalJump` 与 `requestGlobalJump` 新增 `library` 分支。
+  - `App.svelte`：`executeGlobalAction` 新增 `case 'library'` → `requestGlobalJump({ kind:'library', id, name })` 后切播放列表；搜索面板说明与 Ctrl+K 提示补「我的播放列表」。
+  - `PlaylistImport.svelte`：消费 `library` 跳转——展开来源库并把该来源重新读取打开（面板在成功后按既有行为收起）；若当前工作台已来自它，则只展开面板、定位该行并提示「已定位当前来源「X」」，不重复读取（判断不看 `canReload`，浏览器预览态同样成立）。
+- **验证**
+  - `npm run check`：`version check 0.6.111` → `tsc --noEmit` → `svelte-check found 0 errors and 313 warnings` → `vite build` 通过。
+  - `probe:stores` 新增 3 项（来源库条目字段 / 动作 / 检索串、`KIND_ORDER` 11 类且 `library` 紧跟收藏、命中后独立成组）→ **132 项 ALL PASS**。
+  - `probe:win` 新增 R32 并同步 README 基线锁（304→305、129→132）→ **305 passed / 0 failed**；`probe:playlist` / `probe:sync` ALL PASS、`probe:pet` 27/27。
+  - 浏览器预览（vite dev，真实组件）实测：Ctrl+K 输入 `live` → 「我的播放列表」分组命中「live.m3u（我的播放列表 · 订阅地址 · 3 条）」→ 点击后切到播放列表并提示「已打开「live.m3u」：3 条」、加载 3 个频道、面板收起；再次点击同一结果时面板展开、live.m3u 行标「当前」并提示「已定位当前来源「live.m3u」」，频道未重新加载。
+  - 版本升到 **0.6.111**（`VERSION` 单源同步 10 处清单）；按 0.6.111 重建前端后重打两个外壳：`fluxhub.exe`（19,371,008 B）与 `fluxhub-pet.exe`（10,308,096 B）覆盖安装，安装版与构建产物 SHA256 一致；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起（47824 / 47804 / 5188），停止宿主后残留 0。
+
+## 二十九、EpgGrid 极端 fling 的每帧工作量收敛（2026-12-30，R33）
+
+- **背景**：第十二轮二维虚拟化后，常规纵向已达标，但「200 频道 / 2.5 秒扫完」这种极端 fling 仍偶发 48–215ms 长任务，当时列为后续优化项。本轮先把「卡不卡」变成可复现数字，再按实测逐项收敛。
+- **可复现基准（新增）**：`scripts/bench-epg-fling.mjs`（`npm run bench:epg`）——起 vite dev（127.0.0.1:5319）+ 无头 Edge（`--remote-debugging-port`），经 CDP 注入 200 频道 × 96 档（15 分钟/档，19,200 条）后直接驱动 `.grid-scroll` 的 scrollTop / scrollLeft，采集 rAF 帧间隔、`longtask`、DOM 增删量、常驻节目块，并按轮取中位数；`--trace` 输出 devtools.timeline 的累计/单次最长事件（Layerize / Paint / Layout / GC），`--profile` 输出 CPU 自耗时，`--check` 跑点击详情 / ←→ 切节目 / Esc / 频道筛选 / 回到现在 / 现在线的交互冒烟，`--shot` 存截图。
+- **定位**：同机 5 轮基线（极端纵向，2.5s / 200 行）——主线程任务合计 2217–2448ms（≈90–98% 占用），常驻节目块 **560**、每轮 DOM 增删 **7770 / 7602**；trace 里 `Layerize` 累计 **883–946ms**（单次最长 **40.2ms**）、`Paint` 410–478ms、`Layout` 331–348ms、`UpdateLayoutTree` 267–306ms，`MajorGC` 27–33ms × 2。即：每帧 ~30 个节目块增删把整张网格的合成层反复重建，长任务来自「图层重建大尖峰 + 节点分配触发的 MajorGC」。
+- **动作**
+  - **横向渲染缓冲减半**：`X_BUFFER = HOUR_W / 2`（±1h → ±0.5h），横向分桶 60px → **30px**；最坏情况仍有 1 个节目块（30px）的提前量，常驻节目块 560 → **504**，每轮增删 7770/7602 → **7030/6916**。
+  - **grid-inner 提为独立合成层**：`.grid-inner { will-change: transform }`。滚动改由合成器承担，主线程不再每帧重建图层树：`Layerize` 累计 883–946ms → **492ms**，单次最长 **40.2ms → 2.5ms**（大尖峰消失）。
+  - **「现在」竖线只画虚拟窗口**：原来是一条 `shownChannels.length * ROW_H`（1.2 万像素）高的绝对定位线，滚动时整段参与绘制；改为 `top = AXIS_H + first * ROW_H`、`height = (last - first) * ROW_H`，圆点拆成独立元素固定在时间轴下方（内容坐标，滚出视口即不可见，与旧行为一致）。视觉与交互不变。
+  - **失败过的两次尝试（已回滚，记录备查）**：给 `.programme` 加 `contain: layout paint` —— 每块多一层绘制包含，主线程任务 2360 → 2532–2647ms、帧率反降；节目块文字改用 `::before/::after` + `data-*` 属性（每块 1 个元素）—— 生成内容让样式重算变贵（样式 272 → 340–462ms），长任务 4 次/轮。两者都不如原写法，说明这里的瓶颈是「合成层 + 节点增删」而非元素个数。
+- **复测（同机同脚本 5 轮中位数）**
+  - 极端纵向 fling：帧数 231–285 → **313–374**（同等 2.5s 内单帧更便宜）；p50 10.1–12.1ms → **6.1–9.9ms**；p95 14.1–15.9ms → **14.4–17.1ms**；主线程任务合计 2360 → 2266ms；长任务 0–3 次（56–86ms）→ **0–1 次（64ms）**；`MajorGC` 27–33ms → 15.7–19.5ms。
+  - 常规纵向（5s / 200 行）：帧数 715–866 → **1626–1949**，p50 4.3–6.3ms → **1.6–1.8ms**，长任务 0–1 次。
+  - 极端横向（24h / 2.5s）：主线程任务合计 871–994ms → **734–854ms**（−12%），无长任务。
+  - 空闲基线保持 17.4–17.6ms（60Hz 无头窗口的正常值）；本轮 p50 受无头环境帧调度影响，跨版本只能连同「帧数 / 长任务 / trace 分解」一起读。
+  - 交互冒烟 `npm run bench:epg -- --check` **7/7 通过**：首屏渲染、点击详情、→ 切下一个节目、Esc 收起、频道筛选、回到现在、现在线高度受控。
+- **验证**：`npm run check` 通过（svelte-check 0 errors）；`probe:win` 新增 R33 并同步 README 基线锁（305→306）→ **306 passed / 0 failed**；`probe:stores` 132 项、`probe:playlist`、`probe:sync`、`probe:pet` 27/27 全通过；浏览器预览截图核对频道列、两行节目文字、当前节目高亮、时间轴与「现在」线渲染正常（`bench:epg -- --check` 亦覆盖首屏与交互）。
+- **版本与安装**：升到 **0.6.112**（`VERSION` 单源同步 10 处清单），`npm run check` 与 `build:pet` 通过后重打两个外壳：`fluxhub.exe`（19,365,888 B）与 `fluxhub-pet.exe` 覆盖安装，安装版与构建产物 SHA256 一致（`339AB5EC…C394` / `E167C463…DEE0`）；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起，停宿主后残留 0。
+
 

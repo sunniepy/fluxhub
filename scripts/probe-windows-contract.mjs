@@ -394,7 +394,7 @@ check('P3: favorites backup tools extracted into standalone component, README ba
     read('src/lib/stores/favoritesStore.ts').includes('export function favoritesImportNote(') &&
     playerView.includes('<FavoritesBackupTools />') &&
     read('README.md').includes('413 passed / 0 failed / 15 ignored') &&
-    read('README.md').includes('298 passed / 0 failed') &&
+    read('README.md').includes('306 passed / 0 failed') &&
     read('README.md').includes('probe-stores') &&
     read('README.md').includes('13 passed / 0 failed'),
   'P3：收藏备份工具条拆为 FavoritesBackupTools，导入提示文案抽到 favoritesStore；README 基线已同步当前实测值',
@@ -582,7 +582,7 @@ check('R8: settings left column group nav with scroll spy and compact collapse',
       sv.includes('@media (max-width: 1279px)') &&
       sv.includes('.settings-nav.open { display: flex; }') &&
       sv.includes('min-height: var(--ctl-h);') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
   'R8：设置页左栏分组导航（外观/播放/语音播报/桌宠/阅读/翻译与 AI/插件/存储与诊断）；点击跳转+滚动高亮+已改/命中计数；窄屏收起为可展开条；搜索过滤同步分组命中',
 );
@@ -610,7 +610,7 @@ check('R9: global left nav groups collapse, remember, and support group keyboard
       (app.match(/\{#each navGroupedAll as g \(g\.group\)\}/g) ?? []).length >= 2 &&
       app.includes('.rail-group-btn {') &&
       app.includes('.sheet-group {') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
   'R9：左导航分组可折叠（localStorage 记忆）；折叠组显示隐藏数量与当前视图标记；←/→ 折叠展开、PgUp/PgDn 按组跳、Home/End、方向键统一 roving；快捷键进折叠组自动展开；竖屏抽屉与手机底部「全部视图」使用同一分组数据（顶栏搜索已升级为全局搜索，不再过滤左栏）',
 );
@@ -632,7 +632,7 @@ check('R10: collapsed-group indicators, active-row modal scroll, reliable plugin
       app.includes("use:modalFocus={{ initial: '.sheet-row.active' }}") &&
       app.includes("drawer === 'nav' ? '.nav-drawer .drawer-row.active' : '.sheet .sheet-row.active'") &&
       app.includes('<kbd>PgUp</kbd><kbd>PgDn</kbd><span>换组</span>') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
   'R10：切视图收口全局搜索；折叠分组显示隐藏数量与当前视图标记；竖屏抽屉/手机全部视图按当前行落焦并滚入视野；goSettingsPlugins 手写 rAF 缓动滚动；状态栏补 ←/→ 与 PgUp/PgDn 提示',
 );
@@ -656,16 +656,16 @@ check('R11: EpgGrid renders visible rows and x-window only, batches scroll updat
       epg.includes('function onGridScroll(event: Event): void {') &&
       epg.includes('if (sidebarRowsEl) sidebarRowsEl.style.transform = `translateY(${-el.scrollTop}px)`;') &&
       epg.includes('const key = `${f}:${l}`;') &&
-      epg.includes('const bx = Math.floor(el.scrollLeft / 60);') &&
+      epg.includes('const bx = Math.floor(el.scrollLeft / 30);') &&
       epg.includes('onscroll={onGridScroll}') &&
       epg.includes('bind:clientWidth={viewportW}') &&
       epg.includes('<div class="sidebar-rows" bind:this={sidebarRowsEl}>') &&
       epg.includes('{#each visibleRows as rowData (rowData.ch.id)}') &&
       epg.includes('{#each rowData.programmes as cell (cell.k)}') &&
       epg.includes('.sidebar-rows { position: absolute; inset: 0; will-change: transform; }') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
-  'R11：节目单二维虚拟化（纵向可视行±3、横向视口±1h）；节目块几何/时间文案按频道预计算，行视图按「频道:绝对行号+横向窗口」缓存复用，纵向滚动只创建新进入行；滚动只在行窗口/60px 横向分桶变化时更新状态，左栏 transform 同步；当前节目预缓存 Map；模板不再逐行 find / 重复算几何/重复 fmt',
+  'R11：节目单二维虚拟化（纵向可视行±3、横向视口±缓冲）；节目块几何/时间文案按频道预计算，行视图按「频道:绝对行号+横向窗口」缓存复用，纵向滚动只创建新进入行；滚动只在行窗口/30px 横向分桶变化时更新状态，左栏 transform 同步；当前节目预缓存 Map；模板不再逐行 find / 重复算几何/重复 fmt',
 );
 
 // 全局搜索（第十三轮）：顶栏跨模块统一搜索 + 键盘/手机入口 + 深跳目标视图。
@@ -737,7 +737,7 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       epg.includes("if ($globalJump?.kind === 'epg') {") &&
       epg.includes("takeGlobalJump('epg')") &&
       epg.includes('if ($epgChannels.length && globalFocusSeq === 0) jumpNow();') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
   'R12：顶栏全局搜索覆盖 视图/播放列表/收藏/节目单/点播/观看记录/插件/设置/直播源/阅读；空白态显示最近搜索与范围计数，结果按分类分组+高亮；分类「显示全部/收起」（展开上限 100）与输入框 × 清空；↑↓/Home/End/Enter/Esc/Tab 与 combobox ARIA 完整；深跳设置分组/播放列表筛选/市场筛选/节目单定位/点播搜索/阅读进度；手机顶栏放大镜打开全屏搜索层；左导航不再被搜索过滤',
 );
@@ -2226,19 +2226,22 @@ check('ui polish: touch targets for seg/qclear/help-x/switch scale via --ctl-h a
   read('src/lib/components/ChronoRail.svelte').includes('@media (max-width: 1279px)') &&
   read('src/lib/components/ChronoRail.svelte').includes('.seg { height: calc(var(--ctl-h) - 6px); padding: 0 12px; }') &&
   read('src/lib/components/ChronoRail.svelte').includes('.help-x { width: var(--ctl-h); height: var(--ctl-h); }') &&
-  read('src/lib/components/MarketView.svelte').includes('.seg .v-btn { border-color: transparent; background: transparent; min-height: var(--ctl-h); padding-inline: 12px; }') &&
+  read('src/lib/components/MarketView.svelte').includes('class="v-seg" role="group"') &&
   read('src/lib/components/MarketView.svelte').includes('.switch { width: 44px; height: 26px; }') &&
   read('src/lib/components/MarketView.svelte').includes('.switch { width: 48px; height: 28px; }') &&
   read('src/lib/components/MarketView.svelte').includes('.qclear::after { content: \'\'; position: absolute; left: 50%; top: 50%; width: var(--ctl-h); height: var(--ctl-h);') &&
-  read('src/lib/components/SettingsView.svelte').includes('min-height: var(--ctl-h); padding: 4px 12px;') &&
+  read('src/lib/components/SettingsView.svelte').includes('class="focus-corner v-chip"') &&
   read('src/lib/components/SettingsView.svelte').includes('min-height: var(--ctl-h); padding: 4px 12px 4px 6px;') &&
   read('src/lib/components/SettingsView.svelte').includes('.switch i { width: 22px; height: 22px; }') &&
   read('src/lib/components/SettingsView.svelte').includes('.help-x { width: var(--ctl-h); height: var(--ctl-h); }') &&
   read('src/lib/components/EpgGrid.svelte').includes('.qclear::after { content: \'\'; position: absolute; left: 50%; top: 50%; width: var(--ctl-h); height: var(--ctl-h);') &&
   read('src/lib/components/SourceManager.svelte').includes('.help-x { width: var(--ctl-h); height: var(--ctl-h); }') &&
   read('src/lib/components/PlaylistImport.svelte').includes('.help-x { width: var(--ctl-h); height: var(--ctl-h); }') &&
-  read('src/lib/components/VodHub.svelte').includes('min-height: var(--ctl-h);') &&
-  read('src/lib/components/SubtitleDemo.svelte').includes('.seg .v-btn { border-color: transparent; background: transparent; min-height: var(--ctl-h); }'),
+  read('src/lib/components/VodHub.svelte').includes('class="v-seg" role="tablist"') &&
+  read('src/lib/components/SubtitleDemo.svelte').includes('class="v-seg" role="group"') &&
+  shellCss.includes('.v-seg > .v-btn {') &&
+  shellCss.includes('min-height: var(--ctl-h);') &&
+  shellCss.includes('min-height: var(--ctl-h-sm);'),
   'ChronoRail/MarketView/SettingsView/EpgGrid/SourceManager/PlaylistImport/VodHub/SubtitleDemo：44/48 触控目标（桌面不变）');
 
 // 0.6.96 同版本修正（WIDE_VIEWS 恢复平板分栏）：只保留自带第二栏/多列的 7 个宽视图，
@@ -2651,7 +2654,7 @@ check('R13: playlist library stores source refs (not channels), temp opt-out, re
       playlist.includes('openLibraryEntry(entry)') &&
       probe.includes("lib/stores/playlistLibrary") &&
       probe.includes('M.normalizeLibrary(') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
   'R13：playlistLibrary 存来源引用（m3u/local 路径、上限 20、去重排序、坏数据隔离、失效标记、重命名/移除只删记录）；PlaylistImport 默认保存 + 可取消勾选仅本次使用、拖入 File 仅本次提示、重启自动恢复最近一条、打开失败标「源不可用」不清当前列表、重新加载同步条数');
 
@@ -2697,7 +2700,7 @@ check('R14: playlist library supports URL subscriptions, sensitive-token opt-out
       net.includes('fn fetch_following_with<F>(') &&
       read('scripts/stores-probe.mjs').includes('isSensitivePlaylistUrl') &&
       read('scripts/stores-probe.mjs').includes('evicted') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
   'R14：PlaylistImport/playlistLibrary 支持订阅地址（url 类型、名称取路径末段、敏感 token 默认仅本次、当前项标记与刷新、20 上限淘汰提示）；windows-shell m3u_url_import 走 WinHTTP + 内核同一 m3u 解析；浏览器预览同形 mock');
 
@@ -2738,7 +2741,7 @@ check('R15: playlist library backup export/merge import and settings-backup meta
       probe.includes('M.mergeLibraryEntries(') &&
       probe.includes('M.importPlaylistLibrary(') &&
       probe.includes('M.buildLibraryBackup(') &&
-      read('README.md').includes('298 passed / 0 failed');
+      read('README.md').includes('306 passed / 0 failed');
   })(),
   'R15：playlistLibrary 备份/合并导入纯函数 + 落盘；PlaylistImport 面板导出/导入 fluxhub-playlists.json（256KB 限制、去重、不覆盖、不挤占）；settingsBackup 附带来源元数据且旧文件/坏字段兼容，SettingsView 确认后合并导入');
 
@@ -2768,14 +2771,14 @@ check('R16: playlist library backup export/restore confirmations and focus handl
       playlist.includes('bind:this={libImportBtn}') &&
       playlist.includes('bind:this={libToggleBtn}') &&
       playlist.includes('(libToggleBtn ?? helpBtn)?.focus()') &&
-      playlist.includes('<div class="banner ok" role="status">{notice}</div>') &&
+      playlist.includes('<div class="banner v-banner ok flush" role="status">{notice}</div>') &&
       playlist.includes('if (libExportConfirm || libReplaceConfirm) {') &&
       probe.includes('M.libraryExportNote(') &&
       probe.includes('M.libraryReplaceImpact(') &&
       probe.includes('M.libraryRestoreNote(') &&
       probe.includes('M.sensitiveLibraryCount(') &&
-      read('README.md').includes('298 passed / 0 failed') &&
-      read('README.md').includes('124 项 ALL PASS');
+      read('README.md').includes('306 passed / 0 failed') &&
+      read('README.md').includes('132 项 ALL PASS');
   })(),
   'R16：库备份导出前敏感确认（token 明文）、覆盖恢复二次确认与移除数提示、读取备份禁用面板、确认条焦点回归与通知 role=status；纯函数 + 探针锁定');
 
@@ -2925,5 +2928,226 @@ check('R25: mute/volume OSD states are not duplicated (text override + percent o
       playerView.includes("feedback(action, true, on ? '' : `音量 ${volumeShown}%`, on ? '静音' : '取消静音');");
   })(),
   'R25：静音回显不再「静音 / 静音」重复；取消静音改成说「取消静音」并回显音量；遥控调音量副行补 %，与控制条同一口径');
+
+check('R26: empty-state family + one-line notices are global (views keep only icons/actions)',
+  (() => {
+    const vod = stripCssComments(vodHubSvelte);
+    const epg = stripCssComments(read('src/lib/components/EpgGrid.svelte'));
+    const playlist = stripCssComments(playlistImport);
+    const market = stripCssComments(read('src/lib/components/MarketView.svelte'));
+    const settings = stripCssComments(settingsView);
+    const sources = stripCssComments(sourceManager);
+    const downloads = stripCssComments(read('src/lib/components/DownloadPanel.svelte'));
+    return shellCss.includes('.v-empty-ico {') &&
+      shellCss.includes('.v-empty-title {') &&
+      shellCss.includes('.v-empty-sub {') &&
+      shellCss.includes('.v-empty-ops {') &&
+      shellCss.includes('.v-empty-inline {') &&
+      shellCss.includes('.v-empty.fill {') &&
+      shellCss.includes('.v-banner.flush { margin: 0; }') &&
+      vod.includes('class="v-empty lg"') &&
+      vod.includes('class="v-empty-title"') &&
+      vod.includes('class="v-banner {notice.kind} flush"') &&
+      !vod.includes('.empty {') &&
+      !vod.includes('.bar.ok {') &&
+      epg.includes('class="v-empty lg"') &&
+      epg.includes('class="v-empty-ico"') &&
+      !epg.includes('.empty {') &&
+      !epg.includes('.empty-ico {') &&
+      playlist.includes('class="v-empty fill"') &&
+      playlist.includes('class="banner v-banner err stage-banner"') &&
+      !playlist.includes('.lib-empty {') &&
+      !playlist.includes('.banner.err {') &&
+      !playlist.includes('class="banner warn') &&
+      market.includes('class="v-empty-inline"') &&
+      !market.includes('.d-empty {') &&
+      settings.includes('class="v-empty-inline"') &&
+      !settings.includes('.plugins .empty') &&
+      sources.includes('class="v-banner {noticeKind} flush"') &&
+      !sources.includes('.bar.ok {') &&
+      downloads.includes('class="banner v-banner err flush"') &&
+      !downloads.includes('.banner.err {');
+  })(),
+  'R26：空态收成 shell 的 .v-empty 家族（卡面 lg/fill + 图标/标题/说明/操作行 + 一句话 .v-empty-inline），提示条统一 .v-banner（含 flush 边距修饰）；六个视图不再各写一套空态/提示条规则');
+
+check('R27: buttons and form controls come from .v-btn / .v-input / .v-field (no per-view copies)',
+  (() => {
+    const app = read('src/App.svelte');
+    const vod = stripCssComments(vodHubSvelte);
+    const epg = stripCssComments(read('src/lib/components/EpgGrid.svelte'));
+    const sources = stripCssComments(sourceManager);
+    const playlist = stripCssComments(playlistImport);
+    const settings = stripCssComments(settingsView);
+    const market = stripCssComments(read('src/lib/components/MarketView.svelte'));
+    return shellCss.includes('.v-btn.danger {') &&
+      shellCss.includes('.v-btn.big {') &&
+      shellCss.includes('.v-input {') &&
+      shellCss.includes('.v-input.mono {') &&
+      shellCss.includes('.v-input.area {') &&
+      shellCss.includes('.v-field {') &&
+      shellCss.includes('.v-field:focus-within {') &&
+      shellCss.includes('.v-input, .v-select { color-scheme: dark; }') &&
+      vod.includes('class="grow v-input"') &&
+      vod.includes('class="v-input area mono"') &&
+      !vod.includes('.btn {') &&
+      sources.includes('class="v-input"') &&
+      !sources.includes('.btn {') &&
+      epg.includes('class="search-box v-field"') &&
+      epg.includes('class="url-input v-input mono"') &&
+      !epg.includes('.ch-search') &&
+      app.includes('class="search v-field"') &&
+      settings.includes('class="search-box v-field"') &&
+      settings.includes('class="focus-corner v-chip"') &&
+      !settings.includes('.seg button {') &&
+      settings.includes('class="v-input area"') &&
+      market.includes('class="search-box v-field"') &&
+      playlist.includes('class="path v-input mono"') &&
+      !playlist.includes('.path::placeholder');
+  })(),
+  'R27：按钮家族（primary/ghost/danger/big/on）与输入控件（.v-input / .v-field / .mono / .area）统一在 shell.css；顶栏与六个视图不再各写一套描边、底色与焦点环，原生控件 color-scheme 跟随主题');
+
+check('R28: segmented control and filter chips come from .v-seg / .v-chip',
+  (() => {
+    const vod = stripCssComments(vodHubSvelte);
+    const market = stripCssComments(read('src/lib/components/MarketView.svelte'));
+    const subtitle = stripCssComments(read('src/lib/components/SubtitleDemo.svelte'));
+    return shellCss.includes('.v-seg {') &&
+      shellCss.includes('.v-seg > .v-btn {') &&
+      shellCss.includes('.v-seg > .v-btn.sm {') &&
+      shellCss.includes('.v-seg > .v-btn:hover:not(:disabled):not(.on) {') &&
+      shellCss.includes('.v-seg > .v-btn.on {') &&
+      shellCss.includes('.v-chip {') &&
+      shellCss.includes('.v-chip:hover {') &&
+      shellCss.includes('.v-chip.on {') &&
+      vod.includes('class="v-seg" role="tablist"') &&
+      vod.includes('class="v-chip" class:on={$vodBrowse.category') &&
+      !vod.includes('.seg-btn {') &&
+      !vod.includes('.chip {') &&
+      market.includes('class="v-seg" role="group"') &&
+      !market.includes('.seg {') &&
+      subtitle.includes('class="v-seg" role="group"') &&
+      !subtitle.includes('.seg {');
+  })(),
+  'R28：分段控件（页签）与筛选胶囊统一到 shell 的 .v-seg / .v-chip；容器底色与三种选中态不再各写一套（选中态统一为强调软底 + 内侧 1px 环，实底 accent 只留给主操作）');
+
+check('R29: read-only tags and list rows come from .v-tag / .v-row / .v-tile',
+  (() => {
+    const vod = stripCssComments(vodHubSvelte);
+    const market = stripCssComments(read('src/lib/components/MarketView.svelte'));
+    const sources = stripCssComments(sourceManager);
+    const settings = stripCssComments(settingsView);
+    const playlist = stripCssComments(playlistImport);
+    const epg = stripCssComments(read('src/lib/components/EpgGrid.svelte'));
+    const crash = stripCssComments(read('src/lib/components/CrashNotice.svelte'));
+    const subtitle = stripCssComments(read('src/lib/components/SubtitleDemo.svelte'));
+    return shellCss.includes('.v-tag {') &&
+      shellCss.includes('.v-tag.pill {') &&
+      shellCss.includes('.v-tag.outline {') &&
+      shellCss.includes('.v-tag.accent {') &&
+      shellCss.includes('.v-tag.muted {') &&
+      shellCss.includes('.v-tag.tap::after {') &&
+      shellCss.includes('.v-row {') &&
+      shellCss.includes('.v-row.on, .v-row.active {') &&
+      shellCss.includes('.v-tile {') &&
+      shellCss.includes('.v-tile.on {') &&
+      shellCss.includes('.v-tile.plain {') &&
+      shellCss.includes('.v-tile:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }') &&
+      market.includes('class="v-tag pill"') &&
+      market.includes('class="v-tag pill outline {ti.tone}"') &&
+      !market.includes('.trust.ok {') &&
+      sources.includes('class="v-tag"') &&
+      sources.includes('class="badge v-tag pill err tap"') &&
+      !sources.includes('.trust.high {') &&
+      settings.includes('class="badge v-tag pill num warn"') &&
+      playlist.includes('class="v-tag pill accent"') &&
+      playlist.includes('class="row v-row"') &&
+      epg.includes('class="channel v-row"') &&
+      vod.includes('class="ep v-tile"') &&
+      vod.includes('class="hist-row v-tile"') &&
+      !vod.includes('.ep.on {') &&
+      crash.includes('class="v-tag pill err"') &&
+      subtitle.includes('class="v-tag pill ok"');
+  })(),
+  'R29：只读标签统一 .v-tag（base 方角描边 / pill 胶囊软底 / outline 描边语义 / accent 强调 / num 等宽）；列表行按语义分两派——行派 .v-row（灰底 + 左侧 3px）、卡片派 .v-tile（软底 + 强调描边）；七个视图不再各写一套');
+
+check('R30: sub-24px text buttons get a vertical hit area extension',
+  (() => {
+    const playlist = stripCssComments(playlistImport);
+    return playlist.includes('.recent-clear::after {') &&
+      playlist.includes('height: var(--ctl-h-sm);') &&
+      playlist.includes('.recent-clear { position: relative; }');
+  })(),
+  'R30：播放列表「清空」这类 19px 次级文字按钮不改视觉尺寸，用 ::after 把命中区纵向扩到 --ctl-h-sm（与 .v-tag.tap / .qclear 同法），保证手指可点');
+
+check('R31: library panel closes on Escape, restores focus after rename/remove, and undoes a removal within 6s',
+  (() => {
+    const lib = read('src/lib/stores/playlistLibrary.ts');
+    const playlist = stripCssComments(playlistImport);
+    return lib.includes('export function restoreLibraryEntry(') &&
+      lib.includes('export function undoRemoveFromLibrary(') &&
+      lib.includes('if (list.length >= LIBRARY_MAX) return null;') &&
+      playlistImport.includes('const LIB_UNDO_MS = 6000;') &&
+      playlistImport.includes('function libRowEl(') &&
+      playlistImport.includes('data-lib-id={entry.id}') &&
+      playlistImport.includes('onkeydown={onLibraryKey}') &&
+      playlistImport.includes("row?.scrollIntoView({ block: 'nearest' })") &&
+      playlistImport.includes('input?.focus();') &&
+      playlistImport.includes('input?.select();') &&
+      playlistImport.includes('class="v-btn sm ghost lib-rename-btn"') &&
+      playlistImport.includes('从我的播放列表移除 ${entry.name}') &&
+      playlistImport.includes('已移除「{libUndo.name}」（源文件未删除）') &&
+      playlistImport.includes('undoRemoveFromLibrary(entry)') &&
+      playlistImport.includes('libUndoTimer = setTimeout(') &&
+      playlistImport.includes('onDestroy(() => {') &&
+      playlist.includes('.lib-undo {') &&
+      playlist.includes('.lib-undo-text {') &&
+      read('scripts/stores-probe.mjs').includes('移除后撤销恢复') &&
+      read('README.md').includes('306 passed / 0 failed') &&
+      read('README.md').includes('132 项 ALL PASS');
+  })(),
+  'R31：库面板 Esc 收起（先收确认条、再退出重命名）、重命名/移除后焦点交回相邻行、移除后 6 秒撤销条（按原时间戳恢复原槽位，满库或重复来源拒绝）、打开面板自动定位当前条目；纯函数 + 落盘入口 + 探针锁定');
+
+check('R32: global search covers playlist-library sources and jumps to open them',
+  (() => {
+    const model = read('src/lib/stores/globalSearchModel.ts');
+    const gs = read('src/lib/stores/globalSearch.ts');
+    const app = read('src/App.svelte');
+    const playlist = read('src/lib/components/PlaylistImport.svelte');
+    return model.includes("| 'library'") &&
+      model.includes("library: { label: '我的播放列表', order: 3 }") &&
+      model.includes('export function libraryEntries(') &&
+      model.includes('我的播放列表 来源库 播放列表') &&
+      gs.includes('playlistLibrary, libraryKindLabel') &&
+      gs.includes('...libraryEntries(') &&
+      gs.includes("kind: 'library'; id: string; name: string") &&
+      app.includes("case 'library':") &&
+      app.includes("requestGlobalJump({ kind: 'library', id: action.id, name: action.name })") &&
+      playlist.includes("$globalJump?.kind !== 'library'") &&
+      playlist.includes('我的播放列表里已没有「${j.name}」') &&
+      playlist.includes('已定位当前来源「${entry.name}」') &&
+      read('scripts/stores-probe.mjs').includes('来源库条目字段、副标题与动作') &&
+      read('README.md').includes('132 项 ALL PASS');
+  })(),
+  'R32：全局搜索新增「我的播放列表」来源库分类（名称/路径/订阅地址/类型可搜，命中即独立成组）；点击结果走 library 跳转，在播放列表展开来源库并重新读取该来源，当前工作台已是它时只定位不重读；模型纯函数 + 探针锁定');
+
+check('R33: EPG fling keeps per-frame work bounded and the now-line only spans the virtual window',
+  (() => {
+    const epg = read('src/lib/components/EpgGrid.svelte');
+    const bench = read('scripts/bench-epg-fling.mjs');
+    return epg.includes('const X_BUFFER = HOUR_W / 2;') &&
+      epg.includes('const left = scrollLeftState - X_BUFFER;') &&
+      epg.includes('const right = scrollLeftState + viewportW + X_BUFFER;') &&
+      epg.includes('const bx = Math.floor(el.scrollLeft / 30);') &&
+      epg.includes('.grid-inner { position: relative; will-change: transform; }') &&
+      epg.includes('top:{AXIS_H + first * ROW_H}px; height:{(last - first) * ROW_H}px') &&
+      epg.includes('<span class="now-dot" style="left:{nowX - 3.5}px; top:{AXIS_H - 4}px" aria-hidden="true"></span>') &&
+      !epg.includes('height:{shownChannels.length * ROW_H}px') &&
+      read('package.json').includes('"bench:epg"') &&
+      bench.includes("entryTypes: ['longtask']") &&
+      bench.includes('const PAGE_CHECK = String.raw`') &&
+      bench.includes('PAGE_SETUP') &&
+      read('README.md').includes('306 passed / 0 failed');
+  })(),
+  'R33：节目单极端 fling 的每帧工作量受控——横向渲染缓冲 HOUR_W/2 + 30px 分桶（常驻节目块 560→504），grid-inner 提升为独立合成层（Layerize 单次尖峰 40ms→2.5ms），「现在」竖线只画虚拟窗口高度、圆点独立固定在时间轴下方；scripts/bench-epg-fling.mjs 提供无头 Edge + CDP 的可复现基准与交互冒烟');
 
 finish();

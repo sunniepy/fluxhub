@@ -117,8 +117,8 @@ cargo test --offline         # installer_gate：往返/全装/篡改拒装/防�
 - `fluxhub` 内核库（`--no-default-features --lib`）：**349 passed / 0 failed**
 - `windows-shell`（`--bin fluxhub -- --test-threads=1`）：**413 passed / 0 failed / 15 ignored**（含神经语音磁盘缓存/LRU/音色隔离、孤儿临时文件清理，以及下载同名路径避让、启动前取消、订阅地址导入与任务层边界单测；release 构建 0 warning）
 - `pet-shell`：**13 passed / 0 failed**（含 `ipc` 日志轮转、语音参数契约、TTS 缓存前缀隔离与损坏重建单测）
-- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / **svelte-check --threshold error** / vite build）通过，svelte-check **0 errors**（8 条 a11y warning 不阻断）；`probe-windows-contract.mjs` **298 passed / 0 failed**、`probe-pet.mjs` 27 passed / 0 failed、`probe-playlist` ALL PASS、`probe-stores` **124 项 ALL PASS**、`settings-sync-probe` ALL PASS
-- 工具基线：`npm run bench:playlist`（5000/10000 条纯模型基准，10000 条全场景 < 6ms）；`npm run verify:pet-tts-assets`（含 `--installed` 校验）通过
+- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / **svelte-check --threshold error** / vite build）通过，svelte-check **0 errors**（8 条 a11y warning 不阻断）；`probe-windows-contract.mjs` **306 passed / 0 failed**、`probe-pet.mjs` 27 passed / 0 failed、`probe-playlist` ALL PASS、`probe-stores` **132 项 ALL PASS**、`settings-sync-probe` ALL PASS
+- 工具基线：`npm run bench:playlist`（5000/10000 条纯模型基准，10000 条全场景 < 6ms）；`npm run bench:epg`（无头 Edge + CDP：200 频道 × 96 节目，极端 fling 200 行 / 2.5s，节点 504 块、长任务 0–1 次、可 `--check` 跑交互冒烟）；`npm run verify:pet-tts-assets`（含 `--installed` 校验）通过
 
 > 下方各历史章节里的测试数字记录的是当时里程碑；当前总量以本基线为准。
 
@@ -128,6 +128,8 @@ cargo test --offline         # installer_gate：往返/全装/篡改拒装/防�
 - 面板可导出/导入 `fluxhub-playlists.json`（`app: 'FluxHub'`、`kind: 'playlist-library'`，上限 256KB）；导入按 `kind+source` 去重合并、不覆盖现有条目，也可选择**覆盖恢复**替换整库。
 - 含 token/密钥参数的订阅地址会被识别为敏感：导入时默认仅本次使用；**导出前先确认**明文落盘；覆盖恢复需**二次确认**并提示将被移除的现有来源数。
 - 设置备份 `fluxhub-settings.json` 附带同一份来源元数据，导入时合并进现有库；收藏仍走独立的 `fluxhub-favorites.json`。
+- 面板内按 Esc 收起（先收确认条、再退出重命名）；重命名与移除后焦点交回相邻行/原条目；移除后 6 秒内可**撤销**（按原时间戳恢复原槽位，库满或来源重复时拒绝并提示）。
+- 全局搜索（Ctrl+K）覆盖库来源：按名称 / 路径 / 订阅地址 / 类型命中，点击即在播放列表里重新读取并打开该来源；当前工作台已是它时只定位、不重复读取。
 
 ### Windows 离线神经语音资源（VITS aishell3）
 

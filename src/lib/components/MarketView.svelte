@@ -956,7 +956,7 @@
   </header>
 
   <div class="toolbar">
-    <div class="search-box">
+    <div class="search-box v-field">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
         <circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l4.5 4.5" />
       </svg>
@@ -969,7 +969,7 @@
         <i></i>
         <span class:has-update={updateCount > 0}>可更新 <b>{updateCount}</b></span>
       </div>
-      <div class="seg" role="group" aria-label="筛选">
+      <div class="v-seg" role="group" aria-label="筛选">
         <button class="v-btn sm" class:on={filter === 'all'} aria-pressed={filter === 'all'} onclick={() => (filter = 'all')}>全部</button>
         <button class="v-btn sm" class:on={filter === 'installed'} aria-pressed={filter === 'installed'} onclick={() => (filter = 'installed')}>已安装</button>
         <button class="v-btn sm" class:on={filter === 'updates'} aria-pressed={filter === 'updates'} onclick={() => (filter = 'updates')}>可更新{#if updateCount > 0} {updateCount}{/if}</button>
@@ -1101,11 +1101,11 @@
 
           <div class="card-meta">
             <div class="tags">
-              <span class="tag">{labelOf(e.category)}</span>
+              <span class="v-tag pill">{labelOf(e.category)}</span>
               {#if d.kind === 'update'}
-                <span class="tag upd" class:major={d.level === 'major'} title={UPDATE_LEVEL_LABEL[d.level].hint}>可更新</span>
+                <span class="v-tag pill {d.level === 'major' ? 'warn' : 'accent'}" title={UPDATE_LEVEL_LABEL[d.level].hint}>可更新</span>
               {/if}
-              {#if e.source === 'local'}<span class="tag src">本机源</span>{/if}
+              {#if e.source === 'local'}<span class="v-tag pill accent">本机源</span>{/if}
             </div>
             {#if e.rating > 0}
               <span class="rating" title={`评分 ${e.rating.toFixed(1)} · ${fmtDownloads(e.downloads)} 次下载`}>
@@ -1229,11 +1229,11 @@
           </header>
 
           <div class="d-badges">
-            <span class="trust {ti.tone}">{ti.label}</span>
-            {#if e.source === 'local'}<span class="trust accent">本机源 · 未上架</span>{/if}
-            {#if e.runtime && e.runtime.toLowerCase() !== 'builtin'}<span class="trust warn">运行时 · {runtimeLabel(e.runtime)}</span>{/if}
-            {#if host}<span class="trust accent">本机已装载{host.version !== e.version ? ` v${host.version}` : ''}</span>{/if}
-            {#if d.kind === 'update'}<span class="trust warn">可更新 · {updateLevelLabel(d.level)}</span>{/if}
+            <span class="v-tag pill outline {ti.tone}">{ti.label}</span>
+            {#if e.source === 'local'}<span class="v-tag pill outline accent">本机源 · 未上架</span>{/if}
+            {#if e.runtime && e.runtime.toLowerCase() !== 'builtin'}<span class="v-tag pill outline warn">运行时 · {runtimeLabel(e.runtime)}</span>{/if}
+            {#if host}<span class="v-tag pill outline accent">本机已装载{host.version !== e.version ? ` v${host.version}` : ''}</span>{/if}
+            {#if d.kind === 'update'}<span class="v-tag pill outline warn">可更新 · {updateLevelLabel(d.level)}</span>{/if}
           </div>
 
           <p class="d-desc">{e.summary}</p>
@@ -1274,15 +1274,15 @@
             {#if host}
               {#if hasSchema(host)}
                 {#if !cfgDraft}
-                  <p class="d-empty">正在读取配置…</p>
+                  <p class="v-empty-inline">正在读取配置…</p>
                 {:else}
                   {@render cfgPanel(host)}
                 {/if}
               {:else}
-                <p class="d-empty">没有可配置项。</p>
+                <p class="v-empty-inline">没有可配置项。</p>
               {/if}
             {:else}
-              <p class="d-empty">安装并启用后，可在这里配置插件。</p>
+              <p class="v-empty-inline">安装并启用后，可在这里配置插件。</p>
             {/if}
           </section>
 
@@ -1293,7 +1293,7 @@
             <summary><span>权限与安全</span><small>{r.permissions} 项{r.dangerous > 0 ? ` · ${r.dangerous} 项危险` : r.unsigned ? ' · 未签名' : ''}</small></summary>
             <div class="d-disclosure-body">
               {#if e.permissions.length === 0}
-                <p class="d-empty">未申请任何权限（最小权限）。</p>
+                <p class="v-empty-inline">未申请任何权限（最小权限）。</p>
               {:else}
                 <ul class="perm-full">
                   {#each e.permissions as p (p)}
@@ -1324,7 +1324,7 @@
               <section class="d-tech-group">
                 <h5>依赖与互斥</h5>
                 {#if e.depends_on.length === 0 && e.conflicts_with.length === 0}
-                  <p class="d-empty">无依赖、无互斥声明。</p>
+                  <p class="v-empty-inline">无依赖、无互斥声明。</p>
                 {:else}
                   <ul class="refs">
                     {#each dependencyStates(e, installedIds) as dep (dep.id)}
@@ -1339,7 +1339,7 @@
               <section class="d-tech-group">
                 <h5>发布信息</h5>
                 <dl class="kv"><dt>插件 ID</dt><dd><code>{e.id}</code></dd><dt>发布者</dt><dd>{e.publisher}</dd></dl>
-                <div class="d-tags">{#each e.tags as t (t)}<span class="tag">{t}</span>{/each}</div>
+                <div class="d-tags">{#each e.tags as t (t)}<span class="v-tag pill">{t}</span>{/each}</div>
               </section>
             </div>
           </details>
@@ -1360,9 +1360,9 @@
           </header>
 
           <div class="d-badges">
-            <span class="trust {ti.tone}">{ti.label}</span>
-            <span class="trust accent">{sideload ? '侧载 .fxp · 未上架' : '随宿主发行 · 未上架'}</span>
-            {#if p.playDriver}<span class="trust warn">播放驱动</span>{/if}
+            <span class="v-tag pill outline {ti.tone}">{ti.label}</span>
+            <span class="v-tag pill outline accent">{sideload ? '侧载 .fxp · 未上架' : '随宿主发行 · 未上架'}</span>
+            {#if p.playDriver}<span class="v-tag pill outline warn">播放驱动</span>{/if}
           </div>
 
           <p class="d-desc">{m.summary}</p>
@@ -1390,12 +1390,12 @@
             <h4>插件配置 <small>{cfgText(p.id) || '尚未保存'}</small></h4>
             {#if hasSchema(p)}
               {#if !cfgDraft}
-                <p class="d-empty">正在读取配置…</p>
+                <p class="v-empty-inline">正在读取配置…</p>
               {:else}
                 {@render cfgPanel(p)}
               {/if}
             {:else}
-              <p class="d-empty">没有可配置项。</p>
+              <p class="v-empty-inline">没有可配置项。</p>
             {/if}
           </section>
 
@@ -1417,7 +1417,7 @@
             <summary><span>权限与安全</span><small>{r.permissions} 项{r.dangerous > 0 ? ` · ${r.dangerous} 项危险` : ''}</small></summary>
             <div class="d-disclosure-body">
               {#if m.permissions.length === 0}
-                <p class="d-empty">未申请任何权限（最小权限）。</p>
+                <p class="v-empty-inline">未申请任何权限（最小权限）。</p>
               {:else}
                 <ul class="perm-full">
                   {#each m.permissions as perm (perm)}
@@ -1452,7 +1452,7 @@
               <section class="d-tech-group">
                 <h5>依赖与互斥</h5>
                 {#if m.depends_on.length === 0 && m.conflicts_with.length === 0}
-                  <p class="d-empty">无依赖、无互斥声明。</p>
+                  <p class="v-empty-inline">无依赖、无互斥声明。</p>
                 {:else}
                   <ul class="refs">
                     {#each dependencyStates(m, installedIds) as dep (dep.id)}
@@ -1467,12 +1467,12 @@
               <section class="d-tech-group">
                 <h5>发布信息</h5>
                 <dl class="kv"><dt>发布者</dt><dd>{m.publisher}</dd><dt>分类</dt><dd>{labelOf(m.category)}</dd></dl>
-                <div class="d-tags">{#each m.tags as t (t)}<span class="tag">{t}</span>{/each}</div>
+                <div class="d-tags">{#each m.tags as t (t)}<span class="v-tag pill">{t}</span>{/each}</div>
               </section>
             </div>
           </details>
         {:else}
-          <p class="d-empty">插件已不在注册表里（可能刚被停用或卸载）。</p>
+          <p class="v-empty-inline">插件已不在注册表里（可能刚被停用或卸载）。</p>
           <div class="d-acts"><button class="ghost" onclick={() => closeDetail()}>关闭</button></div>
         {/if}
       </div>
@@ -1595,21 +1595,11 @@
     border-bottom: 1px solid var(--divider);
   }
   .toolbar-end { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
-  .seg {
-    display: inline-flex; gap: 2px; padding: 3px;
-    border: 1px solid var(--card-border); border-radius: 10px; background: var(--surface-1);
-  }
-  .seg .v-btn { border-color: transparent; background: transparent; min-height: var(--ctl-h); padding-inline: 12px; }
-  .seg .v-btn:hover { background: var(--chip-bg); border-color: transparent; }
-  .seg .v-btn.on { background: var(--card-bg); color: var(--text-1); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-  .search-box {
-    display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; width: min(360px, 38vw);
-    border: 1px solid var(--btn-border); border-radius: 10px; background: var(--surface-1); color: var(--text-2);
-  }
-  .search-box:focus-within { border-color: var(--accent); background: var(--card-bg); }
+  /* 分段控件走 shell 的 .v-seg（容器 + 子按钮 + 三种状态）。 */
+  /* 搜索框描边/底/焦点环走 shell 的 .v-field，这里只留尺寸。 */
+  .search-box { height: 38px; width: min(360px, 38vw); }
   .search {
-    flex: 1; min-width: 0; border: 0; outline: none; background: transparent;
-    color: var(--text-1); font: inherit; font-size: var(--fs-12);
+    flex: 1; min-width: 0;
   }
   .search::placeholder { color: var(--text-3); }
   .qclear {
@@ -1836,19 +1826,7 @@
   .rating { flex: none; color: var(--text-2); font-size: var(--fs-11); font-variant-numeric: tabular-nums; }
   /* 语义文字色走派生 --warn-fg：C 主题里 --warning 作小字只有 3.27:1。 */
   .rating span { color: var(--warn-fg); }
-  .tag {
-    padding: 1px 7px;
-    border-radius: 6px;
-    background: var(--chip-bg);
-    color: var(--text-2);
-    font-size: var(--fs-11);
-    line-height: 1.5;
-  }
-  /* accent 作小字在 surface-2 上仅 4.23:1（A 主题 12px 达不到 4.5）：强调交给底与字重，
-     字退回 text-1；边用内阴影（1px 环不占内容盒，徽标定高 24 不被压）。 */
-  .tag.upd { color: var(--text-1); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-edge); font-weight: 600; }
-  .tag.src { color: var(--text-1); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-edge); font-weight: 600; }
-  .tag.upd.major { color: var(--warn-fg); background: var(--warn-soft); box-shadow: inset 0 0 0 1px var(--warn-fg); }
+  /* 标签统一走 shell 的 .v-tag（pill / outline / accent / warn）。 */
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--divider); }
   .detail-btn { border-color: transparent; background: transparent; padding-inline: 0; color: var(--text-2); }
   .detail-btn:hover:not(:disabled) { border-color: transparent; color: var(--accent); }
@@ -1987,14 +1965,6 @@
   }
   .x:hover { border-color: var(--accent); color: var(--text-1); }
   .d-badges { display: flex; flex-wrap: wrap; gap: 5px; }
-  .trust {
-    padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor;
-    font-size: var(--fs-11); line-height: 1.5; font-weight: 500;
-  }
-  .trust.ok { color: var(--ok-fg); }
-  .trust.accent { color: var(--accent); }
-  .trust.warn { color: var(--warn-fg); }
-  .trust.muted { color: var(--text-2); }
   .d-desc { margin: 0; font-size: var(--fs-12); line-height: 1.65; color: var(--text-1); }
   .d-note { margin: 0; font-size: var(--fs-11); line-height: 1.6; color: var(--text-2); }
   .d-note strong { font-weight: 600; }
@@ -2032,7 +2002,7 @@
   .d-tech { border-top: 1px solid var(--divider); padding-top: 14px; }
   .d-tech-group { display: grid; gap: 8px; }
   .d-tech-group h5 { margin: 0; font-size: var(--fs-11); font-weight: 600; color: var(--text-2); }
-  .d-empty { margin: 0; font-size: var(--fs-11); line-height: 1.6; color: var(--text-2); }
+  /* 详情抽屉的一句话空态走 shell 的 .v-empty-inline。 */
   .perm-full { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .perm-full li {
     padding: 7px 9px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--surface-1);
@@ -2121,12 +2091,7 @@
     .switch.on span { transform: translateX(20px); }
   }
 
-  /* ── 视觉打磨层：卡片层次、搜索框与按钮反馈 ── */
-  .search-box {
-    transition: border-color 140ms var(--ease), background-color 140ms var(--ease), box-shadow 140ms var(--ease);
-  }
-  .search-box:hover { border-color: var(--card-border-strong); }
-  .search-box:focus-within { box-shadow: 0 0 0 3px var(--accent-soft); }
+  /* ── 视觉打磨层：卡片层次与按钮反馈（搜索框反馈已由 shell 的 .v-field 给出） ── */
   .card {
     box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
     transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
