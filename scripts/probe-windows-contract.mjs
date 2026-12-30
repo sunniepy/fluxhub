@@ -394,7 +394,7 @@ check('P3: favorites backup tools extracted into standalone component, README ba
     read('src/lib/stores/favoritesStore.ts').includes('export function favoritesImportNote(') &&
     playerView.includes('<FavoritesBackupTools />') &&
     read('README.md').includes('413 passed / 0 failed / 15 ignored') &&
-    read('README.md').includes('306 passed / 0 failed') &&
+    read('README.md').includes('308 passed / 0 failed') &&
     read('README.md').includes('probe-stores') &&
     read('README.md').includes('13 passed / 0 failed'),
   'P3：收藏备份工具条拆为 FavoritesBackupTools，导入提示文案抽到 favoritesStore；README 基线已同步当前实测值',
@@ -582,7 +582,7 @@ check('R8: settings left column group nav with scroll spy and compact collapse',
       sv.includes('@media (max-width: 1279px)') &&
       sv.includes('.settings-nav.open { display: flex; }') &&
       sv.includes('min-height: var(--ctl-h);') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R8：设置页左栏分组导航（外观/播放/语音播报/桌宠/阅读/翻译与 AI/插件/存储与诊断）；点击跳转+滚动高亮+已改/命中计数；窄屏收起为可展开条；搜索过滤同步分组命中',
 );
@@ -610,7 +610,7 @@ check('R9: global left nav groups collapse, remember, and support group keyboard
       (app.match(/\{#each navGroupedAll as g \(g\.group\)\}/g) ?? []).length >= 2 &&
       app.includes('.rail-group-btn {') &&
       app.includes('.sheet-group {') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R9：左导航分组可折叠（localStorage 记忆）；折叠组显示隐藏数量与当前视图标记；←/→ 折叠展开、PgUp/PgDn 按组跳、Home/End、方向键统一 roving；快捷键进折叠组自动展开；竖屏抽屉与手机底部「全部视图」使用同一分组数据（顶栏搜索已升级为全局搜索，不再过滤左栏）',
 );
@@ -632,7 +632,7 @@ check('R10: collapsed-group indicators, active-row modal scroll, reliable plugin
       app.includes("use:modalFocus={{ initial: '.sheet-row.active' }}") &&
       app.includes("drawer === 'nav' ? '.nav-drawer .drawer-row.active' : '.sheet .sheet-row.active'") &&
       app.includes('<kbd>PgUp</kbd><kbd>PgDn</kbd><span>换组</span>') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R10：切视图收口全局搜索；折叠分组显示隐藏数量与当前视图标记；竖屏抽屉/手机全部视图按当前行落焦并滚入视野；goSettingsPlugins 手写 rAF 缓动滚动；状态栏补 ←/→ 与 PgUp/PgDn 提示',
 );
@@ -663,7 +663,7 @@ check('R11: EpgGrid renders visible rows and x-window only, batches scroll updat
       epg.includes('{#each visibleRows as rowData (rowData.ch.id)}') &&
       epg.includes('{#each rowData.programmes as cell (cell.k)}') &&
       epg.includes('.sidebar-rows { position: absolute; inset: 0; will-change: transform; }') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R11：节目单二维虚拟化（纵向可视行±3、横向视口±缓冲）；节目块几何/时间文案按频道预计算，行视图按「频道:绝对行号+横向窗口」缓存复用，纵向滚动只创建新进入行；滚动只在行窗口/30px 横向分桶变化时更新状态，左栏 transform 同步；当前节目预缓存 Map；模板不再逐行 find / 重复算几何/重复 fmt',
 );
@@ -686,8 +686,8 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       index.includes('if (data !== lastPlaylistData) {') &&
       index.includes('export function epgSearchEntries(chs: EpgChannel[], progs: EpgProgramme[]): GlobalEntry[] {') &&
       index.includes('const minuteLabels = new Map<number, string>();') &&
-      app.includes('if (!gsearchOpen && !query.trim()) return base;') &&
-      app.includes('return [...base, ...epgSearchEntries($epgChannels, $epgProgrammes)];') &&
+      app.includes("const withEpg = gsearchOpen || query.trim() !== '';") &&
+      app.includes('const epg = withEpg ? epgSearchEntries($epgChannels, $epgProgrammes) : NO_EPG_ENTRIES;') &&
       index.includes('export function requestGlobalJump') &&
       index.includes('export function takeGlobalJump') &&
       app.includes('const GLOBAL_VIEW_ENTRIES: GlobalEntry[] = NAV.map') &&
@@ -717,7 +717,8 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       model.includes('export const EXPANDED_SEARCH_LIMIT = 100;') &&
       model.includes('export function normalizeRecentQueries(raw: unknown): string[] {') &&
       model.includes('export function pushRecentQuery(list: string[], raw: string): string[] {') &&
-      model.includes('const titleLowerCache = new WeakMap<GlobalEntry, string>();') &&
+      model.includes('titleLower: string;') &&
+      model.includes('const title = entry.titleLower ?? entry.title.toLowerCase();') &&
       app.includes("const GSEARCH_RECENT_KEY = 'fluxhub.gsearch.recent';") &&
       app.includes('let gsearchExpanded = $state<GlobalKind | null>(null);') &&
       app.includes('class="gs-recent"') &&
@@ -728,7 +729,7 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       app.includes('class="search-clear" aria-label="清空搜索词"') &&
       app.includes('onclick={clearSearchQuery}') &&
       app.includes('gsearchRecent = pushRecentQuery(gsearchRecent, picked);') &&
-      app.includes('for (const e of gsearchAllEntries) counts.set(e.kind') &&
+      app.includes('for (const e of list) counts.set(e.kind') &&
       app.includes('onpointerdown={onGlobalSearchPointer}') &&
       playlist.includes("if ($globalJump?.kind === 'playlist') {") &&
       playlist.includes("takeGlobalJump('playlist')") &&
@@ -737,7 +738,7 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       epg.includes("if ($globalJump?.kind === 'epg') {") &&
       epg.includes("takeGlobalJump('epg')") &&
       epg.includes('if ($epgChannels.length && globalFocusSeq === 0) jumpNow();') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R12：顶栏全局搜索覆盖 视图/播放列表/收藏/节目单/点播/观看记录/插件/设置/直播源/阅读；空白态显示最近搜索与范围计数，结果按分类分组+高亮；分类「显示全部/收起」（展开上限 100）与输入框 × 清空；↑↓/Home/End/Enter/Esc/Tab 与 combobox ARIA 完整；深跳设置分组/播放列表筛选/市场筛选/节目单定位/点播搜索/阅读进度；手机顶栏放大镜打开全屏搜索层；左导航不再被搜索过滤',
 );
@@ -2654,7 +2655,7 @@ check('R13: playlist library stores source refs (not channels), temp opt-out, re
       playlist.includes('openLibraryEntry(entry)') &&
       probe.includes("lib/stores/playlistLibrary") &&
       probe.includes('M.normalizeLibrary(') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R13：playlistLibrary 存来源引用（m3u/local 路径、上限 20、去重排序、坏数据隔离、失效标记、重命名/移除只删记录）；PlaylistImport 默认保存 + 可取消勾选仅本次使用、拖入 File 仅本次提示、重启自动恢复最近一条、打开失败标「源不可用」不清当前列表、重新加载同步条数');
 
@@ -2700,7 +2701,7 @@ check('R14: playlist library supports URL subscriptions, sensitive-token opt-out
       net.includes('fn fetch_following_with<F>(') &&
       read('scripts/stores-probe.mjs').includes('isSensitivePlaylistUrl') &&
       read('scripts/stores-probe.mjs').includes('evicted') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R14：PlaylistImport/playlistLibrary 支持订阅地址（url 类型、名称取路径末段、敏感 token 默认仅本次、当前项标记与刷新、20 上限淘汰提示）；windows-shell m3u_url_import 走 WinHTTP + 内核同一 m3u 解析；浏览器预览同形 mock');
 
@@ -2741,7 +2742,7 @@ check('R15: playlist library backup export/merge import and settings-backup meta
       probe.includes('M.mergeLibraryEntries(') &&
       probe.includes('M.importPlaylistLibrary(') &&
       probe.includes('M.buildLibraryBackup(') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R15：playlistLibrary 备份/合并导入纯函数 + 落盘；PlaylistImport 面板导出/导入 fluxhub-playlists.json（256KB 限制、去重、不覆盖、不挤占）；settingsBackup 附带来源元数据且旧文件/坏字段兼容，SettingsView 确认后合并导入');
 
@@ -2777,8 +2778,8 @@ check('R16: playlist library backup export/restore confirmations and focus handl
       probe.includes('M.libraryReplaceImpact(') &&
       probe.includes('M.libraryRestoreNote(') &&
       probe.includes('M.sensitiveLibraryCount(') &&
-      read('README.md').includes('306 passed / 0 failed') &&
-      read('README.md').includes('132 项 ALL PASS');
+      read('README.md').includes('308 passed / 0 failed') &&
+      read('README.md').includes('134 项 ALL PASS');
   })(),
   'R16：库备份导出前敏感确认（token 明文）、覆盖恢复二次确认与移除数提示、读取备份禁用面板、确认条焦点回归与通知 role=status；纯函数 + 探针锁定');
 
@@ -3102,8 +3103,8 @@ check('R31: library panel closes on Escape, restores focus after rename/remove, 
       playlist.includes('.lib-undo {') &&
       playlist.includes('.lib-undo-text {') &&
       read('scripts/stores-probe.mjs').includes('移除后撤销恢复') &&
-      read('README.md').includes('306 passed / 0 failed') &&
-      read('README.md').includes('132 项 ALL PASS');
+      read('README.md').includes('308 passed / 0 failed') &&
+      read('README.md').includes('134 项 ALL PASS');
   })(),
   'R31：库面板 Esc 收起（先收确认条、再退出重命名）、重命名/移除后焦点交回相邻行、移除后 6 秒撤销条（按原时间戳恢复原槽位，满库或重复来源拒绝）、打开面板自动定位当前条目；纯函数 + 落盘入口 + 探针锁定');
 
@@ -3126,7 +3127,7 @@ check('R32: global search covers playlist-library sources and jumps to open them
       playlist.includes('我的播放列表里已没有「${j.name}」') &&
       playlist.includes('已定位当前来源「${entry.name}」') &&
       read('scripts/stores-probe.mjs').includes('来源库条目字段、副标题与动作') &&
-      read('README.md').includes('132 项 ALL PASS');
+      read('README.md').includes('134 项 ALL PASS');
   })(),
   'R32：全局搜索新增「我的播放列表」来源库分类（名称/路径/订阅地址/类型可搜，命中即独立成组）；点击结果走 library 跳转，在播放列表展开来源库并重新读取该来源，当前工作台已是它时只定位不重读；模型纯函数 + 探针锁定');
 
@@ -3146,8 +3147,61 @@ check('R33: EPG fling keeps per-frame work bounded and the now-line only spans t
       bench.includes("entryTypes: ['longtask']") &&
       bench.includes('const PAGE_CHECK = String.raw`') &&
       bench.includes('PAGE_SETUP') &&
-      read('README.md').includes('306 passed / 0 failed');
+      read('README.md').includes('308 passed / 0 failed');
   })(),
   'R33：节目单极端 fling 的每帧工作量受控——横向渲染缓冲 HOUR_W/2 + 30px 分桶（常驻节目块 560→504），grid-inner 提升为独立合成层（Layerize 单次尖峰 40ms→2.5ms），「现在」竖线只画虚拟窗口高度、圆点独立固定在时间轴下方；scripts/bench-epg-fling.mjs 提供无头 Edge + CDP 的可复现基准与交互冒烟');
+
+check('R34: global search keystroke path reuses index and precomputed lowercased titles',
+  (() => {
+    const model = read('src/lib/stores/globalSearchModel.ts');
+    const gs = read('src/lib/stores/globalSearch.ts');
+    const app = read('src/App.svelte');
+    const bench = read('scripts/bench-gsearch.mjs');
+    return model.includes('titleLower: string;') &&
+      model.includes('const title = entry.titleLower ?? entry.title.toLowerCase();') &&
+      // 两段扫描：先用检索串判命中，命中后才读标题算分。
+      model.includes('if (!matched) continue;') &&
+      model.indexOf('if (!matched) continue;') < model.indexOf('const title = entry.titleLower') &&
+      !model.includes('titleLowerCache') &&
+      gs.split('titleLower:').length - 1 >= 12 &&
+      app.includes('function gsearchIndexView(base: GlobalEntry[], epg: GlobalEntry[], withEpg: boolean): GsearchIndexView {') &&
+      app.includes('if (cached && cached.base === base && cached.epg === epg && cached.withEpg === withEpg) return cached;') &&
+      app.includes('const gsearchAllEntries = $derived(gsearchView.list);') &&
+      app.includes('const globalScopeStats = $derived(gsearchView.stats);') &&
+      read('package.json').includes('"bench:gsearch"') &&
+      bench.includes('function legacySearchGlobal(') &&
+      read('README.md').includes('308 passed / 0 failed') &&
+      read('README.md').includes('134 项 ALL PASS');
+  })(),
+  'R34：顶栏全局搜索的按键路径收敛——索引条目预存小写标题（不再对 2.9 万条做 WeakMap 查找）+ 先用检索串判命中再读标题计分，searchGlobal 单次 7.30ms→3.53ms；App 侧「拼接索引数组 + 分类条数统计」按引用三键缓存（约 1.2ms/按键 → 0），整条按键路径 7.33ms→3.88ms；scripts/bench-gsearch.mjs 用冻结的旧实现做对照');
+
+check('R35: windows shell has a one-way telemetry entry for boot timeline and theme',
+  (() => {
+    const tel = read('src/lib/telemetry.ts');
+    const bootMain = read('src/main.ts');
+    const perf = read('src/lib/perf.ts');
+    return mainRs.includes('fn ui_telemetry') &&
+      perm.includes('"ui_telemetry"') &&
+      /generate_handler!\[[\s\S]*?ui_telemetry/.test(mainRs) &&
+      // 四个名字与 Linux C shim 的截获分支逐字一致。
+      mainRs.includes('"ui_first_frame" =>') &&
+      mainRs.includes('"boot.report" =>') &&
+      mainRs.includes('"perf.report" =>') &&
+      mainRs.includes('"theme.report" =>') &&
+      // 共享层 crash_hook 是 cfg(unix)，Windows 壳不装崩溃钩子：主题只落一行日志。
+      mainRs.includes('fluxhub::elog!("[theme] {theme}")') &&
+      !mainRs.includes('crash_hook::note_theme(theme)') &&
+      // 前端只有一条出口：webkit 优先，Tauri 回落，调用点不再各自摸 messageHandlers。
+      tel.includes('export function postTelemetry(') &&
+      tel.includes("invoke('ui_telemetry', { name, args })") &&
+      tel.includes('window.webkit?.messageHandlers?.fluxhub') &&
+      bootMain.includes("postTelemetry('ui_first_frame')") &&
+      bootMain.includes("postTelemetry('boot.report', {") &&
+      !bootMain.includes('messageHandlers') &&
+      perf.includes("postTelemetry('perf.report'") &&
+      !perf.includes('messageHandlers') &&
+      read('README.md').includes('308 passed / 0 failed');
+  })(),
+  'R35：Windows 壳补上单向遥测入口 `ui_telemetry`——此前 `ui_first_frame` / `boot.report` / `perf.report` / `theme.report` 只发 webkit handler（Linux C shim 才有），Windows 上全部静默丢弃，boot.log 看不到 JS 启动分段与首帧、主题切换不留痕；现在前端统一走 `postTelemetry`（webkit 优先、Tauri 回落，fire-and-forget），宿主只落盘、不回包不进命令表');
 
 finish();

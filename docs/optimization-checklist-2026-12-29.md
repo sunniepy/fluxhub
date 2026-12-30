@@ -2,7 +2,7 @@
 
 > 扫描范围：前端视图与 stores（`src/`）、插件市场（`MarketView.svelte` / `marketModel.ts` / `marketSession.ts`）、桥接与设置同步、播放列表与收藏、Windows 主壳（`windows-shell/`：TTS、播报、AI、日志、下载）、桌宠壳（`pet-shell/`：IPC、离线 TTS、日志）、探针与构建脚本。
 >
-> 当前基线（2026-12-30，R33 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 132 项 ALL PASS；`probe:pet` 27/27；`probe:win` 306/306；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
+> 当前基线（2026-12-30，R35 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 134 项 ALL PASS；`probe:pet` 27/27；`probe:win` 308/308；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed；`market_gate` 14 passed；`windows-shell` 413 passed / 0 failed / 15 ignored（编译 0 warning）；`pet-shell` 13 passed / 0 failed；桌宠 `ipc::tests` 2/2。
 >
 > 最近提交：`2e7b81d`；本清单后续各轮（含 R31–R33）对应改动仍在工作区，待提交推送。
 
@@ -142,6 +142,7 @@ npm run probe:stores
 npm run probe:pet
 npm run probe:win
 npm run probe:sync
+npm run bench:gsearch
 cargo test --manifest-path pet-shell/Cargo.toml
 cargo test --manifest-path windows-shell/Cargo.toml
 cargo build --release --manifest-path windows-shell/Cargo.toml
@@ -485,3 +486,34 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
 - **版本与安装**：升到 **0.6.112**（`VERSION` 单源同步 10 处清单），`npm run check` 与 `build:pet` 通过后重打两个外壳：`fluxhub.exe`（19,365,888 B）与 `fluxhub-pet.exe` 覆盖安装，安装版与构建产物 SHA256 一致（`339AB5EC…C394` / `E167C463…DEE0`）；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起，停宿主后残留 0。
 
 
+
+## 三十、全局搜索按键路径收敛（2026-12-30，R34）
+
+- **背景**：R32 把「我的播放列表」来源库并入顶栏全局搜索后，索引条目从约 1 万涨到 **2.9 万**（1 万播放列表 + 1.9 万节目单）。按键路径上有三笔可省的开销：每次按键都重建索引数组、全量统计一遍分类条数、`searchGlobal` 对**每个**条目先取一次小写标题（WeakMap）。本轮把这三笔收敛掉，搜索语义与排序规则不变。
+- **可复现基准（新增）**：`scripts/bench-gsearch.mjs`（`npm run bench:gsearch`）——10000 播放列表 + 19000 节目单 = 29000 条，9 次连续输入（`c` → `cctv 6 综合`，覆盖 1/2/3 词），把「重建数组 / 分类统计 / 检索」分开计时，并内置一份**冻结的旧实现**（WeakMap 取标题 + 每键重建）在同一进程里做对照；`--pl / --epg / --runs` 可调。
+- **定位（同机 7 轮中位数）**：旧路径 **7.33ms/按键**；其中 `searchGlobal` 7.30ms、重建数组 0.55ms、分类统计 0.62ms。检索的大头是「每个条目都要先取一次小写标题」——2.9 万条 × `WeakMap.get`，而真正需要计分的只是命中条目。
+- **动作**
+  - `GlobalEntry` 增加 `titleLower` 字段：索引在构建时就落小写标题（`globalSearch.ts` 12 处 + App 视图条目 + `libraryEntries`）；`searchGlobal` 直接读字段，外部构造的条目仍回退现算（探针/基准语义不变）。
+  - `searchGlobal` 改两段扫描：先用 `search` 串判命中（未命中即跳过），命中后才读标题算分，省掉对全表的标题取值。
+  - App 侧索引复用：新增 `gsearchIndexView(base, epg, withEpg)`，把「拼接索引数组 + 分类条数统计」按三个引用键缓存。输入词变化只重跑检索；展开/收起、EPG 加载、存储变化才重建。面板关闭且无关键词时仍不读 EPG store（保留 R32 的按需构建）。
+- **复测（同机同脚本 7 轮中位数）**
+  - 整条按键路径 **7.33ms → 3.88ms（−47%）**；其中 `searchGlobal` 7.30 → **3.53ms**；重建数组 0.55ms、分类统计 0.62ms 在按键路径上**归零**（命中缓存）。
+  - 单查询复核：`cctv` 7.29 → **3.54ms**、`cctv 6` 7.94 → **4.39ms**、`综合` 3.62 → **2.33ms**；无节目单的 1 万条场景同样减少约 40%，说明收益来自「每键不再取 2.9 万次标题」而不是某个查询的巧合。
+  - 收尾复跑（同机、有后台负载）：旧 8.06ms → 新 3.90ms（−52%），与上面一轮的 −47% 在同一区间；两轮都显示「重建数组 + 分类统计」在按键路径上消失。
+- **验证**：`npm run check` 通过（svelte-check 0 errors / 313 warnings）；`probe:stores` 新增 2 项（`titleLower` 预存与缺失回退结果一致、标题命中优先于仅副标题命中）→ **134 项 ALL PASS**；`probe:win` 新增 R34 并同步 README 基线锁（306→307）→ **307 passed / 0 failed**；`probe:playlist`、`probe:sync`、`probe:pet` 27/27 全通过；浏览器（vite dev）实点顶栏搜索框输入「设置」，面板正常展开「视图 / 设置」两组结果与「共 2 条结果 2 个分类」统计，无错误覆盖层。
+- **版本与安装**：升到 **0.6.113**（`VERSION` 单源同步 10 处清单），`npm run check` 与 `build:pet` 通过后重打两个外壳：`fluxhub.exe`（19,371,520 B，`1897D695…B4442ED9`）与 `fluxhub-pet.exe`（10,308,096 B，`010D46B7…6339E6AD`）覆盖安装，安装版与构建产物 SHA256 一致；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起，停宿主后残留 0。
+
+## 三十一、Windows 壳补上单向遥测通道（2026-12-30，R35）
+
+- **背景**：前端有四类单向遥测——`ui_first_frame`（首帧已上屏）、`boot.report`（module eval → mount → 双 rAF 首帧的分段耗时）、`perf.report`（`FLUXHUB_PERF=1` 时的采样报告）、`theme.report`（当前主题）。它们只有一条出口：`window.webkit.messageHandlers.fluxhub`；那个 handler 由 **Linux 壳**的 C shim 安装，并在命令分发之前就截住这四个名字（`src-tauri/src/shell/webview.rs::on_message`）。Tauri 壳（Windows）没有 `window.webkit`，`handler?.postMessage` 的可选链把每一次上报都静默吞掉——**没有报错，也没有日志**。
+- **实测证据（安装版 boot.log）**：本轮改动前的 212 次启动记录里，`[boot] js` 与 `ui first frame painted` **各 0 条**，只有宿主的 `[window] setup begin/ready`、`[storage]`、`[pet]` 行；`perf.report` 只落在浏览器 console，主题切换在宿主侧完全无痕。也就是说 Windows 上「启动慢」只能靠感觉：bundle 求值、mount、首帧绘制三段耗时全都拿不到。
+- **动作**
+  - `src/lib/telemetry.ts` 新增 `postTelemetry(name, args)`：有 webkit handler 就发同一条 JSON 字符串（Linux 行为逐字不变），否则回落 `invoke('ui_telemetry', { name, args })` 并 `.catch(() => {})`——**单向**，调用方不等结果、失败也不冒泡成未处理的 Promise 拒绝。
+  - `src/main.ts` 的 `ui_first_frame` / `boot.report`、`src/lib/perf.ts` 的 `perf.report` 全部改走它；`main.ts` 里自建的那段 `window.webkit` 类型断言随之删除（**只剩一条出口**，以后加遥测不会漏掉某个平台）。
+  - `windows-shell/src/main.rs` 新增 `ui_telemetry` 命令：四个名字分别落 `[boot] ui first frame painted`、`[boot] js {args}`、`[perf] {args}`、`[theme] {theme}`，与宿主已有的 `[window]` / `[storage]` 行同一条 boot.log 时间线；未知名字静默忽略，永不失败、不回业务数据（前端发完即忘）。权限清单 `permissions/fluxhub.toml` 与 `generate_handler!` 同步加名。
+  - 共享层 `shell::crash_hook` 是 `#[cfg(unix)]`，Windows 壳不装崩溃钩子，所以 `theme.report` 这条**只落日志**——不假装已经接上崩溃报告（首版曾调 `crash_hook::note_theme`，在 Windows 目标上编译失败 `E0433: could not find crash_hook in shell`，据此收敛为纯日志）。
+- **验证**：`npm run check` 通过（svelte-check 0 errors）；`probe:win` 新增 R35 并同步 README 基线锁（307→308）→ **308 passed / 0 failed**（断言：命令注册 + 权限放行 + `generate_handler!` + 四个名字分支 + 前端单出口 `postTelemetry` + `main.ts`/`perf.ts` 不再摸 `messageHandlers`）；`probe:stores` 134 项、`probe:playlist`、`probe:sync`、`probe:pet` 27/27 全通过。
+- **真机复测（同一台机器，覆盖安装后首次启动）**：boot.log 立刻出现
+  `[boot] ui first frame painted` 与 `[boot] js {"dom_nodes":330,"module_ms":122.5,"mount_ms":159.1,"paint_ms":335.3,"mount_cost_ms":36.6,"paint_cost_ms":176.2}`，
+  以及两条 `[theme] A`（启动首报 + MutationObserver 观察到位）。至此 Windows 侧的启动分段与 Linux 壳同构：`[window] setup begin` → `setup ready` → `[boot] js` 三段可直接相减。同一次记录里 `[boot] js` 全库仍只有这 1 条（历史 211 次启动都没有），可直接作为「改动前缺失」的对照。
+- **版本与安装**：升到 **0.6.114**（`VERSION` 单源同步 10 处清单），`npm run check` 与 `build:pet` 通过后重打两个外壳：`fluxhub.exe`（19,384,320 B，`8A6E7074…93E836AC`）与 `fluxhub-pet.exe`（10,308,096 B，`2AC1E803…3BAB6AA6`）覆盖安装，安装版与构建产物 SHA256 一致；7 秒冒烟 `fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起，停宿主后残留 0。

@@ -5,5 +5,6 @@ commands.allow = [
   "host_info",
   "host_command",
   "set_hit_regions",
-  "native_event_probe"
+  "native_event_probe",
+  "ui_telemetry"
 ]

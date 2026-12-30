@@ -286,6 +286,16 @@ try {
   ], [11, 'view', 'library', 'book']);
   const gs5 = M.searchGlobal(gsMany, '频道', 3, 'playlist');
   check('指定分类展开后放宽到 100 条上限', [gs5.total, gs5.shown, gs5.groups[0].items.length], [10, 10, 10]);
+  // R34：小写标题改成索引构建时预存字段；探针条目没填时必须回退现算且结果一致。
+  const titled = entries.map((e) => ({ ...e, titleLower: e.title.toLowerCase() }));
+  const brief = (r) => JSON.stringify(r.groups.map((g) => [g.kind, g.items.map((x) => x.key)]));
+  check('预存 titleLower 与缺失回退结果一致', brief(M.searchGlobal(titled, 'cctv')), brief(M.searchGlobal(entries, 'cctv')));
+  check('标题命中优先于仅副标题命中（titleLower 计分）',
+    M.searchGlobal([
+      { key: 'sub:1', kind: 'playlist', title: '其他', titleLower: '其他', subtitle: '副标题含 体育', search: '其他 副标题含 体育', action: { type: 'source' } },
+      { key: 'title:1', kind: 'playlist', title: '体育频道', titleLower: '体育频道', subtitle: '副标题', search: '体育频道 副标题', action: { type: 'source' } },
+    ], '体育').groups[0].items.map((x) => x.key),
+    ['title:1', 'sub:1']);
   const recentRaw = [' 体育 ', '体育', 'CCTV', 'cctv', '', 3, null, 'a'.repeat(70), '备份', '下载', '节目', '插件', '阅读'];
   const rec = M.normalizeRecentQueries(recentRaw);
   check('最近搜索归一化：去空/去重/截断/上限 6', [rec.length, rec[0], rec[1], rec[2], new Set(rec).size], [6, '体育', 'CCTV', 'a'.repeat(60), 6]);

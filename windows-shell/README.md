@@ -65,7 +65,8 @@ Tauri 2 的硬规则：**窗口不匹配任何 capability 时，webview 完全�
 - `capabilities/main.json`：显式匹配窗口 label `main`，授予 `core:default`（含事件插件）
   与应用自有权限 `host-commands`；
 - `permissions/fluxhub.toml`：放行 `host_info` / `host_command` / `set_hit_regions` /
-  `native_event_probe` 四个命令；
+  `native_event_probe` / `ui_telemetry` 五个命令（`ui_telemetry` 是前端单向遥测入口，
+  见下方「前端遥测」）；
 - `tauri.conf.json`：窗口 label 显式写死为 `main`，避免默认值漂移导致 capability 失配。
 
 新增、改名命令时必须同时改这三处，否则静态探针会失败：
@@ -78,6 +79,19 @@ npm run probe:win
 `execFileSync` 不能直接执行 `.cmd`（`EINVAL`），改为用当前 node 跑 esbuild 的 JS 入口；
 生成的 `entry.ts` 里 Windows 反斜杠被 esbuild 当转义符，import 说明符统一改 POSIX 斜杠。
 两条现在都在本机实跑通过。
+
+## 前端遥测（R35）
+
+前端四类单向上报（`ui_first_frame` / `boot.report` / `perf.report` / `theme.report`）
+原先只发 `window.webkit.messageHandlers.fluxhub`——那是 **Linux 壳** C shim 装的 handler
+（`src-tauri/src/shell/webview.rs::on_message` 在命令分发前截住这四个名字）。Tauri 壳没有它，
+可选链把上报全部静默吞掉：boot.log 里看不到 JS 的启动分段与首帧，主题切换也不留痕。
+
+现在 `src/lib/telemetry.ts::postTelemetry` 是唯一出口：有 webkit handler 就发同一条 JSON
+（Linux 行为不变），否则发完即忘地 `invoke('ui_telemetry', { name, args })`。
+`windows-shell/src/main.rs::ui_telemetry` 只落盘（`[boot] ui first frame painted` /
+`[boot] js {...}` / `[perf] {...}` / `[theme] X`），不回包、不进命令分发、未知名字静默忽略。
+共享层 `shell::crash_hook` 是 `#[cfg(unix)]`，所以主题这条在 Windows 上暂时只有日志、没有崩溃报告。
 
 ## 原生事件桥
 

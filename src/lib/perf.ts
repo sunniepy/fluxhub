@@ -12,6 +12,8 @@
  * 日常启动与截图不受影响；手动随时可 `window.__fhPerf.run()`。
  */
 
+import { postTelemetry } from './telemetry';
+
 export type PerfMode = 'raf' | 'timer';
 
 export interface PerfScenario {
@@ -179,8 +181,8 @@ async function runScenarios(): Promise<PerfScenario[]> {
 function emit(report: PerfReport): void {
   // 浏览器预览没有宿主 handler：留 console 一份，便于手动核对。
   console.info('[perf]', JSON.stringify(report));
-  const handler = window.webkit?.messageHandlers?.fluxhub;
-  handler?.postMessage(JSON.stringify({ id: 'perf', name: 'perf.report', args: report }));
+  // 与主题/启动分段同一条单向遥测通道：Linux 走 webkit handler，Windows 走 `ui_telemetry`。
+  postTelemetry('perf.report', report as unknown as Record<string, unknown>);
 }
 
 let running = false;

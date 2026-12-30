@@ -724,6 +724,40 @@ mod smoke {
     }
 }
 
+/// 前端单向遥测入口（`ui_first_frame` / `boot.report` / `perf.report` / `theme.report`）。
+///
+/// Linux 壳在 C shim 的消息回调里截住这四类名字（`src-tauri/src/shell/webview.rs::on_message`），
+/// 只落盘、回包都没有。Tauri 壳没有那条回调，早先这些上报在 Windows 上**全部静默丢弃**：
+/// boot.log 里只有宿主的 `[window] setup ...`，JS 的启动分段与首帧永远看不到（「启动慢」
+/// 无从定位），主题切换也不留痕。
+///
+/// 语义必须与 Linux 一致：**单向**。不回业务数据、不因未知名字失败，前端发完就走
+/// （见 `src/lib/telemetry.ts::postTelemetry`），所以这里不需要 `app` 句柄。
+///
+/// 注意：共享层的 `shell::crash_hook` 是 `#[cfg(unix)]`，Windows 壳不装崩溃钩子，
+/// 所以主题这条只落日志（崩溃报告侧要等 Windows 也接上 crash_hook 才谈得上）。
+#[tauri::command]
+fn ui_telemetry(name: String, args: Option<Value>) -> Value {
+    let args = args.unwrap_or_else(|| json!({}));
+    match name.as_str() {
+        // 与 Linux 的 boot_mark("first-paint") 同一语义：窗口显示不押在前端回调上，
+        // 这条只用于把「JS 侧看到首帧」这一时刻写进 boot.log。
+        "ui_first_frame" => fluxhub::elog!("[boot] ui first frame painted"),
+        // JS 启动分段（module eval → mount → 双 rAF 首帧），与宿主的 [boot] 行同一条时间线。
+        "boot.report" => fluxhub::elog!("[boot] js {args}"),
+        // 前端性能探针：只落盘，不进命令分发。
+        "perf.report" => fluxhub::elog!("[perf] {args}"),
+        // 当前主题：主题只活在前端 CSS 变量里，宿主侧只留一行痕迹便于回溯「崩/卡在哪个主题下」。
+        "theme.report" => {
+            if let Some(theme) = args.get("theme").and_then(Value::as_str) {
+                fluxhub::elog!("[theme] {theme}");
+            }
+        }
+        _ => {}
+    }
+    json!({ "ok": true })
+}
+
 #[tauri::command]
 fn native_event_probe(app: tauri::AppHandle) -> Result<Value, String> {
     let payload = json!({
@@ -916,7 +950,8 @@ fn main() {
             host_info,
             host_command,
             set_hit_regions,
-            native_event_probe
+            native_event_probe,
+            ui_telemetry
         ])
         .build(tauri::generate_context!())
         .expect("FluxHub: Tauri runtime failed")

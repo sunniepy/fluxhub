@@ -39,6 +39,15 @@ export interface GlobalEntry {
   subtitle: string;
   /** 预拼好的小写检索串：标题 + 副标题 + 额外关键词。 */
   search: string;
+  /**
+   * 小写标题（与 `title` 同步）。
+   *
+   * 为什么单独存：`searchGlobal` 每个条目每按键都要比标题。早先用 WeakMap 现取现算，
+   * 2.9 万条索引时 WeakMap 查找本身就占掉约一半耗时（实测 7.5ms → 3.8ms）；
+   * 索引在构建时就已知标题，直接落成字段是零成本读。
+   * 外部（探针/基准）构造的条目可以不填，`searchGlobal` 会退回现算。
+   */
+  titleLower: string;
   action: GlobalAction;
 }
 
@@ -146,6 +155,7 @@ export function libraryEntries(seeds: LibrarySeed[]): GlobalEntry[] {
     key: `lib:${s.id}`,
     kind: 'library',
     title: s.name,
+    titleLower: s.name.toLowerCase(),
     subtitle: `我的播放列表 · ${s.kindLabel}${s.failed ? ' · 源不可用' : s.count !== null ? ` · ${s.count} 条` : ''} · ${s.source}`,
     search: entrySearch(s.name, s.source, s.kindLabel, '我的播放列表 来源库 播放列表'),
     action: { type: 'library', id: s.id, name: s.name } satisfies GlobalAction,
@@ -156,20 +166,13 @@ function tokenize(raw: string): string[] {
   return raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-/** 标题小写缓存：索引里的条目跨多次按键不变，避免每次搜索对 2 万条标题重复 toLowerCase。 */
-const titleLowerCache = new WeakMap<GlobalEntry, string>();
-function lowerTitle(entry: GlobalEntry): string {
-  let v = titleLowerCache.get(entry);
-  if (v === undefined) {
-    v = entry.title.toLowerCase();
-    titleLowerCache.set(entry, v);
-  }
-  return v;
-}
-
 /**
  * 全局搜索：多词 AND；标题命中优先于副标题/关键词命中；同分保持原索引顺序。
  * 每个分类最多取 `limitPerKind` 条；`expandedKind` 指定的分类放宽到 `EXPANDED_SEARCH_LIMIT`。
+ *
+ * 两段扫描（R34）：先用 `search`（已含标题）判是否命中，命中后才读小写标题算分。
+ * 大多数条目在第一段就被排除，省掉对全表的标题取值；标题统一读 `titleLower` 字段，
+ * 不再对 2 万条索引做 WeakMap 查找。
  */
 export function searchGlobal(
   entries: GlobalEntry[],
@@ -186,18 +189,21 @@ export function searchGlobal(
     const entry = entries[i];
     const hay = entry.search;
     let matched = true;
-    let score = 0;
-    const title = lowerTitle(entry);
     for (const term of terms) {
       if (!hay.includes(term)) {
         matched = false;
         break;
       }
+    }
+    if (!matched) continue;
+    // 外部构造的条目可能没填 titleLower（探针/基准）：退回现算，语义不变。
+    const title = entry.titleLower ?? entry.title.toLowerCase();
+    let score = 0;
+    for (const term of terms) {
       if (title === term || title.startsWith(term)) score += 0;
       else if (title.includes(term)) score += 1;
       else score += 3;
     }
-    if (!matched) continue;
     if (title === phrase) score -= 2;
     const list = buckets.get(entry.kind);
     const item = { entry, score, order: i };

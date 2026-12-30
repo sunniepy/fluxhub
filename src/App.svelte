@@ -84,6 +84,7 @@
     key: `view:${item.id}`,
     kind: 'view',
     title: item.label,
+    titleLower: item.label.toLowerCase(),
     subtitle: `${item.group} · ${item.hint}`,
     search: `${item.label} ${item.group} ${item.hint}`.toLowerCase(),
     action: { type: 'view', view: item.id },
@@ -390,22 +391,42 @@
 
   // ── 全局搜索（跨视图/频道/节目单/点播/插件/设置/源/阅读）─────────────────
   // 节目单索引按需拼接：面板关闭且无关键词时不读 EPG store，EPG 数据加载不会提前构造 2 万条搜索条目。
-  const gsearchAllEntries = $derived.by<GlobalEntry[]>(() => {
-    const base = [...GLOBAL_VIEW_ENTRIES, ...$globalSearchIndex];
-    if (!gsearchOpen && !query.trim()) return base;
-    return [...base, ...epgSearchEntries($epgChannels, $epgProgrammes)];
+  // R34：拼接结果与分类条数按「基座索引 + 节目单索引 + 是否并入节目单」三键缓存。
+  // 早先每次按键都重建 2.9 万条数组并全量统计一遍分类条数（实测约 1.7ms/按键），
+  // 现在输入词变化只重跑检索本身。
+  const NO_EPG_ENTRIES: GlobalEntry[] = [];
+  type GsearchIndexView = {
+    base: GlobalEntry[];
+    epg: GlobalEntry[];
+    withEpg: boolean;
+    list: GlobalEntry[];
+    stats: { kind: GlobalKind; label: string; count: number }[];
+  };
+  let gsearchIndexCache: GsearchIndexView | null = null;
+  function gsearchIndexView(base: GlobalEntry[], epg: GlobalEntry[], withEpg: boolean): GsearchIndexView {
+    const cached = gsearchIndexCache;
+    if (cached && cached.base === base && cached.epg === epg && cached.withEpg === withEpg) return cached;
+    const list = withEpg ? [...base, ...epg] : base;
+    const counts = new Map<GlobalKind, number>();
+    for (const e of list) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
+    const stats = KIND_ORDER.map((kind) => ({ kind, label: KIND_META[kind].label, count: counts.get(kind) ?? 0 }));
+    gsearchIndexCache = { base, epg, withEpg, list, stats };
+    return gsearchIndexCache;
+  }
+  const gsearchBaseEntries = $derived([...GLOBAL_VIEW_ENTRIES, ...$globalSearchIndex]);
+  const gsearchView = $derived.by(() => {
+    const withEpg = gsearchOpen || query.trim() !== '';
+    const epg = withEpg ? epgSearchEntries($epgChannels, $epgProgrammes) : NO_EPG_ENTRIES;
+    return gsearchIndexView(gsearchBaseEntries, epg, withEpg);
   });
+  const gsearchAllEntries = $derived(gsearchView.list);
   const globalResult = $derived.by(() => {
     const res = searchGlobal(gsearchAllEntries, query, DEFAULT_SEARCH_LIMIT, gsearchExpanded ?? undefined);
     return { ...res, flat: res.groups.flatMap((g) => g.items) };
   });
   const gsearchCursor = $derived(Math.min(gsearchActive, Math.max(0, globalResult.flat.length - 1)));
   const gsearchHl = $derived(createHighlighter(globalResult.terms));
-  const globalScopeStats = $derived.by(() => {
-    const counts = new Map<string, number>();
-    for (const e of gsearchAllEntries) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
-    return KIND_ORDER.map((kind) => ({ kind, label: KIND_META[kind].label, count: counts.get(kind) ?? 0 }));
-  });
+  const globalScopeStats = $derived(gsearchView.stats);
   // 输入词或打开状态变化时，键盘游标回落到首条，并把「展开全部」收回到默认。
   $effect(() => {
     query;
