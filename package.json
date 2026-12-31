@@ -1,7 +1,7 @@
 {
   "name": "fluxhub-desktop",
   "private": true,
-  "version": "0.6.136",
+  "version": "0.6.139",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -707,6 +707,11 @@ class BrowserBridge implements HostBridge {
     if (name === 'source_refresh') {
       throw new Error('预览环境无法联网采集与验效直播源：请用桌面版');
     }
+    if (name === 'source_relay_probe') {
+      const url = String(args?.url ?? '').trim();
+      if (!url) throw new Error('source_relay_probe: 缺少 url');
+      return { ok: true, online: true, status: 200, channels: 3, elapsedMs: 12, preview: true } as T;
+    }
     if (name === 'source_rollback') {
       return {
         path: 'source:snapshot', encoding: 'utf-8', gbkDetected: false,

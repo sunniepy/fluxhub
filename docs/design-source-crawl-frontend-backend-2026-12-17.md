@@ -130,6 +130,8 @@ bridge mock（`bridge/index.ts`）对 8 条命令做**三态**，不一律伪造
 - **R54 已确认源控制**：对齐后端 `SourceEntry.enabled` / `priority`——每行启用复选框（停用不参与刷新，地址置灰）、优先级 `0–100` 数字输入（越界 / 非法收敛回写）、发现源 / 已确认源「全部启用 / 全部停用」批量操作；store 提供 `toggleSourceEnabled` / `setSourcePriority` / `setAllDiscoveryEnabled` / `setAllSourcesEnabled`。
 - **R55 占位符与候选批选**：`parseRelayOutputUrl` 识别 Relay 输出预览的 `?key=<key>` 占位符（不当作真密钥），粘贴时只回填干净中枢地址并提示补填签发 key；右栏候选新增「仅高可信 / 全选 / 清空」批量勾选。
 - **R56 候选筛选与编辑映射撤销**：右栏候选显示高/中/低可信计数，支持按地址或可信度筛选；「仅高可信 / 全选」作用于当前筛选结果；编辑映射删除改为可撤销（`restoreChannelEdit` 按原位放回，重复 key 幂等）。
+- **R58 Relay 仅直播**：`relayOutputUrl` 第 4 参数 `liveOnly`，勾选后输出地址追加 `&kind=live`；草稿 `fluxhub.source.relay.v1` 记 `liveOnly`；`parseRelayOutputUrl` 识别 `kind=live` 并返回 `liveOnly:true`；默认不勾选 = 与 Relay 输出预览一致的全量 live/vod/music。
+- **R59 Relay 探测**：宿主 `source_relay_probe{url, allowPrivate?}` 走 WinHTTP 真实 GET `/sub/m3u`，返回 `{online, status, channels(#EXTINF 计数), elapsedMs, error?}`（401/403/404/429 人话原因，超时/不可达不抛错，日志不含 key）；源管理「探测中枢」按钮按当前草稿 + 仅直播生成地址并展示摘要；复制 / 加入已确认源 / 作为发现源同步使用 `relayLiveOnly`。
 
 ---
 

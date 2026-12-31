@@ -56,6 +56,8 @@ pub(crate) enum RawPointer {
     Wheel { delta: i32 },
     /// 右键抬起：打开播放器原生菜单（播放/暂停、全屏、音轨、字幕）。
     Menu,
+    /// R60：鼠标在视频区移动（每轮泵合并成一条；只用来唤醒沉浸控制条，不参与点击判定）。
+    Move,
 }
 
 /// 判定后的指针动作。语义与 Linux 壳 `shell::passthrough` 同源：
@@ -220,6 +222,9 @@ mod win {
     pub fn pump_once(hwnd: isize, out: &mut Vec<RawPointer>) {
         unsafe {
             let mut msg: MSG = std::mem::zeroed();
+            // R60：一次泵消息里可能积压好几条 WM_MOUSEMOVE（真实鼠标 125–1000Hz，泵 15ms 一轮），
+            // 只捞一条 Move，避免指针判定 worker 的通道被移动消息淹没。
+            let mut moved = false;
             while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.hwnd as isize == hwnd {
                     match msg.message {
@@ -239,7 +244,14 @@ mod win {
                             out.push(RawPointer::Menu);
                             continue;
                         }
-                        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_MOUSEMOVE | WM_RBUTTONDOWN => {
+                        WM_MOUSEMOVE => {
+                            if !moved {
+                                out.push(RawPointer::Move);
+                                moved = true;
+                            }
+                            continue;
+                        }
+                        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN => {
                             continue;
                         }
                         _ => {}
@@ -587,6 +599,18 @@ pub fn cancel_play() -> Value {
 
 /* ---------------- 视频区指针判定 worker ---------------- */
 
+/// R60：视频区鼠标移动唤醒事件的最小间隔（毫秒）。约 12Hz 足够让人感觉即时跟随，
+/// 又不会让高频 `WM_MOUSEMOVE` 把 IPC 刷爆。
+const POINTER_WAKE_MIN_MS: u64 = 80;
+
+/// 纯函数：本次移动是否该发唤醒事件（第一次一定发，之后按 [`POINTER_WAKE_MIN_MS`] 节流）。
+fn pointer_wake_due(last_ms: Option<u64>, now_ms: u64) -> bool {
+    match last_ms {
+        None => true,
+        Some(prev) => now_ms.saturating_sub(prev) >= POINTER_WAKE_MIN_MS,
+    }
+}
+
 /// 把泵线程捞到的原始鼠标事件翻成播放器动作。
 ///
 /// 单独一条线程（不占泵线程、也不在泵线程里锁 `PLAYER`）：`recv_timeout` 等双击窗，
@@ -595,6 +619,7 @@ fn spawn_pointer_worker(app: AppHandle, rx: Receiver<RawPointer>) {
     std::thread::spawn(move || {
         let started = Instant::now();
         let mut gate = PointerGate::default();
+        let mut last_wake_ms: Option<u64> = None;
         loop {
             let now = started.elapsed().as_millis() as u64;
             let next: Option<RawPointer> = match gate.deadline_ms() {
@@ -619,6 +644,15 @@ fn spawn_pointer_worker(app: AppHandle, rx: Receiver<RawPointer>) {
                 Some(RawPointer::Menu) => {
                     gate.cancel_pending();
                     vec![PointerAction::OpenMenu]
+                }
+                Some(RawPointer::Move) => {
+                    // 视频区是原生子窗，鼠标移动到不了 DOM：壳转发一条 `player:pointer`，
+                    // 页面收到后唤回沉浸条并重置自动隐藏计时（悬停视频区同样会淡出）。
+                    if pointer_wake_due(last_wake_ms, now) {
+                        last_wake_ms = Some(now);
+                        emit(&app, "player:pointer", json!({}));
+                    }
+                    Vec::new()
                 }
                 None => gate.take_expired(now).into_iter().collect(),
             };
@@ -1095,15 +1129,52 @@ fn mpv_header_args(headers: &[(String, String)]) -> Vec<String> {
     out
 }
 
-/// 网络直播的缓冲参数：mpv 默认 demuxer 只预读 1 秒，弱网 HLS 很容易连续欠载。
-/// 内外置播放共用同一组参数，避免嵌入页和独立窗口表现不一致。
-fn push_mpv_network_options(cmd: &mut Command) {
-    cmd.arg("--cache=yes")
-        .arg("--demuxer-readahead-secs=15")
-        .arg("--demuxer-max-bytes=128MiB")
-        .arg("--demuxer-max-back-bytes=128MiB")
-        .arg("--audio-buffer=0.4")
-        .arg("--network-timeout=15");
+/// R62：按源协议选 mpv 缓冲参数（探测目标 URL 的实际协议，而不是全部源共用一套）。
+///
+/// - `Http`：HTTP(S) 网络流（HLS / FLV / TS 等）——弱网 HLS 最容易欠载，沿用 15s 预读 / 128MiB；
+/// - `Live`：RTSP / RTMP / UDP / RTP / SRT 实时流——首帧更重要，预读降到 5s / 32MiB，超时 10s；
+/// - `None`：本地文件 / 未知源 / idle 启动且无法判定——不加网络缓冲参数，保持 mpv 默认。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CacheTier {
+    Http,
+    Live,
+}
+
+/// 纯函数：按 URL 协议分档。`None` = 不套网络缓冲参数（本地文件 / 未知协议）。
+fn cache_tier_for(source: Option<&str>) -> Option<CacheTier> {
+    let s = source?.trim().to_ascii_lowercase();
+    if s.starts_with("http://") || s.starts_with("https://") {
+        return Some(CacheTier::Http);
+    }
+    if ["rtsp://", "rtsps://", "rtmp://", "rtmps://", "udp://", "rtp://", "srt://"]
+        .iter()
+        .any(|p| s.starts_with(p))
+    {
+        return Some(CacheTier::Live);
+    }
+    None
+}
+
+/// 内外置播放共用同一套分档参数，避免嵌入页和独立窗口表现不一致。
+fn push_mpv_network_options(cmd: &mut Command, source: Option<&str>) {
+    match cache_tier_for(source) {
+        Some(CacheTier::Http) => {
+            cmd.arg("--cache=yes")
+                .arg("--demuxer-readahead-secs=15")
+                .arg("--demuxer-max-bytes=128MiB")
+                .arg("--demuxer-max-back-bytes=128MiB")
+                .arg("--audio-buffer=0.4")
+                .arg("--network-timeout=15");
+        }
+        Some(CacheTier::Live) => {
+            cmd.arg("--cache=yes")
+                .arg("--demuxer-readahead-secs=5")
+                .arg("--demuxer-max-bytes=32MiB")
+                .arg("--audio-buffer=0.4")
+                .arg("--network-timeout=10");
+        }
+        None => {}
+    }
 }
 
 /// `demuxer-cache-state.underrun` 的上升沿检测器。
@@ -1172,7 +1243,9 @@ fn start_mpv(
 ) -> Result<MpvLaunch, String> {
     let pipe_name = ipc_pipe_name();
     let mut cmd = Command::new(mpv);
-    push_mpv_network_options(&mut cmd);
+    // R62：idle 启动时 mpv 还不知道要播什么，按源地址（起播 URL / 原始源）分档；
+    // relay 开启时实际播放地址是本地 http 中继，但缓存档位按用户源协议选更符合预期。
+    push_mpv_network_options(&mut cmd, url.or(Some(source_url)));
     // D13：`--no-config` 已阻断 watch_later 恢复文件；再显式 `--no-resume-playback` 做双保险
     // （防日后去掉 `--no-config` 时悄悄恢复旧位置）。续播位置只由 `--start`/Load.start_ms 单一真源决定。
     cmd.arg("--no-config")
@@ -1879,7 +1952,7 @@ pub fn play_open(app: &AppHandle, args: &Value) -> Result<Value, String> {
             return Err(PLAY_CANCEL_MSG.into());
         }
         let mut cmd = Command::new(&mpv);
-        push_mpv_network_options(&mut cmd);
+        push_mpv_network_options(&mut cmd, Some(play_url.as_str()));
         // 与内嵌同一份硬解设置：原先外置没传该参数，mpv 默认 `no`，等于恒软解。
         cmd.arg(format!("--hwdec={}", crate::host_api::playback_hwdec_arg()))
             .arg("--no-config")
@@ -2797,12 +2870,15 @@ mod tests {
 
     #[test]
     fn mpv_network_options_cover_buffer_and_timeout() {
-        let mut cmd = Command::new("mpv");
-        push_mpv_network_options(&mut cmd);
-        let args: Vec<String> = cmd
-            .get_args()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
+        // R62：HTTP(S) 网络流沿用满档缓冲；实时流与本地文件不再共用同一组参数。
+        let args_for = |source: Option<&str>| -> Vec<String> {
+            let mut cmd = Command::new("mpv");
+            push_mpv_network_options(&mut cmd, source);
+            cmd.get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect()
+        };
+        let http = args_for(Some("http://example.com/live.m3u8"));
         for expected in [
             "--cache=yes",
             "--demuxer-readahead-secs=15",
@@ -2811,8 +2887,37 @@ mod tests {
             "--audio-buffer=0.4",
             "--network-timeout=15",
         ] {
-            assert!(args.iter().any(|arg| arg == expected), "missing {expected}");
+            assert!(http.iter().any(|arg| arg == expected), "missing {expected}");
         }
+        let live = args_for(Some("RTMP://example.com/live/stream"));
+        for expected in [
+            "--cache=yes",
+            "--demuxer-readahead-secs=5",
+            "--demuxer-max-bytes=32MiB",
+            "--audio-buffer=0.4",
+            "--network-timeout=10",
+        ] {
+            assert!(live.iter().any(|arg| arg == expected), "missing {expected}");
+        }
+        assert!(
+            !live.iter().any(|arg| arg == "--demuxer-readahead-secs=15"),
+            "实时流不应套 HTTP 满档缓冲"
+        );
+        assert!(args_for(Some(r"D:\media\sample.mp4")).is_empty(), "本地文件保持 mpv 默认");
+        assert!(args_for(Some("file:///D:/media/sample.mp4")).is_empty(), "file:// 同样不套网络参数");
+        assert!(args_for(None).is_empty(), "未知源不猜档位");
+        assert_eq!(cache_tier_for(Some("https://a/b")), Some(CacheTier::Http));
+        assert_eq!(cache_tier_for(Some("rtsp://10.0.0.1/x")), Some(CacheTier::Live));
+        assert_eq!(cache_tier_for(Some("udp://239.0.0.1:1234")), Some(CacheTier::Live));
+        assert_eq!(cache_tier_for(None), None);
+    }
+
+    #[test]
+    fn pointer_wake_is_throttled_for_video_area_moves() {
+        assert!(pointer_wake_due(None, 100), "第一次移动一定唤醒");
+        assert!(!pointer_wake_due(Some(100), 179), "间隔不足不重复发");
+        assert!(pointer_wake_due(Some(100), 180), "达到最小间隔才再发");
+        assert!(pointer_wake_due(Some(100), 500));
     }
 
     #[test]

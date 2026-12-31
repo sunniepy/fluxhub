@@ -120,7 +120,8 @@ $env:FLUXHUB_STATE_DIR='E:\AI\.cache\fluxhub-autoplay'
 - 透明洞的字面形态（WebView2 `transparent:true`）——已按决策改用子窗口覆盖；
 - NSIS 安装包（需网络）、安装包未内置示例媒体（真实播放经 `play_open { path }` 传媒体）；
 - Linux WebKit / Qt6 的 `nativeMenu` 仍明确回未实现；Windows `set_hit_regions` 已用窗口 region 实现
-  （`applied:true,input_capture:"window-region"`，会同时裁可见区，当前无调用方）；
+  （`applied:true,input_capture:"window-region"`，会同时裁可见区）；**前端有意不调用**——D16 决定不在
+  原生视频子窗上叠 DOM 穿透层，命令保留给壳/测试与未来的非视频穿透区；
 - 像素回读：Windows 侧 `non_black_ratio` / `misalignment_px` 如实为 `null`；
 - 其它候选引擎（FFmpeg / Media Foundation / HTML5 `<video>` / GStreamer）未接，取舍见 [`player-engines.md`](player-engines.md) §6；
   libVLC 已取消（不随包、不再有代码或选路分支）。

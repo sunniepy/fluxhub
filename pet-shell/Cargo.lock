@@ -753,7 +753,7 @@ dependencies = [
 
 [[package]]
 name = "fluxhub-pet"
-version = "0.6.136"
+version = "0.6.139"
 dependencies = [
  "serde_json",
  "tauri",

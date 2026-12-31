@@ -846,6 +846,37 @@ try {
       [relayPlaceholder.ok, relayPlaceholder.placeholder, relayPlaceholder.base],
       [false, true, 'http://127.0.0.1:8787'],
     );
+    check(
+      'Relay 输出地址可选仅直播（kind=live）',
+      M.relayOutputUrl('http://127.0.0.1:8787', 'relay-abc', 'm3u', true).url,
+      'http://127.0.0.1:8787/sub/m3u?key=relay-abc&kind=live',
+    );
+    const relayLiveParsed = M.parseRelayOutputUrl('http://127.0.0.1:8787/sub/m3u?key=relay-abc&kind=live');
+    check(
+      '解析 Relay 输出地址保留仅直播标记',
+      [relayLiveParsed.ok, relayLiveParsed.liveOnly, M.parseRelayOutputUrl(relayLocal.url).liveOnly ?? false],
+      [true, true, false],
+    );
+    check(
+      'Relay 探测摘要：在线返回频道数与耗时',
+      M.relayProbeSummary({ ok: true, online: true, status: 200, channels: 12, elapsedMs: 34 }),
+      '中枢在线 · 返回 12 个频道（34 ms）',
+    );
+    check(
+      'Relay 探测摘要：失败原因 / 无错误串回退 / 空结果',
+      [
+        M.relayProbeSummary({ ok: true, online: false, status: 401, channels: 0, elapsedMs: 5, error: 'HTTP 401：订阅密钥无效、已吊销或已过期' }),
+        M.relayProbeSummary({ ok: true, online: false, status: 500, channels: 0, elapsedMs: 5 }),
+        M.relayProbeSummary({ ok: false, online: false, status: 0, channels: 0, elapsedMs: 0 }),
+        M.relayProbeSummary(null),
+      ],
+      [
+        '探测失败：HTTP 401：订阅密钥无效、已吊销或已过期',
+        '探测失败：HTTP 500',
+        '探测失败：中枢不可达',
+        '',
+      ],
+    );
     const cfgDup = {
       discovery: [{ id: 'd1', kind: 'm3u', url: 'https://example.com/list.m3u', enabled: true }],
       sources: [{ id: 's1', url: 'http://127.0.0.1:8787/sub/m3u?key=relay-abc', kind: 'm3u', priority: 0, enabled: true }],

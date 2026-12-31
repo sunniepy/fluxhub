@@ -58,12 +58,15 @@
     normalizeFeedUrl,
     parseRelayOutputUrl,
     relayOutputUrl,
+    relayProbeSummary,
+    type RelayProbeReply,
     trustLabel,
     type ChannelEdit,
     type DiscoveryEntry,
     type SourceEntry,
   } from '../stores/sourceModel';
   import { readStorage, writeStorage } from '../storage';
+  import { bridge } from '../bridge';
 
   let kind = $state('m3u');
   let urlInput = $state('');
@@ -105,9 +108,13 @@
   const RELAY_HUB_KEY = 'fluxhub.source.relay.v1';
   let relayBase = $state('http://127.0.0.1:8787');
   let relayKey = $state('');
-  const relayOut = $derived(relayOutputUrl(relayBase, relayKey));
+  let relayLiveOnly = $state(false);
+  const relayOut = $derived(relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly));
   const relayMasked = $derived(relayOut.url ? maskRelayOutputUrl(relayOut.url) : '');
   let relayKeyVisible = $state(false);
+  let relayProbing = $state(false);
+  let relayProbe = $state<RelayProbeReply | null>(null);
+  const relayProbeText = $derived(relayProbeSummary(relayProbe));
 
   /* R53：左栏列表筛选（发现源 / 已确认源共用）。 */
   let listFilter = $state('');
@@ -168,7 +175,35 @@
   }
 
   function saveRelayDraft(): void {
-    writeStorage(RELAY_HUB_KEY, JSON.stringify({ base: relayBase, key: relayKey }));
+    relayProbe = null;
+    writeStorage(RELAY_HUB_KEY, JSON.stringify({ base: relayBase, key: relayKey, liveOnly: relayLiveOnly }));
+  }
+
+  /** R59：对当前 Relay 输出地址做一次真实在线探测（主程序走 WinHTTP，预览模式走 mock）。 */
+  async function probeRelay(): Promise<void> {
+    const out = relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly);
+    if (out.error) {
+      say(out.error, 'warn');
+      return;
+    }
+    if (relayProbing) return;
+    relayProbing = true;
+    relayProbe = null;
+    try {
+      const r = await bridge.sendCommand<RelayProbeReply>('source_relay_probe', {
+        url: out.url,
+        allowPrivate: out.needsPrivate || $sourceConfig.allowPrivate,
+      });
+      relayProbe = r;
+      const text = relayProbeSummary(r);
+      say(text, r.online ? 'ok' : 'warn');
+    } catch (e) {
+      const err = e instanceof Error ? e.message : String(e);
+      relayProbe = { ok: false, online: false, status: 0, channels: 0, elapsedMs: 0, error: err };
+      say(relayProbeSummary(relayProbe), 'warn');
+    } finally {
+      relayProbing = false;
+    }
   }
 
   /** 粘贴完整中枢输出地址时自动拆成地址 + 密钥（填在两栏任意一栏都认）。 */
@@ -189,6 +224,7 @@
     }
     relayBase = parsed.base;
     relayKey = parsed.key;
+    relayLiveOnly = parsed.liveOnly === true;
     saveRelayDraft();
     say('已从完整输出地址解析出中枢地址与订阅密钥');
     return true;
@@ -204,7 +240,7 @@
 
   /** R53：复制含订阅密钥的完整输出地址（给外部播放器或排查用），并提醒勿外传。 */
   async function copyRelayOutput(): Promise<void> {
-    const out = relayOutputUrl(relayBase, relayKey);
+    const out = relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly);
     if (out.error) {
       say(out.error, 'warn');
       return;
@@ -240,9 +276,10 @@
     const raw = readStorage(RELAY_HUB_KEY);
     if (!raw) return;
     try {
-      const o = JSON.parse(raw) as { base?: unknown; key?: unknown };
+      const o = JSON.parse(raw) as { base?: unknown; key?: unknown; liveOnly?: unknown };
       if (typeof o.base === 'string' && o.base.trim()) relayBase = o.base;
       if (typeof o.key === 'string') relayKey = o.key;
+      if (typeof o.liveOnly === 'boolean') relayLiveOnly = o.liveOnly;
     } catch {
       void 0;
     }
@@ -379,7 +416,7 @@
   /** R52：把 Relay 中枢输出（`/sub/m3u?key=…`）直接加入已确认源或发现源。 */
   function addRelayOutput(target: 'sources' | 'discovery'): void {
     saveRelayDraft();
-    const out = relayOutputUrl(relayBase, relayKey);
+    const out = relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly);
     if (out.error) {
       say(out.error, 'warn');
       return;
@@ -749,10 +786,23 @@
           </div>
         </div>
       </div>
+      <label class="chk relay-live">
+        <input
+          type="checkbox"
+          checked={relayLiveOnly}
+          onchange={(e) => {
+            relayLiveOnly = (e.currentTarget as HTMLInputElement).checked;
+            saveRelayDraft();
+            say(relayLiveOnly ? 'Relay 输出仅包含直播频道（kind=live）' : 'Relay 输出包含全部流类型');
+          }}
+        />
+        仅直播频道（输出地址追加 kind=live）
+      </label>
       {#if relayOut.error}
         <p class="hint relay-tip">{relayOut.error}</p>
       {:else}
         <p class="hint relay-out" title="含订阅密钥的中枢输出地址（预览已打码）">输出地址：<span class="url">{relayMasked}</span></p>
+        <p class="hint">默认导出中枢全部流类型（live / vod / music）；勾选「仅直播」后只拉直播流。</p>
         {#if relayOut.needsPrivate && !$sourceConfig.allowPrivate}
           <p class="hint warn-text">本机 / 局域网中枢需放行私网地址：加入时会自动开启「允许私网地址」。</p>
         {/if}
@@ -761,7 +811,15 @@
         <button class="v-btn" disabled={!!relayOut.error} onclick={() => addRelayOutput('sources')}>加入已确认源</button>
         <button class="v-btn ghost" disabled={!!relayOut.error} onclick={() => addRelayOutput('discovery')}>作为发现源</button>
         <button class="v-btn ghost" disabled={!!relayOut.error} onclick={() => void copyRelayOutput()}>复制输出地址</button>
+        <button class="v-btn ghost" disabled={!!relayOut.error || relayProbing} onclick={() => void probeRelay()}>
+          {relayProbing ? '探测中…' : '探测中枢'}
+        </button>
       </div>
+      {#if relayProbeText}
+        <p class="hint relay-probe" class:ok-text={relayProbe?.online} class:warn-text={!relayProbe?.online} role="status">
+          {relayProbeText}
+        </p>
+      {/if}
 
       <h4>启动刷新（可选，默认关）</h4>
       <div class="startup-cfg">
@@ -1075,6 +1133,7 @@
   .url.off { opacity: .5; }
   .relay-grid { display: flex; gap: 8px; flex-wrap: wrap; }
   .relay-grid .field { flex: 1 1 140px; }
+  .relay-live { margin: 2px 0; }
   .relay-key-line { display: flex; gap: 6px; align-items: center; }
   .relay-key-line .v-input { flex: 1; min-width: 0; }
   .relay-key-line .v-btn { padding: 2px 8px; flex: none; }
@@ -1083,6 +1142,8 @@
   .relay-out { display: flex; gap: 4px; min-width: 0; }
   .relay-out .url { color: var(--text-2); }
   .warn-text { color: var(--warn-fg); }
+  .ok-text { color: var(--ok-fg); }
+  .relay-probe { margin: 2px 0 0; }
   .src-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .src-notice .v-btn { padding: 2px 9px; }
   .startup-cfg { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }

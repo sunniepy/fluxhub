@@ -289,6 +289,8 @@ fn host_command(app: tauri::AppHandle, name: String, args: Option<Value>) -> Res
                 let _ = app_emit.emit(NATIVE_EVENT, payload);
             })
         }
+        // R59：Relay 中枢输出 M3U 在线探测（在线 / 频道数 / HTTP 状态），密钥不落日志。
+        "source_relay_probe" => net_transport::source_relay_probe(&args),
         // 点播源（com.acme.vodhub）7 条联网命令：壳侧注入 WinHTTP；共享层没有 HTTP 客户端，
         // 7 条均不进 SHARED_COMMANDS（D10），路由由单测 source_vod_commands_are_routed 锁住。
         "source_vod_discover" => net_transport::source_vod_discover(&args),
@@ -953,6 +955,15 @@ fn main() {
                         pet_ipc::notify("app.visibility", json!({ "visible": *focused }));
                         // 焦点在 FluxHub 时语音 OSD 走顶部胶囊；失焦立即收胶囊（Win+H 交还系统微软语音输入）。
                         voice_osd::on_main_focus(&window.app_handle(), *focused);
+                    }
+                    tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                        // R61：跨屏 DPI 变化（WM_DPICHANGED）由宿主主动通知页面，不等页面
+                        // ResizeObserver 碰运气重排；页面收到后强制重报 player_area。
+                        engine::emit(
+                            window.app_handle(),
+                            "player:dpi",
+                            json!({ "scale": *scale_factor }),
+                        );
                     }
                     _ => {}
                 }

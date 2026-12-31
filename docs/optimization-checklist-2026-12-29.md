@@ -2,9 +2,9 @@
 
 > 扫描范围：前端视图与 stores（`src/`）、插件市场（`MarketView.svelte` / `marketModel.ts` / `marketSession.ts`）、桥接与设置同步、播放列表与收藏、Windows 主壳（`windows-shell/`：TTS、播报、AI、日志、下载）、桌宠壳（`pet-shell/`：IPC、离线 TTS、日志）、探针与构建脚本。
 >
-> 当前基线（2026-12-31，R57 全面核查后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 158 项 ALL PASS；`probe:pet` 27/27；`probe:win` 310/310；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed（Windows 上须 `--lib --no-default-features`，否则会拉 X11/libc 的 Linux 特性）；全部非 Linux 集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --tests --offline`）全部 0 failed（`s9_gate` Linux 真跑 1 ignored）；`market_gate` 14 passed、`host_contract_gate` 24 passed；`windows-shell` 429 passed / 0 failed / 15 ignored（**须 `--test-threads=1`**：`ai_derived` 的 6 条用例共用全局计数，并行跑会互相踩）；`pet-shell` 14 passed / 0 failed；桌宠 `ipc::tests` 2/2。
+> 当前基线（2026-12-31，R62 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 162 项 ALL PASS；`probe:pet` 27/27；`probe:win` 316/316；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed（Windows 上须 `--lib --no-default-features`，否则会拉 X11/libc 的 Linux 特性）；全部非 Linux 集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --tests --offline`）全部 0 failed（`s9_gate` Linux 真跑 1 ignored）；`market_gate` 14 passed、`host_contract_gate` 24 passed；`windows-shell` 431 passed / 0 failed / 15 ignored（**须 `--test-threads=1`**：`ai_derived` 的 6 条用例共用全局计数，并行跑会互相踩）；`pet-shell` 14 passed / 0 failed；桌宠 `ipc::tests` 2/2。
 >
-> 最近提交：`acacc80`（R35）；本清单 R36–R57 各节对应改动仍在工作区，待提交推送。
+> 最近提交：`acacc80`（R35）；本清单 R36–R62 各节对应改动仍在工作区，待提交推送。
 
 ## 一、已完成清单
 
@@ -899,3 +899,51 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
   - `fluxhub` 内核库 **349 passed / 0 failed**；全部非 Linux 集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --tests --offline`）**全部 0 failed**（`s9_gate` 1 ignored = Linux 硬解真跑）；`market_gate` 14、`host_contract_gate` 24。
   - `windows-shell` **429 passed / 0 failed / 15 ignored**；`pet-shell` **14 passed / 0 failed**；`cargo check` 双壳 0 warning。
   - 本轮只改测试、打包脚本与文档，未改运行时源码，版本保持 **0.6.136**（已安装双壳与该版本一致）。
+
+## 五十三、Relay 输出「仅直播」开关（2026-12-31，R58）
+
+- **背景**：R57 核对 Relay 接口条件确认 `/sub/m3u` 不带 `kind` 时会导出 live/vod/music 全量；在未做项清单里列为可选优化。FluxHub 是直播源管理，用户可能需要只导入直播流。
+- **动作**
+  - `sourceModel.ts`：`relayOutputUrl(base, key, format, liveOnly)` 新增第 4 参数，勾选时在 `/sub/m3u?key=…`（或 `catalog.json`）后追加 `&kind=live`；`parseRelayOutputUrl` 识别 `kind=live` 返回可选 `liveOnly: true`（无该参数时不产生额外字段，保持旧深比较兼容）。
+  - `SourceManager.svelte`：Relay 中枢订阅区新增「仅直播频道（输出地址追加 kind=live）」复选框；状态进草稿 `fluxhub.source.relay.v1` 的 `liveOnly`（读不到默认 false）；粘贴带 `kind=live` 的完整输出地址时同步勾选；预览 / 打码 / 复制 / 加入已确认源 / 作为发现源全部沿用同一个输出地址；补充说明「默认全量 live/vod/music」。
+- **验证**
+  - `npm run check` 通过（svelte-check 0 errors）；`probe:stores` **160 项 ALL PASS**（R58 新增 2 项：追加 `kind=live`、解析保留 liveOnly 且普通 URL 为 false）；`probe:win` **310/310**（R58 标记并入既有 SourceManager 检查）；`probe:pet` 27/27、`probe:playlist`、`probe:sync` 全通过；`verify:pet-tts-assets` 通过。
+  - `windows-shell` **429 passed / 0 failed / 15 ignored**（本轮未改 Rust 逻辑；只随版本号重编）。
+  - **未做真机复核**：需启动 Relay 后勾选「仅直播」→ 输出地址含 `&kind=live` → 刷新并发布只拉回直播流；取消勾选恢复全量；粘贴带 `kind=live` 的输出地址自动勾选；刷新页面后草稿保留勾选状态。
+- **版本与安装**：升到 **0.6.137**（`VERSION` 单源同步 10 处清单），`npm run check` / `build:pet` 后重打双壳覆盖安装：`fluxhub.exe`（19,756,032 B，`0DBC720A…BD3CA8ED`）、`fluxhub-pet.exe`（10,236,416 B，`3DFB1CD4…19D93B4C`），安装版与产物 SHA256 一致；8 秒冒烟三进程拉起、停宿主残留 0。
+
+## 五十四、Relay 中枢在线状态 / 频道数探测（2026-12-31，R59）
+
+- **背景**：R57 核对 Relay 接口条件时确认 `/sub/m3u` 返回 `#EXTM3U`（库空也 200 仅头），无 key / 错 key / 吊销 / 过期一律 401 `{"error":"invalid key"}`。此前源管理只能把地址填进源列表等刷新后才知道通不通；未做项清单「Relay 在线状态 / 流数量探测」本轮落地。
+- **动作**
+  - `windows-shell/src/net_transport.rs`：新增 `count_m3u_entries`（按 `#EXTINF` 行计数）与 `source_relay_probe{url, allowPrivate?}`：走既有 `WinHttpTransport`（8s 超时、4 MiB 上限、SSRF 校验沿用 `allowPrivate`），200 且去 BOM / 空白后以 `#EXTM3U` 开头 → `{ok:true, online:true, status:200, channels, elapsedMs}`；200 非 M3U → `online:false` 并说明「缺少 #EXTM3U」；401/403/404/429 及其他状态给中文原因；超时 / 网络失败统一返回 `online:false` 而非抛错；日志只记 `online/status/channels/elapsedMs`，**不打印含 key 的完整 URL**。
+  - `windows-shell/src/main.rs`：`host_command` 新增路由 `"source_relay_probe" => net_transport::source_relay_probe(&args)`。
+  - `src/lib/stores/sourceModel.ts`：新增 `RelayProbeReply` 类型与 `relayProbeSummary`（在线 → `中枢在线 · 返回 N 个频道（M ms）`；失败 → `探测失败：<原因>`；无原因按 `HTTP N` / `中枢不可达` 回退；空结果返回空串）。
+  - `src/lib/components/SourceManager.svelte`：Relay 操作区新增「探测中枢」按钮（探测中显示「探测中…」并禁用），结果行 `role="status"` 按在线 / 失败着色；探测按当前草稿 + `仅直播` 勾选生成地址并带上 `allowPrivate`；修改草稿 / 保存草稿会清空上次探测结果；**同时修正复制输出地址 / 加入已确认源 / 作为发现源也传 `relayLiveOnly`**（R58 时这三处仍用默认全量地址，与预览不一致）。
+  - `src/lib/bridge/index.ts`：预览模式新增 `source_relay_probe` mock 分支（返回在线 3 频道演示）。
+- **验证**
+  - `npm run check` 通过（svelte-check 0 errors）；`probe:stores` **162 项 ALL PASS**（R59 新增 2 项：在线摘要含频道数与耗时、失败原因 / HTTP 回退 / 不可达 / 空结果）；`probe:win` **313/313**（R59 新增 3 项：路由与日志脱敏、UI + mock + 摘要、复制/加入/预览/探测 4 处均带 `relayLiveOnly`）；`probe:pet` 27/27、`probe:playlist`、`probe:sync`、`verify:pet-tts-assets` 全通过。
+  - `windows-shell` **430 passed / 0 failed / 15 ignored**（新增单测 `relay_probe_counts_extinf_and_validates_input`：统计 `#EXTINF` 行 / 空 M3U 为 0 / 缺 url 报错）。
+  - **未做真机复核**：需启动 Relay → 填中枢地址与真实 key → 点「探测中枢」应显示「中枢在线 · 返回 N 个频道（M ms）」且 N 与 `/sub/m3u` 条目数一致；错 key 显示「探测失败：HTTP 401：订阅密钥无效、已吊销或已过期」；停止 Relay 显示不可达 / 超时；勾选「仅直播」后探测只计直播条目；修改地址 / 密钥后旧结果消失。
+- **版本与安装**：升到 **0.6.138**（`VERSION` 单源同步 10 处清单），`npm run check` / `build:pet` 后重打双壳覆盖安装：`fluxhub.exe`（19,730,944 B，`A180CA08…1C30814B`）、`fluxhub-pet.exe`（10,236,416 B，`F5795688…34EFB80F`），安装版与产物 SHA256 一致；8 秒冒烟三进程拉起、停宿主残留 0。
+
+## 五十五、播放器视频区唤醒 / 跨屏 DPI 主动重报 / 按协议缓存参数 + 两项评估（2026-12-31，R60–R62）
+
+- **背景**：R57 整理未做项清单时，[`design/windows/player-interaction.md`](../design/windows/player-interaction.md) §6 的 3 条候选优化（视频区 hover 控制条淡出、`WM_DPICHANGED` 主动重报、按协议选 mpv 缓存参数）与两条评估项（`set_hit_regions` 无调用方、本地模型并发/摘要）仍在列；本轮逐项处理。
+- **R60：视频区鼠标移动唤醒沉浸控制条**
+  - 根因：视频画面是 mpv `--wid` 嵌进主窗口的 `STATIC` 子窗口，鼠标消息到不了 DOM；此前泵线程吞掉 `WM_MOUSEMOVE`，沉浸条（顶栏 / 控制条）隐藏后，在视频区上移动鼠标无法唤回，只能靠键盘或把鼠标移到页面边条。
+  - 改动 `windows-shell/src/player.rs`：`RawPointer` 新增 `Move`；`pump_once` 把一轮泵里积压的 `WM_MOUSEMOVE` 合并成 1 条（真实鼠标 125–1000Hz，泵 15ms 一轮）；指针 worker 按 `POINTER_WAKE_MIN_MS = 80`（约 12Hz）节流 `emit("player:pointer", {})`，不发任何播放命令；`PlayerView.svelte` 收到 `player:pointer` 调 `wakeChrome()` 唤回并重置 3 秒自动隐藏计时（静止后仍按既有逻辑淡出）。
+- **R61：跨屏 DPI 变化（`WM_DPICHANGED`）主动重报**
+  - 根因：跨屏 DPI 变化时页面 CSS 矩形可能不变，宿主只靠下一次 `player_area` 才按新 `scale_factor` 换算；等 ResizeObserver / window.resize 碰运气，拖到不同 DPI 显示器时视频子窗可能短暂错位。
+  - 改动 `windows-shell/src/main.rs`：`on_window_event` 主窗新增 `tauri::WindowEvent::ScaleFactorChanged`（tao 在 `WM_DPICHANGED` 时派发）→ `engine::emit(window.app_handle(), "player:dpi", {scale})`；`PlayerView.svelte` 收到后 `requestAnimationFrame(() => reportArea(true))` 强制重报（`set_area` 每次现读窗口 `scale_factor()` 换算并移动子窗）。
+- **R62：按协议选 mpv 缓存参数**
+  - 改动 `windows-shell/src/player.rs`：`push_mpv_network_options(cmd, source: Option<&str>)` 改为按 `cache_tier_for(source)` 分档：`Http`（http/https）维持 `--cache=yes --demuxer-readahead-secs=15 --demuxer-max-bytes=128MiB --demuxer-max-back-bytes=128MiB --audio-buffer=0.4 --network-timeout=15`；`Live`（rtsp/rtsps/rtmp/rtmps/udp/rtp/srt）降为 5s 预读 / 32MiB / 10s 超时（首帧更快）；`None`（本地文件 / `file://` / 未知协议 / 无法判定）不加剧参数、保持 mpv 默认。内嵌 idle 启动按 `url.or(Some(source_url))`、外置窗口按解析后的 `play_url` 分档。
+  - 单测：`mpv_network_options_cover_buffer_and_timeout` 扩为三档断言；新增 `pointer_wake_is_throttled_for_video_area_moves`。
+- **两项评估（不改运行时）**
+  - `set_hit_regions` 调用方：Windows 已实现窗口 region 应用（`applied:true,input_capture:"window-region"`），但 `SetWindowRgn` 会同时裁剪可见区，且 D16 已定案不在原生视频子窗上叠 DOM 穿透层；**结论：前端有意不调用**，命令保留给壳 / 测试 / 未来非视频穿透区，不再是缺口；[`design/windows/README.md`](../design/windows/README.md) §8 与 [`design/windows/player-interaction.md`](../design/windows/player-interaction.md) §6 已同步措辞。
+  - 本地模型并发 / 摘要：本机 `llama-server` 单实例 8080（Qwen3-4B，`-np 1` 单槽，单实例是此前显存实测后的定案）；`net_transport` 的 `AI_AUX_MAX_INFLIGHT = 2` 与 `MT_MAX_INFLIGHT = 8` 分桶隔离（aux：摘要 / EPG / 语音语义；mt：译文不互挤）；`ai_summary` 每 `MIN_SEGS = 4` 句定稿触发、窗口 `WINDOW = 12`、超时 `AI_AUX_TIMEOUT_MS = 6000`、缓存键带 `summary-v2` 版本、TTL 7 天，Busy / 超时静默跳过不影响播放。**结论：当前并发与摘要配置合理，保持现状**；若后续要再提摘要/翻译并发，需先评估 `-np` 上调带来的 KV 显存占用与 4K 硬解余量。
+- **验证**
+  - `npm run check` 通过（svelte-check 0 errors）；`probe:win` **316/316**（R60–R62 新增 3 项：视频区移动唤醒、DPI 事件强制重报、缓存三档）；`probe:stores` 162 项、`probe:pet` 27/27、`probe:playlist`、`probe:sync`、`verify:pet-tts-assets` 全通过。
+  - `windows-shell` **431 passed / 0 failed / 15 ignored**（新增 1 条移动节流单测；缓存参数单测扩三档；全量 release 构建通过）。
+  - **未做真机复核**：桌面壳起播后在视频区上移动鼠标应唤回控制条、静止 3 秒淡出（点击/双击/滚轮/右键语义不变）；双屏不同缩放比例间拖动主窗，播放中视频子窗不偏位；rtmp/rtsp 源首帧与 HTTP HLS 缓冲档位按预期生效（日志可对照 `play_open` 参数）。
+- **版本与安装**：升到 **0.6.139**（`VERSION` 单源同步 10 处清单），`npm run check` / `build:pet` 后重打双壳覆盖安装：`fluxhub.exe`（19,731,968 B，`4BF4FFBB…BEE508BD`）、`fluxhub-pet.exe`（10,236,928 B，`76DADEE6…70CB839`），安装版与产物 SHA256 一致；8 秒冒烟三进程拉起、停宿主残留 0。

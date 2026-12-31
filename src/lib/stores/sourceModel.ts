@@ -416,10 +416,34 @@ export interface RelayOutputResult {
  * Relay 中枢订阅出口（R52）：中枢地址 + 订阅密钥 → `/sub/m3u?key=…`（或 `catalog.json`）。
  * 对应 D 盘 Relay 后台「输出预览 / 订阅密钥」页；地址可带反向代理前缀。
  */
+export type RelayProbeReply = {
+  ok?: boolean;
+  online?: boolean;
+  status?: number;
+  channels?: number;
+  elapsedMs?: number;
+  error?: string;
+};
+
+/** R59：把 `source_relay_probe` 的回报整理成一行可读文案（在线 / 失败原因）。 */
+export function relayProbeSummary(r: RelayProbeReply | null | undefined): string {
+  if (!r) return '';
+  if (r.online) {
+    const ch = Math.max(0, Math.floor(Number(r.channels ?? 0) || 0));
+    const ms = Math.max(0, Math.round(Number(r.elapsedMs ?? 0) || 0));
+    return `中枢在线 · 返回 ${ch} 个频道（${ms} ms）`;
+  }
+  const err = String(r.error ?? '').trim();
+  if (err) return `探测失败：${err}`;
+  const status = Number(r.status ?? 0);
+  return status > 0 ? `探测失败：HTTP ${status}` : '探测失败：中枢不可达';
+}
+
 export function relayOutputUrl(
   baseRaw: string,
   keyRaw: string,
   format: 'm3u' | 'catalog' = 'm3u',
+  liveOnly = false,
 ): RelayOutputResult {
   const baseCheck = normalizeFeedUrl(baseRaw);
   if (baseCheck.error) {
@@ -439,7 +463,9 @@ export function relayOutputUrl(
     return { url: '', error: '中枢地址格式不正确', needsPrivate: false };
   }
   const tail = format === 'catalog' ? 'catalog.json' : 'm3u';
-  const url = `${base}/sub/${tail}?key=${encodeURIComponent(key)}`;
+  // R58：可选仅导出直播流（Relay 支持 kind=live；不传时全量 live/vod/music）。
+  const kindQuery = liveOnly ? '&kind=live' : '';
+  const url = `${base}/sub/${tail}?key=${encodeURIComponent(key)}${kindQuery}`;
   return { url, error: '', needsPrivate: isPrivateFeedUrl(url) };
 }
 
@@ -458,6 +484,8 @@ export interface ParsedRelayOutput {
   ok: boolean;
   /** R55：是 Relay 输出地址，但 key 仍为输出预览里的 `<key>` 占位符（未替换订阅密钥）。 */
   placeholder?: boolean;
+  /** R58：输出地址带 `kind=live`（仅直播流）。 */
+  liveOnly?: boolean;
 }
 
 /** R53：从完整的中枢输出地址反解「中枢地址 + 订阅密钥」（用户从 Relay 输出预览直接粘贴）。 */
@@ -483,7 +511,8 @@ export function parseRelayOutputUrl(raw: string): ParsedRelayOutput {
   if (/[<>]/.test(key)) {
     return { base, key: '', format, ok: false, placeholder: true };
   }
-  return { base, key, format, ok: true };
+  const liveOnly = u.searchParams.get('kind') === 'live';
+  return liveOnly ? { base, key, format, ok: true, liveOnly: true } : { base, key, format, ok: true };
 }
 
 /** 识别 Relay 中枢输出地址（列表里打「Relay」标签用）。 */

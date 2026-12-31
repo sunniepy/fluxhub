@@ -1631,6 +1631,117 @@ pub fn source_discover(args: &Value) -> Result<Value, String> {
     Ok(serde_json::to_value(res).unwrap_or(Value::Null))
 }
 
+/// 统计 M3U 正文中的频道条目数（`#EXTINF` 行数，忽略前后空白）。
+fn count_m3u_entries(body: &str) -> usize {
+    body.lines()
+        .filter(|l| l.trim_start().starts_with("#EXTINF"))
+        .count()
+}
+
+/// R59 `source_relay_probe{url, allowPrivate?}` → `{ok, online, status, channels, elapsedMs, error?}`。
+///
+/// 对 Relay 输出 M3U 做一次真实 GET（System WinHTTP）：200 且以 `#EXTM3U` 开头 → 在线并返回
+/// 频道数；401/403/404 等给出可读原因；网络不可达 / 超时返回 `online:false` 而非抛异常。
+/// 地址含订阅密钥，**日志绝不打印完整 URL**。
+pub fn source_relay_probe(args: &Value) -> Result<Value, String> {
+    let url = arg_str_required(args, "url", "source_relay_probe")?;
+    let allow_private = args
+        .get("allowPrivate")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let mut transport = WinHttpTransport::new(
+        allow_private,
+        "FluxHub/0.6 (+source-manager)",
+        8_000,
+        4 * 1024 * 1024,
+    );
+    let started = Instant::now();
+    let reply = match transport.fetch(&HttpRequest::get(url)) {
+        Ok(resp) => {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            if resp.status == 200 {
+                let body = resp.body.trim_start_matches('\u{feff}').trim_start();
+                if body.starts_with("#EXTM3U") {
+                    let channels = count_m3u_entries(body);
+                    json!({
+                        "ok": true,
+                        "online": true,
+                        "status": 200,
+                        "channels": channels,
+                        "elapsedMs": elapsed_ms,
+                    })
+                } else {
+                    json!({
+                        "ok": true,
+                        "online": false,
+                        "status": 200,
+                        "channels": 0,
+                        "elapsedMs": elapsed_ms,
+                        "error": "中枢返回 200 但不是 M3U（缺少 #EXTM3U），请确认地址是 Relay 中枢",
+                    })
+                }
+            } else {
+                let reason = match resp.status {
+                    401 => "订阅密钥无效、已吊销或已过期",
+                    403 => "无权访问该订阅",
+                    404 => "中枢未提供 /sub/m3u（地址可能不是 Relay 中枢）",
+                    429 => "中枢限流，请稍后再试",
+                    _ => "中枢返回异常状态",
+                };
+                json!({
+                    "ok": true,
+                    "online": false,
+                    "status": resp.status,
+                    "channels": 0,
+                    "elapsedMs": elapsed_ms,
+                    "error": format!("HTTP {}：{reason}", resp.status),
+                })
+            }
+        }
+        Err(TransportError::Http(code)) => {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            json!({
+                "ok": true,
+                "online": false,
+                "status": code,
+                "channels": 0,
+                "elapsedMs": elapsed_ms,
+                "error": format!("HTTP {code}"),
+            })
+        }
+        Err(TransportError::Timeout) => {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            json!({
+                "ok": true,
+                "online": false,
+                "status": 0,
+                "channels": 0,
+                "elapsedMs": elapsed_ms,
+                "error": "连接中枢超时（8 秒）",
+            })
+        }
+        Err(TransportError::Network(msg)) => {
+            let elapsed_ms = started.elapsed().as_millis() as u64;
+            json!({
+                "ok": true,
+                "online": false,
+                "status": 0,
+                "channels": 0,
+                "elapsedMs": elapsed_ms,
+                "error": msg,
+            })
+        }
+    };
+    fluxhub::elog!(
+        "[source] relay_probe online={} status={} channels={} elapsedMs={}",
+        reply.get("online").and_then(Value::as_bool).unwrap_or(false),
+        reply.get("status").and_then(Value::as_u64).unwrap_or(0),
+        reply.get("channels").and_then(Value::as_u64).unwrap_or(0),
+        reply.get("elapsedMs").and_then(Value::as_u64).unwrap_or(0)
+    );
+    Ok(reply)
+}
+
 /// `source_refresh{pluginId, selectedUrls?}` → `RefreshReport`（含 `playlist`）。
 ///
 /// 刷新完成后：写回配置（health/notified/sources）、原子写「好快照」、经 `emit`
@@ -3411,5 +3522,14 @@ mod tests {
         assert!(matches!(err, HttpError::Connect(_)), "{err:?}");
         assert!(err.to_string().contains("拒绝访问本机/内网地址"), "{err}");
         assert!(!charged);
+    }
+
+    #[test]
+    fn relay_probe_counts_extinf_and_validates_input() {
+        let m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"c1\" group-title=\"央视\",CCTV-1\nhttp://a/1\n  #EXTINF:-1,CCTV-2\nhttp://a/2\n";
+        assert_eq!(count_m3u_entries(m3u), 2);
+        assert_eq!(count_m3u_entries("#EXTM3U\n"), 0);
+        let err = source_relay_probe(&json!({})).unwrap_err();
+        assert!(err.contains("缺少 url"), "{err}");
     }
 }

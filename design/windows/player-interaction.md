@@ -49,6 +49,7 @@ mpv JSON IPC（命名管道，PeekNamedPipe 轮询） → 10Hz player:state → 
 | 左键双击 | 第二击距第一击 ≤300ms 且距离 ≤12px（丢弃挂起的单击） | `player_cmd { action: "fullscreen", value: !当前 }` | 窗口全屏/还原；`player:fullscreen { value }` 事件同步页面 |
 | 滚轮一格 | `WheelMerger` 20ms 窗口合并，每跨 ±120 → ±5% | `player_cmd { action: "volume", value: 当前±5 (0..130) }` | `player:state.volume` |
 | 两次单击间隔 >300ms / 位置差 >12px | 上一击先兑现为单击，新一击另行挂起 | 同单击 | 两次 `toggle` |
+| 鼠标移动（R60） | 泵线程每轮把积压的 `WM_MOUSEMOVE` 合并成 1 条 `RawPointer::Move`，worker 按 80ms 节流 | 不发命令，`emit("player:pointer", {})` | `PlayerView.wakeChrome()` 唤回顶栏/控制条并重置 3 秒空闲计时（悬停视频区期间仍会自动淡出） |
 
 - 双击判定用 `fluxhub::shell::passthrough` 的 `DOUBLE_CLICK_WINDOW_MS` / `CLICK_SLOP_PX`
   常量，滚轮合并直接复用 `WheelMerger`，与 Linux 壳不出现两套阈值；
@@ -109,8 +110,8 @@ mpv JSON IPC（命名管道，PeekNamedPipe 轮询） → 10Hz player:state → 
 - **未做**：Linux WebKit / Qt6 的 `nativeMenu` 仍明确回未实现（Qt6 无播放器，`setSubtitle` 也明确拒绝）；
   像素回读（`non_black_ratio` 仍为 `null`）、NSIS 安装包（需 GitHub 下载 NSIS 压缩包，网络受限）、
   内置示例媒体未随包。
-- **候选优化（未排期）**：
-  1. 视频区 hover 时控制条淡出——可复用 `passthrough::BarState`，但需要鼠标进入/离开事件；
-  2. 窗口跨屏 DPI 变化事件（`WM_DPICHANGED`）主动触发页面重报，而不是等页面 ResizeObserver；
-  3. 网络流源按协议选缓存参数（`--cache` / `--demuxer-max-bytes`），当前保持 mpv 默认；
-  4. 长按 2×、滑动切台等手势仅属移动端设计，Windows 桌面不引入。
+- **候选优化进展（R60–R62，0.6.139）**：
+  - 已实现（R60）：视频区 hover 唤醒与淡出——泵线程把 `WM_MOUSEMOVE` 合并成 `RawPointer::Move`（每轮 1 条）+ worker 80ms 节流 → `player:pointer` → 页面 `wakeChrome()`；视频区上移动鼠标也能唤回控制条，静止 3 秒后按既有逻辑淡出；点击/双击/滚轮/右键不变。
+  - 已实现（R61）：跨屏 DPI 变化主动重报——主窗 `tauri::WindowEvent::ScaleFactorChanged`（tao 在 `WM_DPICHANGED` 派发）→ 宿主 emit `player:dpi{scale}` → 页面 `requestAnimationFrame(() => reportArea(true))` 强制重报，不再依赖页面 ResizeObserver / window.resize 兜底。
+  - 已实现（R62）：按协议选 mpv 缓存参数——`push_mpv_network_options(cmd, source)` 分三档：HTTP(S) 维持 15s 预读 / 128MiB / 15s 超时；RTSP/RTMP/UDP/RTP/SRT 降为 5s / 32MiB / 10s 超时；本地文件与未知协议不加剧参数（mpv 默认）。内嵌 idle 启动按 `url.or(Some(source_url))`、外置按解析后的 `play_url` 分档。
+  - 仍不做：长按 2×、滑动切台等手势仅属移动端设计，Windows 桌面不引入。

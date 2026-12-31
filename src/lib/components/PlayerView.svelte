@@ -2146,6 +2146,14 @@
       } else if (event.topic === 'player:pip') {
         // 画中画进入/退出（含壳侧停播时自动还原退出）：页面只跟壳的真值走。
         pipOn = Boolean(payload.value);
+      } else if (event.topic === 'player:pointer') {
+        // R60：视频区是原生子窗，鼠标移动到不了 DOM；壳转发移动事件用来唤回沉浸条，
+        // 并把 3 秒自动隐藏计时重新拨满（悬停视频区期间同样会淡出）。
+        wakeChrome();
+      } else if (event.topic === 'player:dpi') {
+        // R61：宿主收到 WM_DPICHANGED 主动通知。页面 CSS 矩形可能没变，但宿主要按新 DPI
+        // 重新换算物理坐标，所以这里不等 ResizeObserver，直接强制重报一次。
+        requestAnimationFrame(() => reportArea(true));
       } else if (event.topic === 'player:bilingual') {
         bilingual = {
           on: Boolean(payload.on),
