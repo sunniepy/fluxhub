@@ -107,8 +107,13 @@ $env:FLUXHUB_STATE_DIR='E:\AI\.cache\fluxhub-autoplay'
 - 桌面快捷方式 `C:\Users\Public\Desktop\FluxHub.lnk` 与开始菜单
   `...\Programs\FluxHub\FluxHub.lnk` 都由 MSI 创建，目标固定为 `C:\Program Files\FluxHub\fluxhub.exe`；
 - 已用「解包布局」真机验证：仅 `fluxhub.exe` + `tools/mpv/` 的目录可起播、关窗退出码 0、无 mpv 残留；
-- NSIS 目标保留在配置中，但打包时需从 GitHub 下载 `nsis-3.13.zip`（本机网络 502/超时），
-  本轮只产出 MSI。
+- NSIS 目标可按需通过 `npx --no-install tauri build --bundles nsis` 生成（`tauri.conf.json`
+  默认 `targets` 仍为 `["msi"]`，`release.ps1` / `verify.ps1` 显式只打 msi）：
+  2026-12-31 已产出 `windows-shell/target/release/bundle/nsis/FluxHub_0.6.140_x64-setup.exe`
+  （104,294,260 B / 99.46 MiB，SHA256 `30B18090…928B8DEF8`）。打包首次需联网获取
+  `nsis_tauri_utils` 与 `nsis-3.13.zip`；注意本机 `D:\tools\nsis` 的 `share/nsis/Stubs`
+  缺 x86 stub（仅 amd64-unicode），直接跑会报 `reading stub "...zlib-x86-unicode"`，
+  应把完整官方 `nsis-3.13` 解压目录放进 `PATH` 并设 `NSISDIR` 指向该目录。
 
 ## 7. 素材
 
@@ -118,7 +123,7 @@ $env:FLUXHUB_STATE_DIR='E:\AI\.cache\fluxhub-autoplay'
 ## 8. 仍未做
 
 - 透明洞的字面形态（WebView2 `transparent:true`）——已按决策改用子窗口覆盖；
-- NSIS 安装包（需网络）、安装包未内置示例媒体（真实播放经 `play_open { path }` 传媒体）；
+- ~~NSIS 安装包（需网络）~~ → 已补齐（0.6.140，见 §6）；NSIS 安装/卸载真机实测待人工复核；安装包未内置示例媒体（真实播放经 `play_open { path }` 传媒体，设计如此）；
 - Linux WebKit / Qt6 的 `nativeMenu` 仍明确回未实现；Windows `set_hit_regions` 已用窗口 region 实现
   （`applied:true,input_capture:"window-region"`，会同时裁可见区）；**前端有意不调用**——D16 决定不在
   原生视频子窗上叠 DOM 穿透层，命令保留给壳/测试与未来的非视频穿透区；

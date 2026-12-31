@@ -969,3 +969,19 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
   - `npm run check` 通过（svelte-check 0 errors）；`probe:win` **317/317**；`probe:stores` 162 项、`probe:pet` 27/27、`probe:playlist`、`probe:sync`、`verify:pet-tts-assets` 全通过；`windows-shell` **431 passed / 0 failed / 15 ignored**。
   - **未做真机复核**：双击启动主窗显示时机与此前无肉眼差异；启动瞬间点关闭不再残留无主窗进程；重复运行 `verify.ps1` 稳定。
 - **版本与安装**：升到 **0.6.140**（`VERSION` 单源同步 10 处清单），`npm run check` / `build:pet` 后重打双壳与 MSI 并覆盖安装：`fluxhub.exe`（19,685,376 B，`7A75DF58…218A1A40`）、`fluxhub-pet.exe`（10,236,928 B，`477458E0…78D45C60`）、`FluxHub_0.6.140_x64_en-US.msi`（135,045,120 B，`4DB87626…FDBE15BB9`），安装版与产物 SHA256 一致；8 秒冒烟三进程拉起、`CloseMainWindow` 优雅退出、残留 0。
+
+## 五十八、NSIS 安装包补齐（2026-12-31，R64）
+
+- **背景**：R57 全面核查后整理的工程/设计遗留里，`design/windows/README.md` §6/§8 的「NSIS 安装包（需网络）」是唯一仍可自动产出的交付项；此前因 GitHub 下不动 `nsis-3.13.zip` 只产出 MSI。
+- **结果**：经系统代理下载 Tauri 官方 `nsis-3.13.zip` 到 `E:\AI\.cache\nsis-3.13.zip`（2,363,925 B，解压到 `E:\AI\.cache\nsis-3.13\nsis-3.13`），用 `NSISDIR` + `PATH` 指向完整 NSIS 3.13，并在 `windows-shell/` 执行 `npx --no-install tauri build --bundles nsis`，产出：
+  - `windows-shell/target/release/bundle/nsis/FluxHub_0.6.140_x64-setup.exe`（104,294,260 B / 99.46 MiB，SHA256 `30B1809064727C8B5BF2E5CD1A0DF888D16ECCC81463D64C3637CF8928B8DEF8`）
+- **踩坑与结论（已写进 `design/windows/README.md` §6）**：
+  1. 本机 `D:\tools\nsis\share\nsis\Stubs` 只有 `amd64-unicode` 系列，缺 x86 stub；直接 `tauri build --bundles nsis` 会 `reading stub "...zlib-x86-unicode"` 失败。需用完整官方 `nsis-3.13` 目录并设 `NSISDIR`、把它放到 `PATH` 最前（避开 `D:\tools\nsis\bin`）。
+  2. 失败重试前要清掉 `windows-shell/target/release/nsis` 残留目录，否则报 `目录不是空的 (os error 145)`。
+  3. Tauri 对 exe 的 bundle type 标记：MSI 构建后 `target/release/fluxhub.exe` 为 `7A75DF58…`（与安装目录一致）；NSIS 构建会把 target 内 exe 重标记为 nsis 型（`649800D9…`，同源 0.6.140，仅标记字节不同），MSI 内仍是 `7A75DF58…`。安装目录保持 MSI 版，两份安装包各自自洽。
+  4. `tauri.conf.json` 的 `targets` 维持 `["msi"]`（`release.ps1` / `verify.ps1` 均显式 `--bundles msi`，不受影响）；NSIS 按需 `--bundles nsis` 产出。
+- **未做项清单（R64 收尾后）**：
+  1. 16 组人工真机验收（`docs/acceptance-0.6.139-2026-12-31.md` §4，含 R63 启动瞬间关窗复核与 R64 NSIS 静默安装/卸载实测）；
+  2. 真实 Xtream 账号实测（`docs/xtream-golive-checklist-2026-12-26.md` §7.4）；
+  3. Linux 平台门禁（`packaging/verify-pkg.sh` / `verify-rpm.sh` / `verify-desktop-install.sh`、`s9_gate` 硬解真跑需 Linux 实机）；
+  4. 明确非目标 / 设计边界：透明洞字面形态（已改子窗口方案）、安装包不内置示例媒体、Linux WebKit/Qt6 `nativeMenu` 与 Qt6 `setSubtitle` 不实现、Windows 像素回读 `non_black_ratio`/`misalignment_px` 如实为 null、其它候选播放引擎不接。
