@@ -2,9 +2,9 @@
 
 > 扫描范围：前端视图与 stores（`src/`）、插件市场（`MarketView.svelte` / `marketModel.ts` / `marketSession.ts`）、桥接与设置同步、播放列表与收藏、Windows 主壳（`windows-shell/`：TTS、播报、AI、日志、下载）、桌宠壳（`pet-shell/`：IPC、离线 TTS、日志）、探针与构建脚本。
 >
-> 当前基线（2026-12-31，R62 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 162 项 ALL PASS；`probe:pet` 27/27；`probe:win` 316/316；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed（Windows 上须 `--lib --no-default-features`，否则会拉 X11/libc 的 Linux 特性）；全部非 Linux 集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --tests --offline`）全部 0 failed（`s9_gate` Linux 真跑 1 ignored）；`market_gate` 14 passed、`host_contract_gate` 24 passed；`windows-shell` 431 passed / 0 failed / 15 ignored（**须 `--test-threads=1`**：`ai_derived` 的 6 条用例共用全局计数，并行跑会互相踩）；`pet-shell` 14 passed / 0 failed；桌宠 `ipc::tests` 2/2。
+> 当前基线（2026-12-31，R63 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 162 项 ALL PASS；`probe:pet` 27/27；`probe:win` 317/317；`probe:sync` ALL PASS；`windows-shell/verify.ps1` 17 pass / 0 fail / 1 unsupported / 0 skipped（`OK`）；`fluxhub` 内核库 349 passed / 0 failed（Windows 上须 `--lib --no-default-features`，否则会拉 X11/libc 的 Linux 特性）；全部非 Linux 集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --tests --offline`）全部 0 failed（`s9_gate` Linux 真跑 1 ignored）；`market_gate` 14 passed、`host_contract_gate` 24 passed；`windows-shell` 431 passed / 0 failed / 15 ignored（**须 `--test-threads=1`**：`ai_derived` 的 6 条用例共用全局计数，并行跑会互相踩）；`pet-shell` 14 passed / 0 failed；桌宠 `ipc::tests` 2/2。
 >
-> 最近提交：`3fee42b`（R58–R62，0.6.139；含前序 `1a7b466` R36–R57），已推送 `origin/main`，工作区干净；MSI 已按 0.6.139 重生成，验收归档见 [`docs/acceptance-0.6.139-2026-12-31.md`](acceptance-0.6.139-2026-12-31.md)。
+> 最近提交：R63（0.6.140，见 §五十七）与前序 `2807a30`（验收归档）、`3fee42b`（R58–R62，0.6.139；含 `1a7b466` R36–R57）均已推送 `origin/main`；验收归档见 [`docs/acceptance-0.6.139-2026-12-31.md`](acceptance-0.6.139-2026-12-31.md)（含 0.6.140 增量）。
 
 ## 一、已完成清单
 
@@ -953,3 +953,19 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
 - **MSI 重生成**：在 `windows-shell/` 执行 `npx --no-install tauri build --bundles msi`（WiX 3.14.1 本机缓存命中），产出 `windows-shell/target/release/bundle/msi/FluxHub_0.6.139_x64_en-US.msi`（135,049,216 B / 128.79 MiB，SHA256 `77BD288C544A3B6CFCAAE2359B93A2F8A4CB34589BCF35123AD960130A55242B`）；Tauri 打包时对 `fluxhub.exe` 写入 bundle type 信息导致二进制哈希变化，已重新覆盖安装并复核 SHA256 一致（`FBA2FEFE…C377D17576`），8 秒冒烟三进程拉起、停宿主残留 0。
 - **验收归档**：新增 [`docs/acceptance-0.6.139-2026-12-31.md`](acceptance-0.6.139-2026-12-31.md)，汇总 0.6.139 的构建产物哈希、自动化门禁实测（`npm run check`、`probe:win` 316/316、`probe:stores` 162、`probe:pet` 27/27、`probe:playlist` / `probe:sync`、`verify:pet-tts-assets`、`windows-shell` 431、`pet-shell` 14、内核库 349 与集成套件 R57 全量口径）、R58–R62 功能证据与 16 组待人工真机验收索引（含 Xtream 真账号与 Linux 平台门禁两项环境边界）及复现命令。
 - **提交推送**：`git add -A && git commit`（`3fee42b`，R58–R62）+ `git push origin main`（推送时临时经系统代理 `127.0.0.1:7897`，未改 git 配置）；工作区干净，`main` 与 `origin/main` 同步。
+
+## 五十七、启动关窗竞态修复与验收脚本稳定化（2026-12-31，R63）
+
+- **背景**：跑官方验收驱动 `windows-shell/verify.ps1` 时暴露真问题——`closes within 5s` 失败（`still running after WM_CLOSE, killed`）：主窗刚出现就发 `WM_CLOSE`，主窗消失但进程一直不退。复现定位两处：
+  1. **应用侧**：主窗按 `tauri.conf.json` 默认 `visible: true` 在事件循环启动前已可见；此时到达的 `WM_CLOSE` 未走到 tao 的 `CloseRequested`（`api.prevent_close` + `request_exit`），而被默认窗口过程直接销毁窗口 → Tauri 收不到 `Destroyed/CloseRequested`，进程变成无主窗残留。
+  2. **验收脚本侧**：tao 的 `Tao Thread Event Target` 也是可见顶层窗口（空标题），主窗尚未显示时 .NET `Process.MainWindowHandle` 可能指到它；脚本原先只等 `MainWindowHandle != 0`，会把 `WM_CLOSE` 发给错误窗口并提前测几何。另 bundle 检查取目录里第一个 `*.msi`，0.6.140 构建后仍显示旧 0.6.139 文件名。
+- **改动**
+  - `windows-shell/tauri.conf.json`：主窗新增 `"visible": false`。
+  - `windows-shell/src/main.rs`：`setup` 只 `set_size(1120x700)`，不再在启动早期 `show`；`.run()` 增加 `tauri::RunEvent::Ready` 分支——事件循环已开始泵消息后 `unminimize + show + set_focus`，此时 `WM_CLOSE` 稳定走 `CloseRequested`；退出清理仍只在 `RunEvent::Exit` 执行。
+  - `windows-shell/verify.ps1`：等待主窗改为「`MainWindowHandle != 0` 且 `MainWindowTitle -eq 'FluxHub'`」；bundle 检查取最新 `*.msi`（`Sort-Object LastWriteTime -Descending`）。
+  - `scripts/probe-windows-contract.mjs`：新增 R63 静态断言（`visible: false` + `RunEvent::Ready` + `window.show()` + verify 标题等待），并把单实例检查里 `window.is_minimized()` 旧锚点换成 `RunEvent::Ready` + `unminimize`；探针总数 316 → **317**（README 与探针基线同步 317）。
+- **验证**
+  - `windows-shell/verify.ps1`：**17 pass / 0 fail / 1 unsupported / 0 skipped**（`OK`；unsupported 为 Windows 按设计不支持的 crash reporting）；`window appears` / `client area 1120x700 (logical) 1400x875px at dpi 120` / `closes within 5s exit code 0` / `msi/nsis bundle FluxHub_0.6.140_x64_en-US.msi (128.8 MiB)` 全 PASS。
+  - `npm run check` 通过（svelte-check 0 errors）；`probe:win` **317/317**；`probe:stores` 162 项、`probe:pet` 27/27、`probe:playlist`、`probe:sync`、`verify:pet-tts-assets` 全通过；`windows-shell` **431 passed / 0 failed / 15 ignored**。
+  - **未做真机复核**：双击启动主窗显示时机与此前无肉眼差异；启动瞬间点关闭不再残留无主窗进程；重复运行 `verify.ps1` 稳定。
+- **版本与安装**：升到 **0.6.140**（`VERSION` 单源同步 10 处清单），`npm run check` / `build:pet` 后重打双壳与 MSI 并覆盖安装：`fluxhub.exe`（19,685,376 B，`7A75DF58…218A1A40`）、`fluxhub-pet.exe`（10,236,928 B，`477458E0…78D45C60`）、`FluxHub_0.6.140_x64_en-US.msi`（135,045,120 B，`4DB87626…FDBE15BB9`），安装版与产物 SHA256 一致；8 秒冒烟三进程拉起、`CloseMainWindow` 优雅退出、残留 0。

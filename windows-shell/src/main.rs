@@ -883,14 +883,9 @@ fn main() {
             // 外框 791 CSS 放不进 125% 屏的工作区（~765），底部控制条被任务栏盖住。
             if let Some(window) = app.get_webview_window("main") {
                 window.set_size(tauri::LogicalSize::new(1120.0, 700.0))?;
-                // 启动时若被系统/启动器按最小化或隐藏状态落窗（用户报「快捷方式打不开」），
-                // 显式还原并前置，保证点图标就能看到窗口。
-                if window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true) {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                    fluxhub::elog!("[window] 启动时处于最小化/隐藏，已还原前置");
-                }
+                // R63：主窗按 tauri.conf 的 `visible:false` 创建，等事件循环就绪（RunEvent::Ready）
+                // 再显示：早于事件循环可见的窗口收到 WM_CLOSE 会被 DefWindowProc 直接销毁，
+                // Tauri 的 CloseRequested 收不到，窗口消失而进程残留到二次关闭才退。
             }
             fluxhub::elog!("[window] setup ready");
             // 桌宠：宿主侧命名管道服务端（收 show_main / toggle_main / hide_main / open_settings）
@@ -979,24 +974,38 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("FluxHub: Tauri runtime failed")
         .run(|app, event| {
-            // 正常退出时主动关库：让 WAL 有机会 checkpoint，
-            // 也保证下一次 `Exit` 之前的命令不会看到半开状态。
-            if let tauri::RunEvent::Exit = event {
-                // 桌宠随软件关闭而关闭：先同步通知桌宠退出（正常关闭路径），Job 强杀兜底。
-                pet_ipc::shutdown();
-                // 本地翻译服务随软件退出：只停宿主自己拉起的 llama-server（外部手动实例不碰）。
-                local_translate::shutdown();
-                // 先收播放器：把 mpv 子进程与视频子窗口清掉，不留孤儿进程。
-                // 先停播报执行器（丢弃在途动作），再停声音队列（清队列 + 恢复 ducking 原音量），
-                // 最后杀 SAPI 子进程并收播放器。
-                announce::shutdown();
-                volume_controller::shutdown();
-                tts_queue::shutdown();
-                tts::shutdown();
-                asr_stream::shutdown();
-                asr::shutdown();
-                player::shutdown_from_app(app);
-                host_api::storage_shutdown();
+            match event {
+                tauri::RunEvent::Ready => {
+                    // R63：事件循环已开始泵消息，此时显示主窗才安全——这时到达的 WM_CLOSE
+                    // 会走 tao 的 CloseRequested 分支（api.prevent_close + request_exit），
+                    // 不会在启动瞬间被 DefWindowProc 销毁成无主窗进程。
+                    use tauri::Manager;
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+                // 正常退出时主动关库：让 WAL 有机会 checkpoint，
+                // 也保证下一次 `Exit` 之前的命令不会看到半开状态。
+                tauri::RunEvent::Exit => {
+                    // 桌宠随软件关闭而关闭：先同步通知桌宠退出（正常关闭路径），Job 强杀兜底。
+                    pet_ipc::shutdown();
+                    // 本地翻译服务随软件退出：只停宿主自己拉起的 llama-server（外部手动实例不碰）。
+                    local_translate::shutdown();
+                    // 先收播放器：把 mpv 子进程与视频子窗口清掉，不留孤儿进程。
+                    // 先停播报执行器（丢弃在途动作），再停声音队列（清队列 + 恢复 ducking 原音量），
+                    // 最后杀 SAPI 子进程并收播放器。
+                    announce::shutdown();
+                    volume_controller::shutdown();
+                    tts_queue::shutdown();
+                    tts::shutdown();
+                    asr_stream::shutdown();
+                    asr::shutdown();
+                    player::shutdown_from_app(app);
+                    host_api::storage_shutdown();
+                }
+                _ => {}
             }
         });
 }

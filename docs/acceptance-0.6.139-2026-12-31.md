@@ -97,3 +97,32 @@ cd windows-shell; npx --no-install tauri build --bundles msi
 ```
 
 > 历史逐轮真机验收记录见 `docs/optimization-checklist-2026-12-29.md` 各节「验证 / 未做真机复核」与 `docs/verify-source-crawl-0.6.30.md` 等文档。
+
+## 6. 0.6.140 增量（R63，2026-12-31）
+
+跑官方验收驱动 `windows-shell/verify.ps1` 时发现「主窗刚出现即 `WM_CLOSE` → 窗口消失但进程残留」的启动竞态，并修正验收脚本等待主窗的方式；详情见 `docs/optimization-checklist-2026-12-29.md` §五十七。
+
+### 6.1 官方验收驱动结果（0.6.140）
+
+`powershell -ExecutionPolicy Bypass -File windows-shell\verify.ps1`：**17 pass / 0 fail / 1 unsupported / 0 skipped**（`OK`；unsupported 为 Windows 按设计不支持的 crash reporting）。
+
+| 项 | 结果 |
+| --- | --- |
+| `window appears` | PASS，主窗映射（等待标题 `FluxHub` 的主窗） |
+| `client area 1120x700 (logical)` | PASS，1400x875px @ dpi 120 |
+| `closes within 5s` | PASS，exit code 0（`RunEvent::Ready` 后再显示主窗，`WM_CLOSE` 稳定走 `CloseRequested`） |
+| `msi/nsis bundle` | PASS，`FluxHub_0.6.140_x64_en-US.msi (128.8 MiB)` |
+
+其余探针：`npm run check` 通过；`probe:win` **317/317**；`probe:stores` 162 项；`probe:pet` 27/27；`probe:playlist` / `probe:sync` / `verify:pet-tts-assets` 通过；`windows-shell` 431 passed / 0 failed / 15 ignored。
+
+### 6.2 0.6.140 构建产物
+
+| 产物 | 大小（字节） | SHA256 | 一致性 |
+| --- | --- | --- | --- |
+| `FluxHub_0.6.140_x64_en-US.msi` | 135,045,120（128.79 MiB） | `4DB87626D73408B75F07E66C0D75DA740FC537A4B84B7E795203523FDBE15BB9` | `windows-shell/target/release/bundle/msi/` |
+| `fluxhub.exe` | 19,685,376 | `7A75DF5886A6E0A5D7C7BB2B64C07DD9E46FC82F6F448CD4ED1D0ACE218A1A40` | 与安装目录一致 |
+| `fluxhub-pet.exe` | 10,236,928 | `477458E0B9530EBE29120BF5B400700BDEEF4AD1C18CBCDD4AA1665478D45C60` | 与安装目录一致 |
+
+8 秒冒烟：`fluxhub` / `fluxhub-pet` / `llama-server` 三进程拉起；`CloseMainWindow` 优雅退出（exit 0），残留 0。
+
+§4 的 16 组待人工真机验收索引不变；R63 新增真机复核项：启动瞬间点关闭不再残留无主窗进程、主窗显示时机无可见回退。

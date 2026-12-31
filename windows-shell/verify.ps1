@@ -317,7 +317,10 @@ public class FhWin32 {
         Start-Sleep -Milliseconds 200
         $proc.Refresh()
         if ($proc.HasExited) { break }
-        if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { break }
+        # R63: tao 的隐藏消息泵窗口（Tao Thread Event Target）也是可见顶层窗口，
+        # 只判 MainWindowHandle 非零会在主窗显示前提前退出循环并把 WM_CLOSE 发给错误窗口。
+        # 主窗按 visible:false 创建、RunEvent::Ready 后再显示，这里等标题为 FluxHub 的主窗。
+        if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $proc.MainWindowTitle -eq 'FluxHub') { break }
     }
     $proc.Refresh()
 
@@ -390,7 +393,7 @@ else {
         else {
             $bundle = Invoke-Native 'cargo' @('tauri', 'build', '--bundles', 'msi') $ShellDir
         }
-        $msi = @(Get-ChildItem (Join-Path $ShellDir 'target\release\bundle\msi') -Filter '*.msi' -ErrorAction SilentlyContinue)
+        $msi = @(Get-ChildItem (Join-Path $ShellDir 'target\release\bundle\msi') -Filter '*.msi' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
         if ($bundle.code -eq 0 -and $msi.Count -gt 0) {
             $mb = [math]::Round($msi[0].Length / 1MB, 1)
             Add-Result 'bundle' 'msi/nsis bundle' 'PASS' ("{0} ({1} MiB); NSIS target needs a GitHub download at build time" -f $msi[0].Name, $mb)

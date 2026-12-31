@@ -14,7 +14,7 @@
 #   invoke('set_hit_regions', { regions }) -> { ok, accepted, applied, input_capture }
 [package]
 name = "fluxhub-windows"
-version = "0.6.139"
+version = "0.6.140"
 edition = "2021"
 description = "FluxHub Windows shell (Tauri 2 + WebView2)"
 
