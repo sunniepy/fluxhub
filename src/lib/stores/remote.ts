@@ -4,6 +4,7 @@ import { bridgeStore } from './bridgeStore';
 import { switchToChannel, stepChannel, type TuneOutcome } from './channelSwitch';
 import { settings } from './settingsStore';
 import { requestChronoSearch } from './chronoSearch';
+import { requestGlobalSearch } from './globalSearchRequest';
 import { requestRemoteBack, requestRemoteHome } from './remoteNav';
 import { isTyping } from '../dom';
 
@@ -290,6 +291,7 @@ export type AnnouncementKind =
   | 'voice_result'
   | 'task_done'
   | 'playback_failed'
+  | 'channel_switch'
   | 'live_error'
   | 'disk_low'
   | 'component_fault';
@@ -486,15 +488,11 @@ async function commitChannel(): Promise<void> {
   }
 }
 
-/** 切台结果的 OSD 回显：成功「频道 N · 标题」+ 形态/总数；失败只写号码与原因，不假装切过。 */
+/** 切台结果回显：成功不再走右下角交互 OSD——改由 PlayerView 的调台横幅（底部居中）统一呈现；
+ *  失败仍走交互 OSD，因为横幅只描述「正在播什么」、不承载错误态。 */
 function showTuneOutcome(out: TuneOutcome, channel?: number): void {
+  if (out.ok) return; // 成功：player:track 事件触发调台横幅，这里不再重复回显
   const head = channel != null ? `频道 ${channel}` : undefined;
-  if (out.ok) {
-    const text = out.ch != null ? `频道 ${out.ch} · ${out.title}` : out.title;
-    const how = out.how === 'load' ? '切换中' : '起播中';
-    show(text, `${how} · 共 ${out.count} 个频道`, 'channel');
-    return;
-  }
   if (out.code === 'no-playlist') {
     show(head ?? '未导入播放列表', out.message, 'channel');
     return;
@@ -542,6 +540,34 @@ export function chronoSearchKeyword(text: string): string {
 }
 
 /**
+ * R47：语音全局搜索的关键词抽取。与时间轴检索的区别是**只去触发词与句首客套**，
+ * 标题里的「的 / 里 / 中 / 吧」等一律保留——「搜索 我和我的祖国」不能被改字成
+ * 「我和我祖国」，否则全局索引一条都命不中。
+ */
+export function globalSearchKeyword(text: string): string {
+  let rest = String(text ?? '');
+  // 长触发词先删，避免「搜索一下」先被「搜索」切碎后留下孤零零的「一下」。
+  for (const t of [...CHRONO_SEARCH_TRIGGERS].sort((a, b) => b.length - a.length)) {
+    rest = rest.split(t).join(' ');
+  }
+  rest = rest
+    .replace(/[，。！？、；：,.!?;:"'`()（）【】\[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const LEAD = ['能不能', '可以', '想要', '帮我', '请', '一下', '有没有', '关于', '看看', '吧', '呢', '啊'];
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const w of LEAD) {
+      if (rest.startsWith(w)) {
+        rest = rest.slice(w.length).trim();
+        changed = true;
+      }
+    }
+  }
+  return rest.trim();
+}
+
+/**
  * 落地一个语音/遥控动作；返回 `true` = 已由界面层实际执行成功，`false` = 动作未落地或执行失败
  * （只出 OSD 说明）。返回值供语音指令结果播报判断：只播确已执行的结果，不把失败/未落地动作说成
  * 「已执行」。AI 语义动作 `x.fluxhub.player.play_pause` / `fullscreen` 与遥控动作名不同，这里做别名。
@@ -582,6 +608,17 @@ async function apply(id: string, count: number, voiceText = ''): Promise<boolean
     case 'back':
       requestRemoteBack();
       return true;
+    // R47：语音全局搜索——关键词填进顶栏搜索框，结果覆盖频道 / 收藏 / 播放列表 / 节目单 /
+    // 点播 / 插件 / 设置项；不自动起播、不改视图（结果面板是浮层）。
+    case 'x.fluxhub.search': {
+      const kw = globalSearchKeyword(voiceText);
+      if (!kw) {
+        show('语音搜索', '没有可用的搜索关键词', 'global-search');
+        return false;
+      }
+      requestGlobalSearch(kw);
+      return true;
+    }
     // P3c R5 / D11：语音检索时间轴（纯本地白名单动作，零出网、不自动起播、不改意图）。
     case 'x.fluxhub.chrono.search': {
       const kw = chronoSearchKeyword(voiceText);

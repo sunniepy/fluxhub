@@ -120,6 +120,17 @@ bridge mock（`bridge/index.ts`）对 8 条命令做**三态**，不一律伪造
 - `busy` 时按钮 `disabled` + `aria-busy`，暂停按钮独立可用（长任务中的可控性）；
 - 报告条每条失败可展开看原因，附「回滚 / 重试 / Reset 解卡」三个动作，Reset 只清 `sourceRuntime`，不动配置与列表。
 
+### 2.8 R52：左栏源管理优化与 Relay 中枢对接
+
+- **地址规范化 / 查重**：`sourceModel.normalizeFeedUrl` 去空白、无协议自动补（本机 / 内网补 `http://`，其余 `https://`），只放行 http(s)；`findFeedDuplicate` 按规范化 URL 查重（发现源 / 已确认源），重复时保留输入并提示，不再盲目追加。
+- **移除可撤销**：左栏发现源、已确认源「删除 / 移除」后结果条带「撤销」，`restoreDiscoveryEntry` / `restoreSourceEntry` 按原位置放回（重复 id 幂等）。
+- **Relay 中枢订阅**：左栏新增「中枢地址 + 订阅密钥」草稿（本机界面缓存 `fluxhub.source.relay.v1`，不写入源配置），`relayOutputUrl` 拼出 D 盘 Relay 中枢的 `/sub/m3u?key=…` 输出，预览地址对 key 打码（`maskRelayOutputUrl`）；可一键「加入已确认源」（`addSourceEntry`，kind=m3u）或「作为发现源」。
+- **本机私网门禁联动**：Relay 默认 `http://127.0.0.1:8787` 属私网，`relayOutputUrl().needsPrivate` 为真且当前未开启 `allowPrivate` 时，加入动作会自动开启「允许私网地址」并在结果条明确说明；列表里 Relay 输出带 `Relay` 标签（`isRelayOutputUrl`）。
+- **R53 细节**：`parseRelayOutputUrl` 支持把用户粘贴的完整 `/sub/m3u?key=…`（或反代 / `catalog.json`）拆回地址 + 密钥；密钥框可显隐切换；「复制输出地址」走 Clipboard API + 兜底并提示勿外传；发现源 / 已确认源共用筛选框（地址 / 类型 / Relay 标签，无匹配显示空态，不改变撤销索引逻辑）。
+- **R54 已确认源控制**：对齐后端 `SourceEntry.enabled` / `priority`——每行启用复选框（停用不参与刷新，地址置灰）、优先级 `0–100` 数字输入（越界 / 非法收敛回写）、发现源 / 已确认源「全部启用 / 全部停用」批量操作；store 提供 `toggleSourceEnabled` / `setSourcePriority` / `setAllDiscoveryEnabled` / `setAllSourcesEnabled`。
+- **R55 占位符与候选批选**：`parseRelayOutputUrl` 识别 Relay 输出预览的 `?key=<key>` 占位符（不当作真密钥），粘贴时只回填干净中枢地址并提示补填签发 key；右栏候选新增「仅高可信 / 全选 / 清空」批量勾选。
+- **R56 候选筛选与编辑映射撤销**：右栏候选显示高/中/低可信计数，支持按地址或可信度筛选；「仅高可信 / 全选」作用于当前筛选结果；编辑映射删除改为可撤销（`restoreChannelEdit` 按原位放回，重复 key 幂等）。
+
 ---
 
 ## 3. 后端优化

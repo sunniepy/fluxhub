@@ -11,7 +11,7 @@ use crate::pet_pipe::{
 use serde_json::{json, Value};
 use std::ffi::c_void;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -130,6 +130,8 @@ fn dispatch(app: &tauri::AppHandle, line: &str) {
                 "task.progress",
                 json!({ "running": n > 0, "percent": pct, "count": n }),
             );
+            // 播放让位只在边沿发；桌宠重启时可能正处在播放中，这里补发一次当前状态。
+            let _ = send_now("sys.playback", json!({ "hidden": playback_active() }));
         }
         // P3 对话（v0.11）：按住果果说话 —— 起录 / 结束走宿主 ASR 链路，结果由 `talk.reply`
         // 或 `talk.error` 回推（带 seq，旧轮回包在桌宠页被丢弃）。
@@ -137,6 +139,32 @@ fn dispatch(app: &tauri::AppHandle, line: &str) {
         "talk_stop" => crate::pet_talk::on_stop(app, &v),
         _ => {}
     }
+}
+
+// ---------------------------------------------------------------- 播放让位（R46）
+
+/// 内置播放页是否正在放视频（直播 / 本地文件 / 点播）。只做边沿去重与桌宠重启补发，不落盘。
+static PLAYBACK_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// 宿主 → 桌宠：让开播放画面（`hidden=true`）/ 回位（`false`）。
+///
+/// 走非阻塞 `notify`：停播是从 UI 线程的命令路径触发的，这里绝不能等一次管道连接；
+/// 状态没变就不发——视频轨格式反复变化不该反复推同一条事件。
+pub fn playback_hide(hidden: bool) {
+    if PLAYBACK_ACTIVE.swap(hidden, Ordering::SeqCst) == hidden {
+        return;
+    }
+    notify("sys.playback", json!({ "hidden": hidden }));
+    if hidden {
+        // 用户开始看视频：唤醒常听立刻让麦，播放期间不录音、不插嘴。
+        crate::pet_wake::stand_down();
+    }
+    fluxhub::elog!("[pet] playback hide={hidden}");
+}
+
+/// 当前是否处于播放让位：桌宠唤醒常听据此停麦（用户正看电视时不插嘴）。
+pub fn playback_active() -> bool {
+    PLAYBACK_ACTIVE.load(Ordering::SeqCst)
 }
 
 /// 在后台线程建宿主管道服务端；只在 `setup` 里调一次。

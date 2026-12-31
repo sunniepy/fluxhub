@@ -12,6 +12,7 @@
 //! - 语音指令结果 `voice_result` → scene `system`，P1（只播执行结果，不复述识别原文）
 //! - 任务完成 `task_done` → scene `task`，P2；1.2s 窗口内连续完成合并成一句「N 个任务已完成」
 //! - 播放失败 `playback_failed` → scene `playback`，P1
+//! - 换台 `channel_switch` → scene `playback`，P1（念台名；按频道各自去重，不挡换到别的台）
 //! - 直播错误 `live_error` → scene `live`，P1
 //! - 磁盘严重不足 `disk_low` → scene `system`，P0（严重；检测见 `fault_monitor`）
 //! - 关键组件损坏 `component_fault` → scene `system`，P0（严重；检测见 `fault_monitor`）
@@ -30,6 +31,7 @@ pub enum EventKind {
     VoiceResult,
     TaskDone,
     PlaybackFailed,
+    ChannelSwitch,
     LiveError,
     DiskLow,
     ComponentFault,
@@ -41,6 +43,7 @@ impl EventKind {
             "voice_result" | "voice" => Some(EventKind::VoiceResult),
             "task_done" | "task" => Some(EventKind::TaskDone),
             "playback_failed" | "playback" => Some(EventKind::PlaybackFailed),
+            "channel_switch" | "channel" | "switch_channel" => Some(EventKind::ChannelSwitch),
             "live_error" | "live" => Some(EventKind::LiveError),
             "disk_low" | "disk" | "disk_critical" => Some(EventKind::DiskLow),
             "component_fault" | "component" | "component_damaged" => Some(EventKind::ComponentFault),
@@ -53,6 +56,7 @@ impl EventKind {
             EventKind::VoiceResult => "voice_result",
             EventKind::TaskDone => "task_done",
             EventKind::PlaybackFailed => "playback_failed",
+            EventKind::ChannelSwitch => "channel_switch",
             EventKind::LiveError => "live_error",
             EventKind::DiskLow => "disk_low",
             EventKind::ComponentFault => "component_fault",
@@ -64,6 +68,7 @@ impl EventKind {
             EventKind::VoiceResult => "voice",
             EventKind::TaskDone => "task",
             EventKind::PlaybackFailed => "player",
+            EventKind::ChannelSwitch => "channel",
             EventKind::LiveError => "live",
             EventKind::DiskLow => "disk",
             EventKind::ComponentFault => "component",
@@ -75,6 +80,7 @@ impl EventKind {
             EventKind::VoiceResult => "voice.result",
             EventKind::TaskDone => "task.done",
             EventKind::PlaybackFailed => "playback.failed",
+            EventKind::ChannelSwitch => "channel.switch",
             EventKind::LiveError => "live.error",
             EventKind::DiskLow => "disk.critical",
             EventKind::ComponentFault => "component.critical",
@@ -86,13 +92,16 @@ impl EventKind {
             EventKind::VoiceResult => "system",
             EventKind::TaskDone => "task",
             EventKind::PlaybackFailed => "playback",
+            EventKind::ChannelSwitch => "playback",
             EventKind::LiveError => "live",
             EventKind::DiskLow | EventKind::ComponentFault => "system",
         }
     }
 
     pub fn priority(self) -> &'static str {
+        // 换台单独一条：默认预设 `important` 只放行 P0/P1，写字数更少的一条便于单独调整。
         match self {
+            EventKind::ChannelSwitch => "P1",
             EventKind::VoiceResult | EventKind::PlaybackFailed | EventKind::LiveError => "P1",
             EventKind::TaskDone => "P2",
             EventKind::DiskLow | EventKind::ComponentFault => "P0",
@@ -104,6 +113,7 @@ impl EventKind {
             EventKind::VoiceResult => "指令已执行",
             EventKind::TaskDone => "下载完成",
             EventKind::PlaybackFailed => "播放失败，请检查播放源",
+            EventKind::ChannelSwitch => "已切换频道",
             EventKind::LiveError => "直播出现错误，请检查直播源",
             EventKind::DiskLow => "磁盘空间严重不足",
             EventKind::ComponentFault => "关键组件损坏，请重新安装或修复",
@@ -115,10 +125,17 @@ impl EventKind {
 pub fn build_args(kind: EventKind, text: &str) -> Value {
     let trimmed = text.trim();
     let body = if trimmed.is_empty() { kind.default_text() } else { trimmed };
+    // 换台按「频道」各自去重：同一台 3s 内不重复念，连按换到别的台不被去重窗口吞掉
+    // （其余事件仍用 eventKey 作为去重键，同类事件 3s 内只播一次）。
+    let dedup_key = if kind == EventKind::ChannelSwitch {
+        format!("{}.{body}", kind.event_key())
+    } else {
+        kind.event_key().to_string()
+    };
     json!({
         "source": kind.source(),
         "eventKey": kind.event_key(),
-        "dedupKey": kind.event_key(),
+        "dedupKey": dedup_key,
         "scene": kind.scene(),
         "priority": kind.priority(),
         "text": body,
@@ -146,7 +163,8 @@ pub fn produce(kind: EventKind, text: &str) -> Value {
             crate::pet_ipc::notify("playback.failed", json!({ "text": args["text"] }))
         }
         EventKind::LiveError => crate::pet_ipc::notify("live.error", json!({ "text": args["text"] })),
-        EventKind::DiskLow | EventKind::ComponentFault => {}
+        // 换台太频繁，桌宠气泡不再跟播（避免每次换台都弹一下），只出声。
+        EventKind::ChannelSwitch | EventKind::DiskLow | EventKind::ComponentFault => {}
     }
     crate::announce::enqueue(&args).unwrap_or_else(|e| {
         json!({
@@ -295,6 +313,7 @@ mod tests {
             (EventKind::VoiceResult, "system", "P1", "voice", "voice.result"),
             (EventKind::TaskDone, "task", "P2", "task", "task.done"),
             (EventKind::PlaybackFailed, "playback", "P1", "player", "playback.failed"),
+            (EventKind::ChannelSwitch, "playback", "P1", "channel", "channel.switch"),
             (EventKind::LiveError, "live", "P1", "live", "live.error"),
             (EventKind::DiskLow, "system", "P0", "disk", "disk.critical"),
             (
@@ -311,11 +330,18 @@ mod tests {
             assert_eq!(a["priority"], prio, "{} priority", kind.as_str());
             assert_eq!(a["source"], source, "{} source", kind.as_str());
             assert_eq!(a["eventKey"], key, "{} eventKey", kind.as_str());
-            assert_eq!(a["dedupKey"], key, "{} dedupKey", kind.as_str());
+            if kind == EventKind::ChannelSwitch {
+                // 换台按频道去重：键里带台名，换到别的台不会被 3s 去重窗口吞掉。
+                assert_eq!(a["dedupKey"], "channel.switch.结果", "换台 dedupKey 带频道");
+            } else {
+                assert_eq!(a["dedupKey"], key, "{} dedupKey", kind.as_str());
+            }
             assert_eq!(a["text"], "结果");
         }
         assert_eq!(EventKind::parse("voice_result"), Some(EventKind::VoiceResult));
         assert_eq!(EventKind::parse(" LIVE "), Some(EventKind::LiveError));
+        assert_eq!(EventKind::parse("channel_switch"), Some(EventKind::ChannelSwitch));
+        assert_eq!(EventKind::parse("CHANNEL"), Some(EventKind::ChannelSwitch));
         assert_eq!(EventKind::parse("disk_low"), Some(EventKind::DiskLow));
         assert_eq!(EventKind::parse("DISK"), Some(EventKind::DiskLow));
         assert_eq!(EventKind::parse("component_fault"), Some(EventKind::ComponentFault));

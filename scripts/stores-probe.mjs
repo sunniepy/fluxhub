@@ -24,6 +24,7 @@ const { load, cleanup } = bundleTsModule(
     `export * from '${src}/lib/stores/settingsBackup';`,
     `export * from '${src}/lib/stores/playlistReload';`,
     `export * from '${src}/lib/stores/marketSession';`,
+    `export * from '${src}/lib/stores/sourceModel';`,
     `export * from '${src}/lib/stores/globalSearchModel';`,
     `export * from '${src}/lib/stores/playlistModel';`,
     `export * from '${src}/lib/stores/playlistLibrary';`,
@@ -791,6 +792,72 @@ try {
         { box: g(0, 420, 200, 200), value: 'below' },
       ], 'right'),
       'right',
+    );
+
+    // ---- R52：源地址规范化 / 查重 / Relay 中枢输出 ----
+    section('sourceModel：地址规范化与 Relay 中枢输出');
+    check('裸域名补 https', M.normalizeFeedUrl('example.com/list.m3u'), { url: 'https://example.com/list.m3u', error: '' });
+    check('本机地址补 http 并去空白', M.normalizeFeedUrl('  127.0.0.1:8787/base  '), { url: 'http://127.0.0.1:8787/base', error: '' });
+    check('非 http(s) 拒收', M.normalizeFeedUrl('ftp://a.com/x.m3u').error.length > 0, true);
+    check('空地址拒收', M.normalizeFeedUrl('   ').error.length > 0, true);
+    check(
+      '私网判定：本机/内网为真、公网为假',
+      [M.isPrivateFeedUrl('http://127.0.0.1:8787/x'), M.isPrivateFeedUrl('http://192.168.1.5/x'), M.isPrivateFeedUrl('https://example.com/x.m3u')],
+      [true, true, false],
+    );
+    const relayLocal = M.relayOutputUrl('http://127.0.0.1:8787/', 'relay-abc');
+    check('Relay 输出地址（本机）', relayLocal, { url: 'http://127.0.0.1:8787/sub/m3u?key=relay-abc', error: '', needsPrivate: true });
+    const relayProxy = M.relayOutputUrl('https://hub.example.com/base/', 'k 1', 'catalog');
+    check('Relay 输出地址（反向代理 + 编码）', relayProxy, {
+      url: 'https://hub.example.com/base/sub/catalog.json?key=k%201',
+      error: '',
+      needsPrivate: false,
+    });
+    check(
+      'Relay 缺密钥 / 缺地址给出提示',
+      [M.relayOutputUrl('http://127.0.0.1:8787', '  ').error.length > 0, M.relayOutputUrl('', 'k').error.length > 0],
+      [true, true],
+    );
+    check('识别 Relay 输出地址', [M.isRelayOutputUrl(relayLocal.url), M.isRelayOutputUrl('https://example.com/list.m3u')], [true, false]);
+    check(
+      'Relay 输出预览打码（短 key 全遮，长 key 留前 4 位）',
+      [M.maskRelayOutputUrl(relayLocal.url), M.maskRelayOutputUrl('https://hub.example.com/sub/m3u?key=ab')],
+      ['http://127.0.0.1:8787/sub/m3u?key=rela…••••', 'https://hub.example.com/sub/m3u?key=••••'],
+    );
+    check('解析完整 Relay 输出地址（本机 m3u）', M.parseRelayOutputUrl('http://127.0.0.1:8787/sub/m3u?key=relay-abc'), {
+      base: 'http://127.0.0.1:8787',
+      key: 'relay-abc',
+      format: 'm3u',
+      ok: true,
+    });
+    check(
+      '解析完整 Relay 输出地址（反代前缀 + catalog + 编码 key）',
+      M.parseRelayOutputUrl('https://hub.example.com/base/sub/catalog.json?key=k%201'),
+      { base: 'https://hub.example.com/base', key: 'k 1', format: 'catalog', ok: true },
+    );
+    check(
+      '非 Relay 输出 / 缺 key 不误解析',
+      [M.parseRelayOutputUrl('https://example.com/list.m3u').ok, M.parseRelayOutputUrl('http://127.0.0.1:8787/sub/m3u').ok],
+      [false, false],
+    );
+    const relayPlaceholder = M.parseRelayOutputUrl('http://127.0.0.1:8787/sub/m3u?key=%3Ckey%3E');
+    check(
+      '拦截 <key> 占位符并保留中枢地址',
+      [relayPlaceholder.ok, relayPlaceholder.placeholder, relayPlaceholder.base],
+      [false, true, 'http://127.0.0.1:8787'],
+    );
+    const cfgDup = {
+      discovery: [{ id: 'd1', kind: 'm3u', url: 'https://example.com/list.m3u', enabled: true }],
+      sources: [{ id: 's1', url: 'http://127.0.0.1:8787/sub/m3u?key=relay-abc', kind: 'm3u', priority: 0, enabled: true }],
+    };
+    check(
+      '查重：发现源 / 已确认源 / 未重复',
+      [
+        M.findFeedDuplicate(cfgDup, 'https://example.com/list.m3u'),
+        M.findFeedDuplicate(cfgDup, 'http://127.0.0.1:8787/sub/m3u?key=relay-abc'),
+        M.findFeedDuplicate(cfgDup, 'https://new.example.com/a.m3u'),
+      ],
+      ['discovery', 'source', null],
     );
   }
 } catch (e) {

@@ -29,8 +29,8 @@ fi
 cd "$ROOT"
 
 WHAT=${1:-${FLUXHUB_PKG_WHAT:-all}}
-VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' src-tauri/Cargo.toml | head -1)
-[ -n "$VERSION" ] || { echo "!! 读不到 src-tauri/Cargo.toml 的 version" >&2; exit 1; }
+VERSION=$(awk '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /^version = "/{gsub(/^version = "|"$/,"");print;exit}' Cargo.toml)
+[ -n "$VERSION" ] || { echo "!! 读不到 Cargo.toml [workspace.package] 的 version" >&2; exit 1; }
 DEB_ARCH=$(dpkg --print-architecture)
 RPM_ARCH=$(uname -m)
 OUT=$ROOT/packaging/out

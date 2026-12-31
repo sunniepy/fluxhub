@@ -1844,6 +1844,39 @@
       ><i aria-hidden="true"></i>{$settings.voice.announcements.enabled ? '开' : '关'}</button>
     </div>
 
+    <!-- R45：喊「果果」唤醒（常听一句 → 命中才应答；与按住说话共用 ASR 会话） -->
+    <div class="field row" data-key="voice.wake.enabled">
+      <div>
+        <span class="label" id="lbl-va-wake">喊「{$settings.voice.wake.word}」唤醒</span>
+        <p class="note">默认关闭：打开后后台会一直占着麦克风听一句，听见唤醒词才应答并自动接一轮对话；桌宠隐藏时不听，按住果果说话时自动让路。</p>
+      </div>
+      <button
+        class="switch focus-corner"
+        role="switch"
+        aria-checked={$settings.voice.wake.enabled}
+        aria-labelledby="lbl-va-wake"
+        class:on={$settings.voice.wake.enabled}
+        onclick={() => setSettings({ voice: { wake: { enabled: !$settings.voice.wake.enabled } } })}
+      ><i aria-hidden="true"></i>{$settings.voice.wake.enabled ? '开' : '关'}</button>
+    </div>
+
+    <div class="field" data-key="voice.wake.word">
+      <label class="label" for="va-wake-word">唤醒词 <em class="num">{$settings.voice.wake.word.length} 字</em></label>
+      <div class="search-box v-field">
+        <input
+          id="va-wake-word"
+          class="search"
+          type="text"
+          maxlength="6"
+          placeholder="果果"
+          aria-label="唤醒词（1–6 个字）"
+          value={$settings.voice.wake.word}
+          onchange={(e) => setSettings({ voice: { wake: { word: e.currentTarget.value || '果果' } } })}
+        />
+      </div>
+      <p class="note">1–6 个字，默认「果果」；识别结果里出现这个词就算唤醒，「果果，今天天气怎么样」这种一口气说完的也会直接回答。</p>
+    </div>
+
     <div class="field" data-key="voice.announcements.preset">
       <span class="label" id="lbl-va-preset">播报预设</span>
       <div class="seg" role="radiogroup" aria-labelledby="lbl-va-preset">

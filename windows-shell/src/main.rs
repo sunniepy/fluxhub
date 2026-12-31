@@ -44,7 +44,9 @@ mod net_transport;
 mod pet_ipc;
 #[path = "../../shared/pet_pipe.rs"]
 mod pet_pipe;
+mod pet_content;
 mod pet_talk;
+mod pet_wake;
 mod player;
 mod raw_mouse;
 mod relay;
@@ -245,9 +247,11 @@ fn host_command(app: tauri::AppHandle, name: String, args: Option<Value>) -> Res
                 }
             }
             // P1：设置页保存后立即把 voice.announcements 策略（总开关/预设/场景/免打扰）同步进调度器。
+            // R45：voice.wake（喊「果果」唤醒）与唤醒词同一处热更新。
             if name == "settings_set" {
                 if let Some(settings) = args.get("settings") {
                     let _ = announce::apply_settings(settings);
+                    pet_wake::apply_settings(settings);
                 }
             }
         }
@@ -416,7 +420,11 @@ fn host_command(app: tauri::AppHandle, name: String, args: Option<Value>) -> Res
         "live_gen_bump" => Ok(json!({ "gen": live_state::bump_live_gen() })),
         "live_state_status" => Ok(live_state::status()),
         // 遥控语音键「按住说话」：按下开录、松开停录并识别；取消不识别、看门狗兜底收尾。
-        "asr_voice_start" => asr::voice_start(&app, &args),
+        // R45：遥控语音键 / 前端起录优先——唤醒常听若正占着麦克风先让出来。
+        "asr_voice_start" => {
+            pet_wake::stand_down();
+            asr::voice_start(&app, &args)
+        }
         "asr_voice_stop" => asr::voice_stop(&app, &args),
         "asr_voice_cancel" => asr::voice_cancel(&args),
         // 取消等待中的起播：只递增取消令牌、不取 PLAYER 锁（在途 play_open 自行收尾）。
@@ -838,6 +846,8 @@ fn main() {
     if saved.ok {
         if let Some(settings) = saved.result.get("settings") {
             let _ = announce::apply_settings(settings);
+            // R45：唤醒开关默认关，库里开着就按库里的来（常听线程在 setup 里起）。
+            pet_wake::apply_settings(settings);
         }
     }
 
@@ -890,6 +900,8 @@ fn main() {
             local_translate::spawn_service();
             // 桌宠 busy 态（P2）：巡检三引擎在跑任务数与平均进度 → task.progress。
             pet_ipc::spawn_task_watch();
+            // R45：喊「果果」唤醒（默认关；开着才会占麦克风，隐藏 / 按住说话时自动让路）。
+            pet_wake::spawn(app.handle().clone());
             // P3b R2 / D8：上次进程遗留的「未结束」播放会话按开始时刻收口，不再冒充正在播。
             match host_api::audio_session_close_stale() {
                 Ok(n) if n > 0 => fluxhub::elog!("[audio_session] 启动收口未结束会话 {n} 条"),
@@ -1016,14 +1028,16 @@ mod tests {
             1,
             "正文里 unknown-command 出口必须唯一（锚点没落错）"
         );
-        let start = body
-            .rfind("match name.as_str() {")
-            .expect("route match arm not found");
-        let tail = &body[start..];
-        let end = tail
+        // 先锚唯一 unknown-command 出口，再往前找最近的路由 match：
+        // 文件里还有别的 `match name.as_str()`（如 `ui_telemetry` 的遥测分派），
+        // 直接 rfind 会抓到它们、找不到 unknown-command 臂而假失败。
+        let end_at = body
             .find("_ => Err(format!(\"unknown command: {name}\"))")
             .expect("unknown-command arm not found");
-        let region = &tail[..end];
+        let start = body[..end_at]
+            .rfind("match name.as_str() {")
+            .expect("route match arm not found");
+        let region = &body[start..end_at];
         assert_eq!(
             region.matches("match name.as_str()").count(),
             1,

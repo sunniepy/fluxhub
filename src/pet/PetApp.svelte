@@ -3,7 +3,7 @@
   import { findPetVoiceClip } from './voicePack';
 
   type PetState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'happy' | 'error' | 'sleeping' | 'dragging' | 'busy';
-  type Bubble = { text: string; detail: string; critical: boolean; eventKey?: string; force?: boolean };
+  type Bubble = { text: string; detail: string; critical: boolean; eventKey?: string; force?: boolean; sticky?: boolean };
   type PetSize = 'small' | 'medium' | 'large';
   type PetSkin = 'classic' | 'peach' | 'grape' | 'ocean';
   type PetAccessory = 'none' | 'bow' | 'crown' | 'scarf' | 'cape';
@@ -147,6 +147,8 @@
     bubble = cur;
     petLog(`bubble show text=${cur.text.slice(0, 16)} critical=${cur.critical ? 1 : 0}`);
     void tick().then(reportHits);
+    // R48 朗读气泡（sticky）：不按短句时长自动收，念完 / 点击 / 停念时由流程收尾。
+    if (cur.sticky) return;
     bubbleTimer = setTimeout(() => {
       if (seq === bubbleSeq) finishBubble();
     }, bubbleHoldMs(cur));
@@ -185,7 +187,7 @@
    * 气泡统一入口（P2）：1 当前 + 1 排队位；critical 抢占并把被顶掉的 transient 压回排队位；
    * 同 eventKey（无 eventKey 用文案）2s 内合并：在显示的更新文案不重弹、排队的更新排队位、其余丢弃。
    */
-  function showBubble(text: string, detail = '', critical = false, eventKey = '', force = false) {
+  function showBubble(text: string, detail = '', critical = false, eventKey = '', force = false, sticky = false) {
     if (!text) return;
     if (!bubbleOn) {
       void tick().then(reportHits);
@@ -210,7 +212,7 @@
       lastKeys = keep;
     }
     lastTextAt = { text, at: now };
-    const next: Bubble = { text, detail, critical, eventKey: eventKey || undefined, force: force || undefined };
+    const next: Bubble = { text, detail, critical, eventKey: eventKey || undefined, force: force || undefined, sticky: sticky || undefined };
     if (!critical && !force && mainVisible) return;
     if (!bubble) {
       presentBubble(next);
@@ -234,9 +236,9 @@
   }
 
   /** P3 对话气泡（v0.11）：用户主动跟果果说话，回复不受主窗前台抑制（主窗开着也要答）；气泡总开关仍生效。 */
-  function showTalkBubble(text: string, detail = '') {
+  function showTalkBubble(text: string, detail = '', sticky = false) {
     if (!text) return;
-    showBubble(text, detail, false, '', true);
+    showBubble(text, detail, false, '', true, sticky);
   }
 
   function reportHits() {
@@ -276,6 +278,10 @@
       // P3 对话（v0.11）：正常回答用说话本身的语气（不加短尾）；听不清 / 没接上模型时更轻更慢。
       'talk.reply': { rate: 1.0, pitch: 1.16, volume: 0.92 },
       'talk.error': { rate: 0.96, pitch: 1.1, volume: 0.88 },
+      // R45 唤醒：应答要亮一点、快半拍，像被叫到名字抬头应一声。
+      'talk.wake': { rate: 1.06, pitch: 1.24, volume: 0.94 },
+      // R48 背诵 / 念儿歌 / 讲故事：放缓一点、稳稳念完。
+      'talk.recite': { rate: 0.94, pitch: 1.12, volume: 0.92 },
     },
     child: {
       'intent.due': { rate: 1.06, pitch: 1.55, volume: 1, tail: '嘿嘿，到时间啦，快去看看吧～' },
@@ -287,6 +293,8 @@
       'app.exit': { rate: 1.2, pitch: 1.45, volume: 1 },
       'talk.reply': { rate: 1.08, pitch: 1.5, volume: 1 },
       'talk.error': { rate: 1.0, pitch: 1.28, volume: 1 },
+      'talk.wake': { rate: 1.12, pitch: 1.56, volume: 1 },
+      'talk.recite': { rate: 1.0, pitch: 1.46, volume: 1 },
     },
   };
   const VOICE_FALLBACK: Record<VoiceTone, VoiceStyle> = {
@@ -334,6 +342,8 @@
     } catch {
       void 0;
     }
+    // R48 朗读气泡跟随停念一起收尾，避免停在「还在念」的样子。
+    if (bubble?.sticky) finishBubble();
   }
 
   /** 选音色：按文案语种挑（中文优先 zh-CN 本地音色），取不到列表时返回 null 静默降级。 */
@@ -366,7 +376,7 @@
     return best;
   }
 
-  /** 播一段音频（语音包或宿主合成的 wav）：失败/被自动播放策略拦截时走 fallback。 */
+  /** 播一段音频（语音包或宿主合成的 wav）：失败/被自动播放策略拦截时走 fallback；onDone 用于长文逐句续播。 */
   function playAudioClip(
     clip: string,
     clipped: string,
@@ -374,6 +384,7 @@
     source: 'pack' | 'neural',
     seq: number,
     fallback: () => void,
+    onDone?: () => void,
   ): boolean {
     try {
       synth?.cancel();
@@ -393,7 +404,7 @@
       fellBack = true;
       if (packAudio === audio) packAudio = null;
       if (seq === speakSeq) {
-        talking = false;
+        if (!onDone) talking = false;
         fallback();
       }
     };
@@ -404,9 +415,13 @@
     };
     audio.onended = () => {
       if (seq !== speakSeq) return;
-      talking = false;
       if (packAudio === audio) packAudio = null;
       petLog(`voice ${source} end tag=${tag}`);
+      if (onDone) {
+        onDone();
+        return;
+      }
+      talking = false;
     };
     audio.onerror = fail;
     try {
@@ -426,7 +441,7 @@
   }
 
   /** 离线神经 TTS（VITS aishell3）：宿主同步合成 wav 回传；合成期间占住序号，过期结果直接丢弃。 */
-  function speakNeural(text: string, clipped: string, tag: string): boolean {
+  function speakNeural(text: string, clipped: string, tag: string, onDone?: () => void): boolean {
     if (!voiceOn) return false;
     const seq = ++speakSeq;
     stopPackAudio();
@@ -435,6 +450,9 @@
     } catch {
       void 0;
     }
+    const fallback = () => {
+      if (!speakWithSynth(clipped, tag, onDone) && onDone) onDone();
+    };
     // 合成期间就亮起嘴边声波：动态文案首次合成约 0.5–1.5s，即时反馈不让桌宠像卡住。
     talking = true;
     void invoke<{ ok?: boolean; audio?: string; code?: string; cached?: boolean }>('pet_tts_synth', {
@@ -445,18 +463,18 @@
         if (seq !== speakSeq) return;
         if (r && r.ok && typeof r.audio === 'string' && r.audio.startsWith('data:audio/')) {
           petLog(`voice neural synth tag=${tag} chars=${clipped.length} cached=${r.cached ? 1 : 0}`);
-          playAudioClip(r.audio, clipped, tag, 'neural', seq, () => speakWithSynth(clipped, tag));
+          playAudioClip(r.audio, clipped, tag, 'neural', seq, fallback, onDone);
         } else {
-          talking = false;
+          if (!onDone) talking = false;
           petLog(`voice neural miss tag=${tag} code=${r?.code || 'none'}`);
-          speakWithSynth(clipped, tag);
+          fallback();
         }
       })
       .catch(() => {
         if (seq !== speakSeq) return;
-        talking = false;
+        if (!onDone) talking = false;
         petLog(`voice neural error tag=${tag}`);
-        speakWithSynth(clipped, tag);
+        fallback();
       });
     return true;
   }
@@ -472,8 +490,72 @@
     return speakNeural(clipped, clipped, tag);
   }
 
+  /** R48：把一篇离线语料拆成单次合成不超上限的片段：按行优先，超长行再按标点切。 */
+  function reciteChunks(lines: string[]): string[] {
+    const out: string[] = [];
+    for (const raw of lines) {
+      let rest = raw.replace(/\s+/g, ' ').trim();
+      while (rest.length > MAX_SPEAK_CHARS) {
+        const head = rest.slice(0, MAX_SPEAK_CHARS);
+        let cut = -1;
+        for (const p of ['。', '！', '？', '；', '，', '、']) {
+          const at = head.lastIndexOf(p);
+          if (at >= 20) cut = Math.max(cut, at + 1);
+        }
+        const take = cut > 0 ? cut : MAX_SPEAK_CHARS;
+        const chunk = rest.slice(0, take).trim();
+        if (chunk) out.push(chunk);
+        rest = rest.slice(take).trim();
+      }
+      if (rest) out.push(rest);
+    }
+    return out;
+  }
+
+  /** R48：长篇离线语料逐句念完（神经 TTS → 系统语音兜底），最后一句收尾气泡；R50 每句回调更新气泡。 */
+  function speakRecite(lines: string[], tag = 'talk.recite', onChunk?: (index: number, total: number, chunk: string) => void): boolean {
+    if (!voiceOn) return false;
+    const chunks = reciteChunks(lines);
+    if (!chunks.length) return false;
+    stopPackAudio();
+    try {
+      synth?.cancel();
+    } catch {
+      void 0;
+    }
+    talking = true;
+    const finish = () => {
+      talking = false;
+      petLog(`voice end tag=${tag}`);
+      if (bubble?.sticky) finishBubble();
+    };
+    const step = (i: number) => {
+      if (!voiceOn) {
+        finish();
+        return;
+      }
+      if (i >= chunks.length) {
+        finish();
+        return;
+      }
+      const lastChunk = i === chunks.length - 1;
+      const chunk = chunks[i];
+      onChunk?.(i, chunks.length, chunk);
+      const ok = speakNeural(chunk, chunk, tag, () => {
+        if (lastChunk) finish();
+        else step(i + 1);
+      });
+      if (!ok) {
+        if (lastChunk) finish();
+        else step(i + 1);
+      }
+    };
+    step(0);
+    return true;
+  }
+
   /** 系统语音回落：按事件语气分句（正文 + 情绪短尾）排队交给 Web Speech；无语音能力时静默返回 false。 */
-  function speakWithSynth(clipped: string, tag: string): boolean {
+  function speakWithSynth(clipped: string, tag: string, onDone?: () => void): boolean {
     if (!voiceOn || !synth) return false;
     const style: VoiceStyle = VOICE_TONES[voiceTone][tag] ?? VOICE_FALLBACK[voiceTone];
     const parts: { text: string; rate: number; pitch: number; volume: number; final: boolean }[] = [
@@ -514,18 +596,23 @@
         u.onend = () => {
           if (seq !== speakSeq) return;
           if (p.final) {
-            talking = false;
+            if (!onDone) talking = false;
             petLog(`voice end tag=${tag}`);
+            if (onDone) onDone();
           }
         };
         u.onerror = (ev: SpeechSynthesisErrorEvent) => {
           if (seq !== speakSeq) return;
-          if (p.final) talking = false;
+          if (p.final) {
+            if (!onDone) talking = false;
+            if (onDone) onDone();
+          }
           petLog(`voice error tag=${tag} reason=${ev?.error || 'unknown'}`);
         };
         return u;
       });
       const fire = () => {
+        if (seq !== speakSeq) return;
         for (const u of utts) {
           try {
             synth.speak(u);
@@ -688,6 +775,9 @@
       case 'talk.reply': {
         const seq = typeof d.seq === 'number' ? d.seq : 0;
         if (seq && seq !== talkSeq) break;
+        // seq=0 是唤醒常听那一路的回包（没有按住会话）：用户正按住说话时别打断这一轮。
+        if (!seq && talkPhase !== 'idle') break;
+        stopAloud();
         clearTalkTimers();
         talkPointerId = -1;
         talkPhase = 'idle';
@@ -703,6 +793,7 @@
       case 'talk.error': {
         const seq = typeof d.seq === 'number' ? d.seq : 0;
         if (seq && seq !== talkSeq) break;
+        stopAloud();
         clearTalkTimers();
         talkPointerId = -1;
         talkPhase = 'idle';
@@ -711,6 +802,63 @@
         showTalkBubble(msg, '果果');
         speakAloud(msg, 'talk.error');
         petLog(`talk error seq=${seq} code=${typeof d.code === 'string' ? d.code : 'unknown'}`);
+        break;
+      }
+      // R45 唤醒：宿主听见「果果」——先应一声（随后自动接一轮问答）。
+      // 走普通对话气泡，不受主窗前台抑制；气泡总开关仍然生效。
+      case 'talk.wake': {
+        const msg = text || '诶，我在呀';
+        stopAloud();
+        setState('happy', 1600);
+        showTalkBubble(msg, '果果');
+        speakAloud(msg, 'talk.wake');
+        petLog(`talk wake chars=${msg.length}`);
+        break;
+      }
+      // R48 离线语料：背唐诗 / 念宋词 / 唱儿歌 / 讲故事 —— 标题气泡（念完才收）+ 逐句念完整篇。
+      case 'talk.recite': {
+        const seq = typeof d.seq === 'number' ? d.seq : 0;
+        if (seq && seq !== talkSeq) break;
+        // seq=0 是唤醒常听那一路（没有按住会话）：用户正按住说话时别打断这一轮。
+        if (!seq && talkPhase !== 'idle') break;
+        clearTalkTimers();
+        talkPointerId = -1;
+        talkPhase = 'idle';
+        // R51：新一篇朗读先停掉旧朗读（含 sticky 气泡）；当前普通气泡让位给朗读，不把朗读排到它后面。
+        stopAloud();
+        if (bubble && !bubble.critical) {
+          clearBubbleTimer();
+          bubbleSeq++;
+          bubble = null;
+        }
+        const lines = Array.isArray(d.lines)
+          ? (d.lines as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          : [];
+        const title = (typeof d.title === 'string' && d.title.trim()) || '小诗一首';
+        const label = (typeof d.label === 'string' && d.label.trim()) || '背诵';
+        const author = typeof d.author === 'string' ? d.author.trim() : '';
+        const dynasty = typeof d.dynasty === 'string' ? d.dynasty.trim() : '';
+        const kind = typeof d.kind === 'string' ? d.kind : 'unknown';
+        const first = (lines[0] || '').replace(/\s+/g, ' ');
+        const preview = first.length > 24 ? `${first.slice(0, 24)}…` : first;
+        const who = author ? (dynasty ? `${author}（${dynasty}）` : author) : dynasty;
+        const meta = [label, who].filter(Boolean).join(' · ');
+        const chars = lines.reduce((n, l) => n + l.replace(/\s+/g, '').length, 0);
+        setState('happy', 1600);
+        showTalkBubble(`《${title}》${preview ? `\n${preview}` : ''}`, meta, voiceOn);
+        // R50：念到哪句气泡就显示哪句（超 42 字截断），副行带进度「2/6」。
+        const showChunk = (idx: number, total: number, chunk: string) => {
+          if (!bubble?.sticky) return;
+          const line = chunk.length > 42 ? `${chunk.slice(0, 42)}…` : chunk;
+          bubble = {
+            ...bubble,
+            text: `《${title}》\n${line}`,
+            detail: meta ? `${meta} · ${idx + 1}/${total}` : `${idx + 1}/${total}`,
+          };
+          void tick().then(reportHits);
+        };
+        speakRecite(lines.length ? lines : [title], 'talk.recite', showChunk);
+        petLog(`talk recite seq=${seq} kind=${kind} chars=${chars} lines=${lines.length}`);
         break;
       }
       default:
@@ -757,6 +905,8 @@
   function beginTalk(pointerId: number) {
     if (talkPhase !== 'idle') return;
     clearTalkTimers();
+    // R50：按住果果说话优先于正在朗读的语料 —— 立刻收声收气泡，别一边念一边听。
+    stopAloud();
     const seq = ++talkSeq;
     talkPointerId = pointerId;
     talkPhase = 'starting';
@@ -1099,7 +1249,7 @@
       class="bubble"
       class:critical={bubble.critical}
       class:clickable={!bubble.critical}
-      onclick={() => { if (bubble && !bubble.critical) finishBubble(); }}
+      onclick={() => { if (!bubble || bubble.critical) return; if (bubble.sticky) stopAloud(); else finishBubble(); }}
     >
       <div class="bubble-main">
         <div class="bubble-text">{bubble.text}</div>
@@ -1630,7 +1780,7 @@
   }
   .bubble.critical { border: 1px solid var(--danger); }
   .bubble-main { min-width: 0; }
-  .bubble-text { font-size: 13px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+  .bubble-text { font-size: 13px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
   .bubble-detail { font-size: 11px; line-height: 1.4; margin-top: 2px; color: var(--muted); }
   .bubble-x {
     flex: none; width: 18px; height: 18px; border: 0; border-radius: 50%; cursor: pointer;

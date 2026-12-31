@@ -587,7 +587,7 @@ fn frontend_mirrors_kernel_contract() {
         "localSrcCount",
         "let localSrcCount = $derived(demo.filter((e) => e.source === 'local').length)",
         "本机源 · 未上架",
-        "tag src",
+        "{#if e.source === 'local'}",
         "本机目录源（FLUXHUB_LOCAL_REPO_DIR）未上架本地仓库",
         "tags: c?.tags ?? (localSrc ? [] : ['本地仓库'])",
         "用于放置自行下载的 .fxp",

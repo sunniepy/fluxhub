@@ -186,6 +186,9 @@ export function moveFocusSpatial(dir: Dir): boolean {
 /**
  * 收集焦点分组（显式 `[data-focus-group]`）。
  * 只认"看得见的"：折叠面板/隐藏抽屉里的分组不该被遥控跳进去。
+ *
+ * 没有显式标记时走兜底分组（`autoGroups`）：13 个视图里只有 4 个手打过标记，
+ * 其余视图按 F6 / Ctrl+方向会"按了没反应"——用户分不清是键坏了还是这页没有分组。
  */
 export function focusGroups(scope: HTMLElement = focusScope()): HTMLElement[] {
   const list: HTMLElement[] = [];
@@ -193,7 +196,38 @@ export function focusGroups(scope: HTMLElement = focusScope()): HTMLElement[] {
     if (!isVisible(el)) return;
     list.push(el);
   });
-  return list;
+  if (list.length >= 2) return list;
+  const auto = autoGroups(scope);
+  return auto.length >= 2 ? auto : list;
+}
+
+/** 某一层里"各自含有可聚焦项"的子块。 */
+function childBlocks(root: HTMLElement): HTMLElement[] {
+  const kids: HTMLElement[] = [];
+  for (const el of Array.from(root.children)) {
+    if (!(el instanceof HTMLElement)) continue;
+    if (!isVisible(el)) continue;
+    if (focusablesIn(el).length === 0) continue;
+    kids.push(el);
+  }
+  return kids;
+}
+
+/**
+ * 兜底分组：沿"装东西最多的那一层"往下走，直到出现 ≥2 个各自含可聚焦项的兄弟块。
+ * 这跟视图自己的结构对齐——页头、工具条、列表、侧栏、底栏天然各成一块，
+ * 不需要给每个 `<section>` 手写标记（手写的那 4 个视图仍然优先，见上）。
+ * 深度上限 4：再多说明结构是"一层套一层"，继续下沉只会把列表行当分组。
+ */
+function autoGroups(scope: HTMLElement): HTMLElement[] {
+  let root: HTMLElement = scope;
+  for (let depth = 0; depth < 4; depth += 1) {
+    const kids = childBlocks(root);
+    if (kids.length >= 2) return kids;
+    if (kids.length === 0) return [];
+    root = kids[0];
+  }
+  return [];
 }
 
 /**
@@ -201,12 +235,38 @@ export function focusGroups(scope: HTMLElement = focusScope()): HTMLElement[] {
  * 组内没有可聚焦项就**不动**——把焦点扔到容器上（tabindex=-1 的 div）会看不见焦点环，
  * 遥控用户会以为按键失灵；留在原地至少方向键还能继续往下试。
  */
+function focusElement(el: HTMLElement): boolean {
+  el.focus({ preventScroll: true });
+  reveal(el);
+  return true;
+}
+
 function focusFirstIn(group: HTMLElement): boolean {
   const first = focusablesIn(group)[0];
-  if (!first) return false;
-  first.focus({ preventScroll: true });
-  reveal(first);
-  return true;
+  return first ? focusElement(first) : false;
+}
+
+/** 焦点当前所在分组（不属于任何分组时返回 null）。 */
+function groupOf(el: HTMLElement | null, groups: HTMLElement[]): HTMLElement | null {
+  if (!el) return null;
+  return groups.find((g) => g.contains(el)) ?? null;
+}
+
+/**
+ * 分组切换（F6 / Shift+F6）：按 DOM 顺序在可见分组之间循环，首尾绕回。
+ *
+ * 与 `jumpFocusGroup` 的分工：那个回答"屏幕上左边/右边是哪块"（几何），
+ * 这个回答"下一块是哪块"（顺序）。竖排单列里几何给不出右侧邻居，
+ * 但它们仍然是两块——顺序循环才是用户想要的"切换"。
+ * 少于两个分组时返回 false：只有一块就没有"切换"可言，把键让回去。
+ */
+export function cycleFocusGroup(delta: 1 | -1): boolean {
+  const groups = focusGroups();
+  if (groups.length < 2) return false;
+  const here = groupOf(activeElement(), groups);
+  if (!here) return focusFirstIn(delta > 0 ? groups[0] : groups[groups.length - 1]);
+  const index = groups.indexOf(here);
+  return focusFirstIn(groups[(index + delta + groups.length) % groups.length]);
 }
 
 /**

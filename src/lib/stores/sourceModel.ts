@@ -313,3 +313,187 @@ export const STAGE_LABEL: Record<string, string> = {
   overlay: '编辑',
   publish: '发布',
 };
+
+// ---------------------------------------------------------------------------
+// R52：左栏地址规范化 / 重复检测 / Relay 中枢输出（纯函数，组件与探针共用）
+// ---------------------------------------------------------------------------
+
+export interface FeedUrlCheck {
+  url: string;
+  error: string;
+}
+
+/** 文本里是否像本机 / 内网地址（只用于给无协议输入挑 http 还是 https）。 */
+function looksLocalText(s: string): boolean {
+  const hostPart = s.split('/')[0].toLowerCase();
+  const host = hostPart
+    .replace(/^[^@]*@/, '')
+    .replace(/:\d+$/, '')
+    .replace(/^\[|\]$/g, '');
+  return (
+    host === 'localhost' ||
+    host === '::1' ||
+    host.startsWith('127.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+    host.endsWith('.local') ||
+    host.endsWith('.lan')
+  );
+}
+
+/** 规范化直播源地址：去空白、补协议（本机/内网 http，其余 https），只放行 http(s)。 */
+export function normalizeFeedUrl(raw: string): FeedUrlCheck {
+  let s = String(raw ?? '').trim();
+  if (!s) return { url: '', error: '请填写地址' };
+  if (/^(ftp|file|javascript|data):/i.test(s)) {
+    return { url: '', error: '仅支持 http:// 或 https:// 地址' };
+  }
+  if (s.startsWith('//')) s = `https:${s}`;
+  else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) {
+    s = `${looksLocalText(s) ? 'http' : 'https'}://${s}`;
+  }
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return { url: '', error: '地址格式不正确（示例：https://example.com/list.m3u）' };
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    return { url: '', error: '仅支持 http:// 或 https:// 地址' };
+  }
+  if (!u.hostname) return { url: '', error: '地址缺少主机名' };
+  return { url: u.href, error: '' };
+}
+
+/** 是否本机 / 局域网地址：本机 Relay 中枢在开启「允许私网地址」前会被 SSRF 门禁拦住。 */
+export function isPrivateFeedUrl(raw: string): boolean {
+  const check = normalizeFeedUrl(raw);
+  if (check.error) return false;
+  let host = '';
+  try {
+    host = new URL(check.url).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  } catch {
+    return false;
+  }
+  if (host === 'localhost' || host === '::1') return true;
+  if (host.endsWith('.local') || host.endsWith('.lan')) return true;
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return (
+    a === 127 ||
+    a === 10 ||
+    (a === 192 && b === 168) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 169 && b === 254)
+  );
+}
+
+/** 在发现源 / 已确认源里查重（按规范化后的 URL 比对）。 */
+export function findFeedDuplicate(
+  cfg: Pick<SourceConfig, 'discovery' | 'sources'>,
+  rawUrl: string,
+): 'discovery' | 'source' | null {
+  const target = normalizeFeedUrl(rawUrl).url || String(rawUrl ?? '').trim();
+  if (!target) return null;
+  const same = (u: string) => (normalizeFeedUrl(u).url || String(u ?? '').trim()) === target;
+  if ((cfg.discovery ?? []).some((d) => same(d.url))) return 'discovery';
+  if ((cfg.sources ?? []).some((s) => same(s.url))) return 'source';
+  return null;
+}
+
+export interface RelayOutputResult {
+  url: string;
+  error: string;
+  /** 中枢在本机 / 局域网：需要「允许私网地址」才能刷新。 */
+  needsPrivate: boolean;
+}
+
+/**
+ * Relay 中枢订阅出口（R52）：中枢地址 + 订阅密钥 → `/sub/m3u?key=…`（或 `catalog.json`）。
+ * 对应 D 盘 Relay 后台「输出预览 / 订阅密钥」页；地址可带反向代理前缀。
+ */
+export function relayOutputUrl(
+  baseRaw: string,
+  keyRaw: string,
+  format: 'm3u' | 'catalog' = 'm3u',
+): RelayOutputResult {
+  const baseCheck = normalizeFeedUrl(baseRaw);
+  if (baseCheck.error) {
+    return { url: '', error: `中枢地址：${baseCheck.error}`, needsPrivate: false };
+  }
+  const key = String(keyRaw ?? '').trim();
+  if (!key) {
+    return { url: '', error: '请填写中枢订阅密钥（中枢后台「订阅密钥」页签发）', needsPrivate: false };
+  }
+  let base = '';
+  try {
+    const u = new URL(baseCheck.url);
+    u.search = '';
+    u.hash = '';
+    base = `${u.origin}${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return { url: '', error: '中枢地址格式不正确', needsPrivate: false };
+  }
+  const tail = format === 'catalog' ? 'catalog.json' : 'm3u';
+  const url = `${base}/sub/${tail}?key=${encodeURIComponent(key)}`;
+  return { url, error: '', needsPrivate: isPrivateFeedUrl(url) };
+}
+
+/** 界面预览用：把 `key=` 只留前 4 位，其余打码（密钥输入框是 password，预览不泄露明文）。 */
+export function maskRelayOutputUrl(url: string): string {
+  return url.replace(/([?&]key=)([^&]+)/i, (_m: string, prefix: string, key: string) => {
+    if (key.length <= 4) return `${prefix}••••`;
+    return `${prefix}${key.slice(0, 4)}…••••`;
+  });
+}
+
+export interface ParsedRelayOutput {
+  base: string;
+  key: string;
+  format: 'm3u' | 'catalog' | '';
+  ok: boolean;
+  /** R55：是 Relay 输出地址，但 key 仍为输出预览里的 `<key>` 占位符（未替换订阅密钥）。 */
+  placeholder?: boolean;
+}
+
+/** R53：从完整的中枢输出地址反解「中枢地址 + 订阅密钥」（用户从 Relay 输出预览直接粘贴）。 */
+export function parseRelayOutputUrl(raw: string): ParsedRelayOutput {
+  const bad: ParsedRelayOutput = { base: '', key: '', format: '', ok: false };
+  const text = String(raw ?? '').trim();
+  if (!text) return bad;
+  let u: URL;
+  try {
+    u = new URL(text);
+  } catch {
+    return bad;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return bad;
+  const m = u.pathname.match(/^(.*)\/sub\/(m3u|catalog\.json)$/i);
+  if (!m) return bad;
+  const prefix = m[1].replace(/\/+$/, '');
+  const base = `${u.origin}${prefix}`;
+  const format: 'm3u' | 'catalog' = m[2].toLowerCase() === 'catalog.json' ? 'catalog' : 'm3u';
+  const key = (u.searchParams.get('key') ?? '').trim();
+  if (!key) return { base, key: '', format, ok: false };
+  // R55：Relay 输出预览的「复制」按钮给的是 `?key=<key>` 占位符，不能当成真密钥使用。
+  if (/[<>]/.test(key)) {
+    return { base, key: '', format, ok: false, placeholder: true };
+  }
+  return { base, key, format, ok: true };
+}
+
+/** 识别 Relay 中枢输出地址（列表里打「Relay」标签用）。 */
+export function isRelayOutputUrl(raw: string): boolean {
+  const check = normalizeFeedUrl(raw);
+  if (check.error) return false;
+  try {
+    const u = new URL(check.url);
+    return /\/sub\/(m3u|catalog\.json)$/.test(u.pathname) && u.searchParams.has('key');
+  } catch {
+    return false;
+  }
+}

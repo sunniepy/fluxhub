@@ -380,6 +380,16 @@
   let drawerBusy = $state(false);
   /** 悬停左缘打开（鼠标离开面板即收起）；按钮 / F1 打开视为固定，直到再按/返回才收起。 */
   let drawerByHover = $state(false);
+  /** 悬停打开要停留这么久：拖进度条回 0 时指针也会扫过左缘，路过不该弹出面板。 */
+  const DRAWER_HOVER_DWELL_MS = 240;
+  let drawerHoverTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * 按键归谁：键盘 / 遥控打开、或已经点过面板 → 方向键归面板；
+   * 悬停预览态且焦点还在页面上 → 播放器快捷键照旧（鼠标只是路过左缘，不该冻结空格 / 方向键）。
+   */
+  let drawerKeyMode = $state(false);
+  /** 频道页签的搜索词：命中标题 / 地址 / 分组（跨分组搜，和收藏页的搜索同一体验）。 */
+  let channelQuery = $state('');
   let drawerEl = $state<HTMLElement | null>(null);
   let drawerBtnEl = $state<HTMLButtonElement | null>(null);
   let drawerReturnFocus: HTMLElement | null = null;
@@ -464,8 +474,18 @@
   const CHROME_IDLE_MS = 3_000;
   let chromeHidden = $state(false);
   let chromeTimer: ReturnType<typeof setTimeout> | null = null;
-  /** 电视盒子式调台横幅（底部居中）：当前频道 + 下一个频道，短暂停留后自动收起。 */
-  type ChannelBanner = { ch: number; total: number; title: string; nextCh: number | null; nextTitle: string };
+  /** 电视盒子式调台横幅（底部居中）：当前频道号/总数 + 频道名 + 墙钟时间，2.8s 自动收起。 */
+  type ChannelBanner = {
+    ch: number;
+    total: number;
+    title: string;
+    /** 切换瞬间的墙钟 HH:MM，2.8s 内不必再走秒。 */
+    time: string;
+  };
+  /** 横幅用的时间格式：HH:MM（24 小时制，不跳秒，避免横幅内数字抖）。 */
+  function bannerClock(now = new Date()): string {
+    return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
   const CHANNEL_BANNER_MS = 2_800;
   let channelBanner = $state<ChannelBanner | null>(null);
   let channelBannerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -600,7 +620,16 @@
     return out;
   });
   const groupIdx = $derived(Math.max(0, groupList.findIndex((g) => g.name === drawerGroup)));
-  const drawerChannels = $derived(drawerGroup === null ? channelItems : channelItems.filter((it) => channelGroupName(it) === drawerGroup));
+  const channelQueryNorm = $derived(channelQuery.trim().toLowerCase());
+  /** 频道列表：有搜索词时跨分组搜（分组列仍在，换个分组也不丢搜索词）；没搜索词才按选中的分组收窄。 */
+  const drawerChannels = $derived.by(() => {
+    const q = channelQueryNorm;
+    const base = q || drawerGroup === null
+      ? channelItems
+      : channelItems.filter((it) => channelGroupName(it) === drawerGroup);
+    if (!q) return base;
+    return base.filter((it) => `${it.title} ${it.url} ${it.group ?? ''}`.toLowerCase().includes(q));
+  });
   const favItems = $derived($favorites);
   /** 收藏面板的搜索过滤：标题或地址包含关键词（大小写不敏感）；列表与遥控器焦点都用这份。 */
   const favShown = $derived.by(() => {
@@ -609,12 +638,18 @@
     return favItems.filter((f) => `${f.title} ${f.url}`.toLowerCase().includes(q));
   });
   const watchItems = $derived($watchHistory);
-  const isFavNow = $derived(favItems.some((f) => f.url === activeUrl));
+  /** 收藏地址集合：频道页每行的五角星 / 「收藏当前」/ 收藏页都查这一份，O(1) 判重。 */
+  const favUrlSet = $derived(new Set(favItems.map((f) => f.url)));
+  const isFavNow = $derived(favUrlSet.has(activeUrl));
+  /** 控制条容器与「遥控焦点是否在控制条里」：只有在遥控（OK / 方向键）进来时置真，
+      鼠标点进来不算——否则点一次按钮后焦点一直留在按钮上，沉浸自动隐藏就再也触发不了。 */
+  let controlsEl = $state<HTMLElement | null>(null);
+  let controlsFocus = $state(false);
   /** 自动隐藏前提：在播、未暂停、无任何浮层占位、桌面精细指针（触屏不隐藏，避免点了视频唤不回）。 */
   const canAutoHide = $derived(
     ready && !!snap && !snap.paused && !ended && !error && !recovering &&
       !modalOpen && !aiBarOpen && !streamInfoOpen && !trackMenuOpen && !pipOn &&
-      !channelBanner && !drawerOpen && !isNarrow && finePointer,
+      !channelBanner && !drawerOpen && !controlsFocus && !isNarrow && finePointer,
   );
   function armChromeTimer() {
     if (chromeTimer !== null) clearTimeout(chromeTimer);
@@ -696,8 +731,44 @@
     }
   }
 
-  /** 电视盒子式调台横幅：按播放队列算出当前频道号 / 名称与下一个频道（末尾回绕到第 1 台）。
-   *  url 不在队列里（最近观看/收藏/本地文件）时返回 false 不误报；调用时同步唤回 chrome 以便可见。 */
+  /** 倍速步进（[ / ]）：按 SPEED_STEPS 双向走一格，到头停住（不绕回 2× → 0.5×）。 */
+  async function stepSpeed(delta: 1 | -1) {
+    if (speedBusy) return;
+    speedBusy = true;
+    try {
+      const cur = speedNow;
+      const i = SPEED_STEPS.findIndex((step) => Math.abs(step - cur) < 0.015);
+      const at = i < 0 ? SPEED_STEPS.indexOf(1) : Math.min(SPEED_STEPS.length - 1, Math.max(0, i + delta));
+      const next = SPEED_STEPS[at];
+      if (Math.abs(next - cur) < 0.015) return;
+      const r = await sendCtrl('speed', { value: next });
+      if (r !== null) feedback('speed', true, `${Number(next.toFixed(2))}×`);
+    } finally {
+      speedBusy = false;
+    }
+  }
+
+  /** 静音切换（M）：与静音按钮同一条 mute 命令（真值在引擎，本地不自己记一个开关）。 */
+  function toggleMute() {
+    yieldVoiceDuck();
+    void send('mute', { value: !muted }).then((ok) => {
+      if (ok) feedback('mute', true, muted ? '取消静音' : '静音');
+    });
+  }
+
+  /** 绝对定位（Home / End）：0 = 回到开头，duration-1s = 跳到结尾附近（留 1 秒余量，
+      正好落在片尾会立刻触发"已播完"结算，跳过片尾字幕反而看不到）。 */
+  function seekTo(ms: number, label: string) {
+    const at = Math.max(0, Math.round(ms));
+    void send('seek', { ms: at }).then((ok) => {
+      if (ok) feedback('seek', true, label);
+    });
+  }
+
+
+  /** 电视盒子式调台横幅：按播放队列算出当前频道号 / 总数与频道名，右上角带墙钟。
+   *  url 不在队列里（最近观看/收藏/本地文件）时返回 false 不误报；调用时同步唤回 chrome 以便可见。
+   *  直播换台同时在宿主侧排一句语音播报（台名），与横幅同一时刻；点播切集不念，避免每集都出声。 */
   function showChannelBannerFor(url: string, titleIn?: string): boolean {
     const q = get(playQueue);
     const list = q?.items ?? [];
@@ -705,16 +776,19 @@
     const idx = list.findIndex((it) => it.url === url);
     if (idx < 0) return false;
     const cur = list[idx];
-    const total = list.length;
-    const nextIdx = total > 1 ? (idx + 1) % total : -1;
-    const next = nextIdx >= 0 ? list[nextIdx] : null;
+    const ch = cur.ch ?? idx + 1;
+    const title = cur.title || titleIn || cur.url;
     channelBanner = {
-      ch: cur.ch ?? idx + 1,
-      total,
-      title: cur.title || titleIn || cur.url,
-      nextCh: next ? (next.ch ?? nextIdx + 1) : null,
-      nextTitle: next ? next.title || next.url : '',
+      ch,
+      total: list.length,
+      title,
+      time: bannerClock(),
     };
+    // 换台语音播报（P1 · playback 场景）：只念台名，念不出名字时退成「第 N 台」。
+    // 去重（同台 3s 内不重复）/ 每分钟 3 条保留最新 / 免打扰都由宿主调度器决定，这里不自己排队。
+    if (isLivePlayback(url)) {
+      produceAnnouncement('channel_switch', cur.title || titleIn || `第 ${ch} 台`);
+    }
     wakeChrome();
     if (channelBannerTimer !== null) clearTimeout(channelBannerTimer);
     channelBannerTimer = setTimeout(() => {
@@ -743,6 +817,52 @@
       beginAreaHold(700);
     });
   }
+  /* ── 遥控焦点：画面 ↔ 控制条 ────────────────────────────────────────────────
+     遥控器只有四方向 + OK + 返回，没有 Tab。播放页原来的方向键全给了「进度 / 音量」，
+     控制条（播放、静音、音轨、字幕、倍速、全屏…）**没有任何 D-pad 入口**——只能摸鼠标。
+     这里补一条最小通道：
+       · 画面按 OK（Enter）→ 控制条，落点优先「播放 / 暂停」主键；
+       · 控制条内 ←/→ 换焦点（到两端绕回，不会卡死）、↑ / 返回 回到画面；
+       · 顶栏按 ↓ → 控制条（关面板后焦点回到「媒体库」按钮，这一步就是它的下一步）。
+     进度条（role=slider）自己的 ←/→ 重定位于元素级 onSeekKey，早于这里 preventDefault；
+     音量条是原生 range，←/→ 归控件，↑/↓ 才是「离开控制条」。 */
+  /** 控制条内可聚焦项（进度条 / 音量 / 各按钮），按 DOM 顺序；隐藏的不算。 */
+  function controlFocusables(): HTMLElement[] {
+    const root = controlsEl;
+    if (!root) return [];
+    return Array.from(
+      root.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex="0"]'),
+    ).filter((el) => el.getClientRects().length > 0);
+  }
+  /** 画面 → 控制条：先唤回沉浸条（chrome-hidden 时控制条是 display:none，取不到盒子），下一帧再落焦点。 */
+  function enterControls(): void {
+    if (drawerOpen) closeDrawer();
+    wakeChrome();
+    requestAnimationFrame(() => {
+      const list = controlFocusables();
+      if (list.length === 0) return;
+      const play = list.find((el) => el.classList.contains('play')) ?? list[0];
+      play.focus({ preventScroll: true });
+      play.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      controlsFocus = true;
+    });
+  }
+  /** 控制条内 ←/→ 换焦点：首尾绕回，遥控连按也不会停在最后一个键上。 */
+  function stepControlFocus(delta: 1 | -1): void {
+    const list = controlFocusables();
+    if (list.length === 0) return;
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    const next = list[(i + delta + list.length) % list.length] ?? list[0];
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    controlsFocus = true;
+  }
+  /** 控制条 → 画面：焦点交回页面根，方向键恢复「进度 / 音量」语义。 */
+  function leaveControls(): void {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && controlsEl?.contains(active)) active.blur();
+    controlsFocus = false;
+  }
   /** 焦点元素滚入可视区（抽屉两列各自滚动，不能把整页滚走）。 */
   function focusPanelEl() {
     requestAnimationFrame(() => {
@@ -756,6 +876,7 @@
     const active = document.activeElement;
     drawerReturnFocus = active instanceof HTMLElement && active !== document.body ? active : null;
     drawerByHover = byHover;
+    drawerKeyMode = !byHover;
     drawerOpen = true;
     panelZone = 'list';
     listIdx = 0;
@@ -779,8 +900,10 @@
     const active = document.activeElement;
     const wasInside = !!drawerEl?.contains(active);
     const wasHover = drawerByHover;
+    cancelDrawerHover();
     drawerOpen = false;
     drawerByHover = false;
+    drawerKeyMode = false;
     wakeChrome();
     // 键盘/遥控关闭后焦点回到打开前控件（或「媒体库」按钮），不落到 body。
     if (wasInside || (!wasHover && (!active || active === document.body))) {
@@ -801,20 +924,37 @@
     clearRecentArmed = false;
     clearFavArmed = false;
     if (tab !== 'favorites') favQuery = '';
+    if (tab !== 'channels') channelQuery = '';
     writeStorage(DRAWER_TAB_KEY, tab);
     if (tab === 'recent') void loadWatchHistory(50);
     maybeAutoScanLocal();
   }
   function pickTab(tab: DrawerTab) {
     panelZone = 'tabs';
+    drawerKeyMode = true;
     selectDrawerTab(tab);
     focusPanelEl();
   }
   function pickGroup(name: string | null) {
     panelZone = 'groups';
+    drawerKeyMode = true;
     drawerGroup = name;
     listIdx = 0;
     focusPanelEl();
+  }
+  /** Alt+1…4：直达某个分类（面板没开就先打开），焦点落在列表上，↑↓ 立刻能选台。 */
+  function jumpDrawerTab(tab: DrawerTab): void {
+    if (!drawerOpen) openDrawer(false);
+    drawerKeyMode = true;
+    selectDrawerTab(tab);
+    panelZone = 'list';
+    listIdx = 0;
+    focusPanelEl();
+  }
+  /** 焦点是否已经落在面板里（点过某一行算）：悬停预览态据此判断方向键归谁。 */
+  function panelHasFocus(): boolean {
+    const a = document.activeElement;
+    return !!a && a !== document.body && !!drawerEl?.contains(a);
   }
   function panelListLength(): number {
     if (drawerTab === 'channels') return drawerChannels.length;
@@ -893,16 +1033,36 @@
       activatePanelRow();
     }
   }
-  /** 鼠标靠左缘呼出（悬停态）；离开面板列即收起。触摸 / 窄屏不启用。 */
+  /** 鼠标靠左缘呼出（悬停态）；离开面板右侧即收起。触摸 / 窄屏 / 拖动进度条时不启用。 */
   function onPointerMove(e: PointerEvent) {
     if (e.pointerType !== 'touch' && !isNarrow && !pipOn) {
       if (!drawerOpen) {
-        if (e.clientX <= 8 && e.clientY > 56) openDrawer(true);
+        const atEdge = !dragging && e.clientX <= 8 && e.clientY > 56;
+        if (atEdge) {
+          if (drawerHoverTimer === null) {
+            drawerHoverTimer = setTimeout(() => {
+              drawerHoverTimer = null;
+              openDrawer(true);
+            }, DRAWER_HOVER_DWELL_MS);
+          }
+        } else {
+          cancelDrawerHover();
+        }
       } else if (drawerByHover) {
         const right = drawerEl?.getBoundingClientRect().right ?? 300;
         if (e.clientX > right + 12) closeDrawer();
       }
     }
+    wakeChrome();
+  }
+  function cancelDrawerHover(): void {
+    if (drawerHoverTimer === null) return;
+    clearTimeout(drawerHoverTimer);
+    drawerHoverTimer = null;
+  }
+  /** 鼠标接管：遥控焦点标记作废——否则点过一次控制条按钮，焦点留在按钮上就再也不会自动隐藏。 */
+  function onPointerDown(): void {
+    controlsFocus = false;
     wakeChrome();
   }
   /** 本地文件：调宿主 `local_scan`（com.acme.local-file 目录/单文件扫描），记住上次目录。 */
@@ -1700,26 +1860,58 @@
         return;
       }
     }
-    // 左栏面板打开 = 遥控焦点模式：方向 / OK / 返回全部交给面板导航，播放器快捷键整体让位。
+    // 媒体库分类直达（Alt+1…4，与左栏四个页签同序）：面板没开时一起打开；输入框内不劫持。
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      const tAlt = e.target as HTMLElement | null;
+      const typingAlt = !!tAlt && (tAlt.tagName === 'INPUT' || tAlt.tagName === 'TEXTAREA' || tAlt.tagName === 'SELECT' || tAlt.isContentEditable);
+      const mAlt = /^Digit([1-4])$/.exec(e.code || '');
+      if (!typingAlt && mAlt) {
+        e.preventDefault();
+        jumpDrawerTab(DRAWER_TABS[Number(mAlt[1]) - 1].id);
+        return;
+      }
+    }
+    /* 左栏面板打开时分两种键权（R40）：
+       - 键盘 / 遥控打开，或焦点已进面板 → 遥控焦点模式：方向 / OK / 返回全归面板；
+       - 鼠标只是停在左缘（悬停预览）→ 只认 Esc / F1 收起，其余照旧是播放器快捷键。
+       以前一律整页让位，鼠标路过左缘就会让空格、方向键失效，看起来像「播放器卡住了」。 */
     if (drawerOpen) {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-      if (typing) {
-        if (e.key === 'Escape' || e.key === 'F1') {
+      if (e.key === 'Escape' || e.key === 'F1') {
+        e.preventDefault();
+        closeDrawer();
+        return;
+      }
+      if (typing) return;
+      if (drawerKeyMode || panelHasFocus()) {
+        // 焦点在抽屉里的按钮/链接上时，Enter/空格交给控件原生激活（如导出收藏、清空收藏），
+        // 不再被面板导航截胡去播列表选中项；方向键/Esc/F1 仍走遥控焦点模型。
+        const onControl = !!t && !!t.closest('button, a[href], [role="button"], [role="switch"], [role="slider"]');
+        if ((e.key === 'Enter' || e.key === ' ') && onControl) return;
+        if (['Escape', 'F1', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(e.key)) {
           e.preventDefault();
-          closeDrawer();
+          panelNav(e.key);
         }
         return;
       }
-      // 焦点在抽屉里的按钮/链接上时，Enter/空格交给控件原生激活（如导出收藏、清空收藏），
-      // 不再被面板导航截胡去播列表选中项；方向键/Esc/F1 仍走遥控焦点模型。
-      const onControl = !!t && !!t.closest('button, a[href], [role="button"], [role="switch"], [role="slider"]');
-      if ((e.key === 'Enter' || e.key === ' ') && onControl) return;
-      if (['Escape', 'F1', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(e.key)) {
+      // 悬停预览：不拦，继续走下面的播放器快捷键。
+    }
+    /* 遥控焦点已经落在控制条里：←/→ 换焦点（进度条 / 音量条各自吃自己的方向键），↑/↓/Esc 回画面。
+       必须排在下面的「↑/↓ 音量」与「←/→ 快进」之前——否则进得去出不来，方向键仍在改音量/进度。 */
+    const keyTarget = e.target as HTMLElement | null;
+    if (keyTarget && controlsEl?.contains(keyTarget) && !document.querySelector('[data-fluxhub-dropdown-open]')) {
+      const isVolume = keyTarget instanceof HTMLInputElement && keyTarget.type === 'range';
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Escape') {
         e.preventDefault();
-        panelNav(e.key);
+        leaveControls();
+        return;
       }
-      return;
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !isVolume) {
+        e.preventDefault();
+        stepControlFocus(e.key === 'ArrowRight' ? 1 : -1);
+        return;
+      }
     }
     // ↑/↓ = 音量 ±5（与滚轮/遥控同一步进）：走滑杆同一通道，避免快照回弹。
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1758,6 +1950,18 @@
     // 播放/暂停——两者同时响应会让一次按键连发两个动作（点过「暂停」再按空格会又开又关）；
     // 方向键同理（滑杆自己吃）。Esc / F 不拦：关抽屉、退全屏、关播放页仍归播放器。
     const inControl = el instanceof Element && !!el.closest('button, a[href], [role="slider"], [role="switch"], [role="button"], [contenteditable="true"]');
+    // 遥控 OK（Enter）在画面上 = 进控制条（落点「播放/暂停」）；焦点已在控件上时仍归控件原生激活。
+    if (e.key === 'Enter' && !inControl) {
+      e.preventDefault();
+      enterControls();
+      return;
+    }
+    // 顶栏（媒体库 / 说明 / 全屏）↓ = 进控制条：关面板后焦点回到「媒体库」按钮，这一步正是它的下一步。
+    if (e.key === 'ArrowDown' && el?.closest('.pbar')) {
+      e.preventDefault();
+      enterControls();
+      return;
+    }
     // 遥控器 F1–F4（电视盒子习惯）：F1 媒体库 / F2 收藏当前 / F3 AI 字幕工具条 / F4 全屏（返回交给遥控器返回键 / Esc）。
     if (e.key === 'F1') {
       e.preventDefault();
@@ -1773,6 +1977,75 @@
       e.preventDefault();
       aiBarOpen = !aiBarOpen;
       feedback('ai', true, aiBarOpen ? '已展开' : '已收起');
+      return;
+    }
+    /* 播放器键盘（R39）：字母键补一套常见播放器操作。到这里说明焦点不在输入框 / 下拉里
+       （上面已让路），字母键也不会像空格那样和按钮原生激活打架，所以不套 `inControl`。
+       Esc / f / 空格 / ←→ 的既有语义一字未动，新键只是把它们之外的常用动作补齐。 */
+    if (e.key === 'k' || e.key === 'K') {
+      e.preventDefault();
+      void togglePlay();
+      return;
+    }
+    if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      toggleMute();
+      return;
+    }
+    if (e.key === 'j' || e.key === 'J') {
+      e.preventDefault();
+      seekBy(-10000);
+      return;
+    }
+    if (e.key === 'l' || e.key === 'L') {
+      e.preventDefault();
+      seekBy(10000);
+      return;
+    }
+    if (e.key === ',') {
+      e.preventDefault();
+      seekBy(-1000);
+      return;
+    }
+    if (e.key === '.') {
+      e.preventDefault();
+      seekBy(1000);
+      return;
+    }
+    if (e.key === '[' || e.key === ']') {
+      e.preventDefault();
+      void stepSpeed(e.key === ']' ? 1 : -1);
+      return;
+    }
+    if (e.key === 'p' || e.key === 'P') {
+      e.preventDefault();
+      void togglePip();
+      return;
+    }
+    if (e.key === 'a' || e.key === 'A') {
+      e.preventDefault();
+      setTrackPanel('audio', !trackPanelOpen.audio);
+      return;
+    }
+    if (e.key === 'c' || e.key === 'C') {
+      e.preventDefault();
+      setTrackPanel('sub', !trackPanelOpen.sub);
+      return;
+    }
+    if (e.key === 'i' || e.key === 'I') {
+      e.preventDefault();
+      streamInfoOpen = !streamInfoOpen;
+      return;
+    }
+    if (e.key === 'PageUp' || e.key === 'PageDown') {
+      e.preventDefault();
+      seekBy(e.key === 'PageDown' ? 30000 : -30000);
+      return;
+    }
+    if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      // 片尾留 1 秒：正好落在结尾会立刻结算"已播完"，连片尾字幕都来不及看。
+      seekTo(e.key === 'Home' ? 0 : Math.max(0, duration - 1000), e.key === 'Home' ? '回到开头' : '跳到结尾');
       return;
     }
     if (e.key === ' ') {
@@ -1851,7 +2124,7 @@
     mqNarrow.addEventListener('change', onMqChange);
     mqFine.addEventListener('change', onMqChange);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerdown', wakeChrome, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
     armChromeTimer();
     // 控制条动作按钮来自 `control_action` 插槽：在挂载后才问，避免页面未就绪时丢请求。
     void loadActions();
@@ -1931,7 +2204,8 @@
         }
         snap = snap ? { ...snap, position_ms: 0, duration_ms: 0, eof: false } : snap;
         // 遥控/频道键调台（channelSwitch 先写队列再 load）：本页没走 step() 也能弹调台横幅。
-        if (typeof payload.url === 'string' && isLivePlayback(payload.url)) {
+        // 直播与点播队列项统一走这条横幅；url 不在队列里时 showChannelBannerFor 自行返回 false。
+        if (typeof payload.url === 'string') {
           showChannelBannerFor(payload.url, nextTitle);
         }
       } else if (event.topic === 'player:eof') {
@@ -2021,8 +2295,12 @@
         clearTimeout(channelBannerTimer);
         channelBannerTimer = null;
       }
-      window.removeEventListener('pointermove', wakeChrome);
-      window.removeEventListener('pointerdown', wakeChrome);
+      if (drawerHoverTimer !== null) {
+        clearTimeout(drawerHoverTimer);
+        drawerHoverTimer = null;
+      }
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerdown', onPointerDown);
       mqNarrow?.removeEventListener('change', onMqChange);
       mqFine?.removeEventListener('change', onMqChange);
       clearRecoveryTimer();
@@ -2191,6 +2469,13 @@
             {#if channelItems.length === 0}
               <p class="md-empty v-empty">还没有播放列表。到「播放列表」导入 m3u / 直播源后，频道会列在这里，点一条即可原地换台。</p>
             {:else}
+              <input
+                class="md-input md-filter md-ch-filter"
+                bind:value={channelQuery}
+                oninput={() => (listIdx = 0)}
+                placeholder="搜索频道名称 / 分组…"
+                aria-label="搜索频道"
+              />
               <div class="md-ch">
                 <div class="md-groups" role="listbox" aria-label="频道分组">
                   {#each groupList as g, gi (g.name ?? '__all__')}
@@ -2210,20 +2495,31 @@
                 </div>
                 <div class="md-ch-list">
                   {#if drawerChannels.length === 0}
-                    <p class="md-empty v-empty">这个分组还没有频道。</p>
+                    <p class="md-empty v-empty">{channelQuery.trim() ? `没有匹配「${channelQuery.trim()}」的频道。` : '这个分组还没有频道。'}</p>
                   {:else}
                     <ul class="md-list">
                       {#each drawerChannels as it, i (it.url + '#' + i)}
-                        <li>
+                        <li class="md-fav">
                           <button
                             class="md-row focus-corner"
                             class:on={it.url === activeUrl}
                             class:kb={panelZone === 'list' && listIdx === i}
-                            onclick={() => { panelZone = 'list'; listIdx = i; void playFromDrawer({ url: it.url, title: it.title || it.url, watch: 'none' }); }}
+                            onclick={() => { panelZone = 'list'; drawerKeyMode = true; listIdx = i; void playFromDrawer({ url: it.url, title: it.title || it.url, watch: 'none' }); }}
                             title={it.url}
                           >
                             <span class="md-num num">{it.index + 1}</span>
                             <span class="md-name">{it.title || it.url}</span>
+                          </button>
+                          <!-- 每行常显五角星：与「收藏」页签同源（favoritesStore），收藏/取消即时同步 -->
+                          <button
+                            class="md-star focus-corner"
+                            class:on={favUrlSet.has(it.url)}
+                            aria-pressed={favUrlSet.has(it.url)}
+                            aria-label={`${favUrlSet.has(it.url) ? '取消收藏' : '收藏'} ${it.title || it.url}`}
+                            title={favUrlSet.has(it.url) ? '取消收藏' : '收藏'}
+                            onclick={() => { panelZone = 'list'; drawerKeyMode = true; listIdx = i; toggleFavorite(it.url, it.title || it.url); }}
+                          >
+                            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 9.8 5.9 13.8 6.5 10.9 9.3 11.6 13.3 8 11.4 4.4 13.3 5.1 9.3 2.2 6.5 6.2 5.9z" /></svg>
                           </button>
                         </li>
                       {/each}
@@ -2461,7 +2757,15 @@
     <RemoteOsd overPlayer />
   </div>
 
-  <div class="controls" class:no-seek={liveNow}>
+  <div
+    class="controls"
+    class:no-seek={liveNow}
+    bind:this={controlsEl}
+    onfocusout={(e) => {
+      const to = e.relatedTarget;
+      if (!(to instanceof Node) || !controlsEl?.contains(to)) controlsFocus = false;
+    }}
+  >
     <!-- 调台 OSD：电视盒子式浮层，**压在控制条内部**（与控制条同高、不参与网格布局）。
          以前它占用 banner-slot 的行高：换台瞬间视频区被压小、2.8s 后又长回去，
          原生 mpv 子窗口跟着缩/放两次，看起来就是「换台抖动」。 -->
@@ -2470,17 +2774,11 @@
         <!-- 每次调台都是新对象：key 让文案与底部倒计时细条一起重建重跑（同一台连按也重新计时）。 -->
         {#key channelBanner}
           <div class="banner v-banner ch-osd" style="--ch-ms: {CHANNEL_BANNER_MS}ms" role="status" aria-live="polite" aria-label="调台信息">
+            <span class="ch-clock num" aria-hidden="true">{channelBanner.time}</span>
             <div class="ch-now">
               <span class="ch-num num">{channelBanner.ch}/{channelBanner.total}</span>
               <span class="ch-title">{channelBanner.title}</span>
             </div>
-            {#if channelBanner.nextTitle}
-              <div class="ch-next">
-                <span class="ch-next-label">下一个</span>
-                {#if channelBanner.nextCh !== null}<span class="ch-num num">{channelBanner.nextCh}</span>{/if}
-                <span class="ch-next-title">{channelBanner.nextTitle}</span>
-              </div>
-            {/if}
           </div>
         {/key}
       {/if}
@@ -2762,7 +3060,10 @@
       <dl class="help-kv">
         <dt>状态</dt><dd>「中继 / 直连」表示本次是否走本机 FFmpeg 转发；「播放中 / 已暂停 / 恢复中 / 载入中 / 出错 / 已结束」来自播放器实时事件。</dd>
         <dt>播放信息</dt><dd>引擎 {snap?.vo ?? '未上报'} · {hwdecOn ? '硬解 开启' : '软解'} · 丢帧 {snap?.dropped ?? 0} · {audioTracks.length} 音 / {subTracks.length} 字 · 视图贡献方 {contributor}</dd>
-        <dt>快捷键</dt><dd>Esc 关闭播放（全屏时先退出全屏）、F 全屏、空格 播放/暂停、←/→ 快退/快进 5 秒。</dd>
+        <dt>快捷键</dt><dd>空格 / K 播放暂停 · ←/→ 快退快进 5 秒 · J/L 10 秒 · , / . 1 秒 · PgUp/PgDn 30 秒 · Home/End 回到开头 / 跳到结尾 · ↑/↓ 音量 ±5 · M 静音 · [ / ] 减速加速 · A 音轨 · C 字幕轨 · I 流信息 · P 画中画 · F 全屏 · F1 媒体库 · Alt+1…4 媒体库分类（频道 / 本地文件 / 收藏 / 最近观看） · F2 收藏 · F3 AI 工具条 · F4 全屏 · Esc 关抽屉 / 退全屏 / 关播放。</dd>
+        <dt>遥控器</dt><dd>画面：←/→ 快退快进 · ↑/↓ 音量 · OK 进控制条。控制条：←/→ 逐个换按钮（首尾绕回；停在进度条上时 ←/→ 是快退快进）· OK 执行 · ↑/↓/返回 回到画面（焦点在控制条时不会自动隐藏）。顶栏按 ↓ 也能进控制条；F1 打开媒体库，返回/Esc 逐层退出。</dd>
+        <dt>鼠标（桌面）</dt><dd>视频区单击播放 / 暂停（先等 300ms 判定，不算双击才生效）· 双击全屏切换 · 滚轮音量 ±5% · 右键播放器菜单。</dd>
+        <dt>鼠标靠左缘</dt><dd>停在最左侧约 0.2 秒才滑出媒体库（画面右移缩小、控制条让位，不断播不改进度）；鼠标移开面板右侧即自动收起。按钮 / F1 打开的是固定面板，只有再按 F1、Esc 或点「媒体库」才收起；悬停预览时播放器快捷键照旧可用。</dd>
         <dt>手机手势</dt><dd>左右滑切台 · 上下滑音量/亮度 · 双击暂停 · 长按 2×。</dd>
         <dt>字幕与翻译</dt><dd>控制条可切音轨与字幕，并按需开启双语字幕、音频转译、直播双轨、语音识别流与声音翻译；云端 AI 关闭时仅使用本地模型与回环。</dd>
       </dl>
@@ -3050,6 +3351,16 @@
     from { transform: scaleX(1); }
     to { transform: scaleX(0); }
   }
+  /* 墙钟：电视盒子式右上角小时间，HH:MM 不跳秒；给横幅加一个「换台此刻」的时间锚点。 */
+  .ch-clock {
+    position: absolute;
+    top: 4px;
+    right: 10px;
+    color: var(--text-3);
+    font-size: var(--fs-11);
+    font-weight: 600;
+    letter-spacing: .04em;
+  }
   .ch-now { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
   .ch-num { color: var(--accent); font-size: var(--fs-12); font-weight: 600; }
   .ch-now .ch-num { font-size: var(--fs-20); font-weight: 700; line-height: 1; }
@@ -3061,20 +3372,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .ch-next {
-    display: flex;
-    align-items: baseline;
-    justify-content: center;
-    gap: 6px;
-    margin-top: 2px;
-    color: var(--text-2);
-    font-size: var(--fs-11);
-    min-width: 0;
-  }
-  .ch-next-label { color: var(--text-3); flex: 0 0 auto; }
-  /* 下一频道序号降为辅助层：当前台号才是主角，两处都上强调色会互相抢。 */
-  .ch-next .ch-num { color: var(--text-2); font-size: var(--fs-11); font-weight: 600; }
-  .ch-next-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* 直播徽标：实心红点只在真正播放时闪烁（暂停/缓冲/出错变静态）；尊重减少动态偏好。 */
   .v-pill.live { gap: 6px; }
@@ -3251,6 +3548,26 @@
   }
   .md-x:hover { background: var(--row-hover); color: var(--err-fg); }
   .md-x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  /* 频道行右侧常显五角星（不做 hover 才出现）：已收藏实心强调色，状态一眼可见。 */
+  .md-star {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+  }
+  .md-star:hover { background: var(--row-hover); color: var(--text-1); }
+  .md-star svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+  .md-star.on { color: var(--accent); }
+  .md-star.on svg { fill: currentColor; }
+  .md-star:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  /* 频道页搜索框：列向 flex 里固定高度，不跟着列表一起拉伸。 */
+  .md-ch-filter { flex: 0 0 auto; }
   .md-local { display: flex; gap: 6px; margin-bottom: 8px; }
   .md-input {
     flex: 1 1 auto;

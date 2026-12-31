@@ -32,6 +32,11 @@ static TRAY_SIZE: OnceLock<Vec<(PetSize, CheckMenuItem<tauri::Wry>)>> = OnceLock
 /// 全屏避让（P2）：前台全屏 / 演示 / 勿扰时自动让位，独立于用户偏好 `VISIBLE`。
 /// 本项为真时窗口临时隐藏（不写 pet.json、不动托盘勾选），退出全屏自动恢复原位置。
 static AUTO_HIDDEN: AtomicBool = AtomicBool::new(false);
+/// 播放让位（R46）：内置播放页在放视频（直播 / 本地文件 / 点播）时临时让开画面。
+/// 与全屏避让同层：不写 pet.json、不动托盘勾选，出画 / 停播自动回位。
+static PLAYBACK_HIDDEN: AtomicBool = AtomicBool::new(false);
+/// 让位隐藏的实际窗口状态（全屏避让与播放让位的并集），只由 [`sync_window_hidden`] 读写。
+static WINDOW_HIDDEN: AtomicBool = AtomicBool::new(false);
 /// 桌面漫步（P3，默认关）：真值镜像自 pet.json 的 `walk`；托盘 / 右键 / 设置页 / 快捷键都走 apply_walk。
 static WALK: AtomicBool = AtomicBool::new(false);
 /// 漫步方向（P3）：+1 向右、-1 向左；到工作区边沿折返时翻转并广播 sys.walk 让形象转身。
@@ -549,9 +554,13 @@ fn auto_hidden() -> bool {
     AUTO_HIDDEN.load(Ordering::SeqCst)
 }
 
-/// 对外口径（IPC 事件门禁）：用户关了或正在全屏避让，都算「不可见」——事件丢弃、不补播。
+fn playback_hidden() -> bool {
+    PLAYBACK_HIDDEN.load(Ordering::SeqCst)
+}
+
+/// 对外口径（IPC 事件门禁）：用户关了、正在全屏避让或正在播放让位，都算「不可见」——事件丢弃、不补播。
 pub fn is_visible() -> bool {
-    user_visible() && !auto_hidden()
+    user_visible() && !auto_hidden() && !playback_hidden()
 }
 
 /// `SHQueryUserNotificationState` 的取值（Win32 `QUERY_USER_NOTIFICATION_STATE`）。
@@ -639,6 +648,31 @@ fn apply_auto_hide(app: &tauri::AppHandle, hidden: bool, state: i32, source: &st
     if AUTO_HIDDEN.swap(hidden, Ordering::SeqCst) == hidden {
         return;
     }
+    sync_window_hidden(app);
+    ipc::log(&format!("autoHide={hidden} state={state} source={source}"));
+}
+
+/// 播放让位（R46）：宿主在内置播放页出现视频轨时发 `sys.playback {hidden:true}`，
+/// 出画（纯音频 / 切换音轨）或停播时发 false。与全屏避让共用同一套让位 / 回位实现。
+fn apply_playback_hide(app: &tauri::AppHandle, hidden: bool, source: &str) {
+    if PLAYBACK_HIDDEN.swap(hidden, Ordering::SeqCst) == hidden {
+        return;
+    }
+    sync_window_hidden(app);
+    ipc::log(&format!("playbackHide={hidden} source={source}"));
+}
+
+/// 让位判据：全屏避让与播放让位任一成立就隐藏（纯函数，单测直接拨）。
+fn should_hide_window(auto: bool, playback: bool) -> bool {
+    auto || playback
+}
+
+/// 让位唯一实现：按两条让位标记的并集切窗口显隐；回位时仍尊重用户偏好（关了就保持关）。
+fn sync_window_hidden(app: &tauri::AppHandle) {
+    let hidden = should_hide_window(auto_hidden(), playback_hidden());
+    if WINDOW_HIDDEN.swap(hidden, Ordering::SeqCst) == hidden {
+        return;
+    }
     if let Some(win) = app.get_webview_window("pet") {
         if hidden {
             let _ = win.hide();
@@ -651,7 +685,6 @@ fn apply_auto_hide(app: &tauri::AppHandle, hidden: bool, state: i32, source: &st
             apply_region(&win, &hits, pass);
         }
     }
-    ipc::log(&format!("autoHide={hidden} state={state} source={source}"));
 }
 
 /// 全屏避让轮询（约 1.2s）：前台变化对桌宠是低频事件，轮询足够且不引入钩子。
@@ -776,8 +809,8 @@ fn spawn_hotkey_toggle(app: tauri::AppHandle) {
 /// 做四件事：切窗口显隐（隐藏时保留托盘图标）、同步托盘勾选、写 pet.json 记住状态、通知页面收声。
 fn apply_visible(app: &tauri::AppHandle, visible: bool, source: &str) {
     VISIBLE.store(visible, Ordering::SeqCst);
-    // 全屏避让期间只记偏好不弹窗：退出全屏后 apply_auto_hide(false) 会按 user_visible() 恢复。
-    let show_now = visible && !auto_hidden();
+    // 全屏避让 / 播放让位期间只记偏好不弹窗：退出让位后 sync_window_hidden 会按 user_visible() 恢复。
+    let show_now = visible && !auto_hidden() && !playback_hidden();
     if let Some(win) = app.get_webview_window("pet") {
         if show_now {
             let _ = win.show();
@@ -1335,6 +1368,8 @@ fn setup_window(app: &tauri::AppHandle) {
     // 全屏避让：启动瞬间已在前台全屏里就不闪窗（先判再 show）。
     let (avoid, st) = compute_auto_hide();
     AUTO_HIDDEN.store(avoid, Ordering::SeqCst);
+    // 窗口实际状态与让位标记对齐：avoid 时不 show，后面退出全屏才能按并集正确回位。
+    WINDOW_HIDDEN.store(avoid, Ordering::SeqCst);
     if visible && !avoid {
         let _ = window.show();
     }
@@ -1592,6 +1627,14 @@ mod tests {
         for s in [0, 1, 5, 6, 7] {
             assert!(!should_avoid(s), "常规状态 {s} 不让位");
         }
+    }
+
+    #[test]
+    fn playback_hide_merges_with_fullscreen_avoidance() {
+        assert!(!should_hide_window(false, false), "两种让位都没有 → 显示");
+        assert!(should_hide_window(true, false), "前台全屏 → 隐藏");
+        assert!(should_hide_window(false, true), "内置播放页在放视频 → 隐藏");
+        assert!(should_hide_window(true, true), "同时成立 → 隐藏");
     }
 }
 

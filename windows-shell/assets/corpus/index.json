@@ -1,0 +1,84 @@
+{
+  "name": "离线中文语料库",
+  "version": "1.0.0",
+  "generated": "2026-12-30",
+  "language": "zh-CN",
+  "encoding": "UTF-8",
+  "license": "public-domain",
+  "total": 300,
+  "note": "全部为公共领域内容；译文与赏析为本库自撰，可按需替换。故事正文为改写叙述，非出版物原文照录。",
+  "schema": {
+    "id": "唯一编号，前缀区分题材（ts/sc/eg/gs）",
+    "category": "题材分类：唐诗 / 宋词 / 儿歌 / 故事",
+    "subcategory": "唐诗为体裁，宋词为词牌，儿歌为童谣类型，故事为故事类型",
+    "title": "标题",
+    "author": "作者；民间作品为「佚名」",
+    "dynasty": "朝代；非中国作品与儿歌为空字符串",
+    "content": "正文，一句一行，行间以 \\n 分隔",
+    "tags": "标签数组，2~4 个",
+    "translation": "白话译文；儿歌为内容大意，故事为一句概括",
+    "appreciation": "赏析；儿歌为玩法提示，故事为寓意/讲读提示"
+  },
+  "datasets": [
+    {
+      "dataset": "tangshi",
+      "name": "唐诗",
+      "file": "tangshi.json",
+      "count": 100,
+      "idRange": "ts-001~ts-100",
+      "bytes": 76911,
+      "subcategories": {
+        "七言绝句": 43,
+        "五言律诗": 20,
+        "五言绝句": 15,
+        "七言律诗": 9,
+        "乐府": 6,
+        "五言古诗": 5,
+        "七言古诗": 2
+      }
+    },
+    {
+      "dataset": "songci",
+      "name": "宋词",
+      "file": "songci.json",
+      "count": 80,
+      "idRange": "sc-001~sc-080",
+      "bytes": 73042,
+      "subcategories": {
+        "词牌": 53,
+        "说明": "subcategory 为词牌名，共 53 种；蝶恋花 / 清平乐各 4 首，卜算子 / 临江仙 / 浣溪沙 / 破阵子各 3 首，其余 1~2 首"
+      }
+    },
+    {
+      "dataset": "erge",
+      "name": "儿歌",
+      "file": "erge.json",
+      "count": 60,
+      "idRange": "eg-001~eg-060",
+      "bytes": 35901,
+      "subcategories": {
+        "传统童谣": 15,
+        "自然认知": 13,
+        "手指游戏": 10,
+        "绕口令": 8,
+        "数数歌": 8,
+        "摇篮曲": 6
+      }
+    },
+    {
+      "dataset": "gushi",
+      "name": "故事",
+      "file": "gushi.json",
+      "count": 60,
+      "idRange": "gs-001~gs-060",
+      "bytes": 94761,
+      "subcategories": {
+        "寓言": 16,
+        "童话": 14,
+        "成语故事": 12,
+        "民间故事": 10,
+        "神话传说": 8
+      }
+    }
+  ]
+}

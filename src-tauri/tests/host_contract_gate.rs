@@ -665,11 +665,16 @@ fn playback_denial_is_visible_with_a_path_back_to_settings() {
     }
     std::fs::remove_dir_all(&dir).ok();
 
-    // 2) 设置页：停用播放驱动前预警（confirm），别让用户静默把自己弄到不能播。
+    // 2) 设置页：停用播放驱动前预警（按钮原地两段式确认，不用 window.confirm 以免壳吞模态），
+    //    别让用户静默把自己弄到不能播。
     let settings = read("src/lib/components/SettingsView.svelte");
     assert!(
-        settings.contains("window.confirm("),
-        "停用播放驱动前必须弹确认预警"
+        settings.contains("p.enabled && p.playDriver && pluginConfirm !== p.id"),
+        "停用播放驱动前必须先进入两段式确认态"
+    );
+    assert!(
+        settings.contains("再点一次确认停用"),
+        "确认态必须把停用后果（所有播放被拒）写清楚"
     );
     assert!(
         settings.contains("p.playDriver"),

@@ -569,30 +569,41 @@ pub fn normalize_voice(text: &str) -> Option<Action> {
         return None;
     }
 
-    // P3c R5 / D11：时间轴语音检索（纯本地规则，零出网、不自动起播）。
-    // 必须排在复合词表之前：旧表把「搜索」映射成 VoiceTrigger（只说「搜索」仍是它），
-    // 而「搜索 CCTV」「查找 新闻」「时间轴里找 电影」这类除触发词外还带关键词的整句
-    // 应落到前端白名单动作 `x.fluxhub.chrono.search`（关键词抽取在前端同口径完成）。
-    const CHRONO_SEARCH_TRIGGERS: &[&str] = &[
+    // P3c R5 / D11：语音检索（纯本地规则，零出网、不自动起播）。
+    // R47 分两层：带「时间轴」字样的整句仍检索时间轴；通用「搜索 / 查找 / 帮我找 …」且除触发词外
+    // 还带关键词的整句落到顶栏全局搜索 `x.fluxhub.search`（频道 / 收藏 / 播放列表 / 节目单 /
+    // 点播 / 插件 / 设置项）。关键词抽取在前端做，两处触发词表逐字对齐。
+    // 必须排在复合词表之前：旧表把「搜索」映射成 VoiceTrigger（只喊触发词时仍是它）。
+    const TIMELINE_SEARCH_TRIGGERS: &[&str] = &[
         "时间轴里找", "时间轴检索", "时间轴搜索", "检索时间轴", "搜索时间轴",
+    ];
+    const SEARCH_TRIGGERS: &[&str] = &[
         "搜索一下", "查找一下", "帮我找", "帮我搜", "检索", "查找", "搜一下", "搜一搜",
         "找一下", "找找", "查一下", "搜索", "搜",
     ];
-    const CHRONO_STOP_WORDS: &[&str] = &[
+    const SEARCH_STOP_WORDS: &[&str] = &[
         "能不能", "可以", "想要", "帮我", "请", "一下", "时间轴", "里面", "有没有", "关于", "语音",
         "看看", "的", "里", "中", "吧", "呢", "啊", "找", "搜", "查",
     ];
-    if CHRONO_SEARCH_TRIGGERS.iter().any(|k| s.contains(k)) {
+    let search_keyword = |triggers: &[&str]| -> String {
         let mut rest = s.clone();
-        for k in CHRONO_SEARCH_TRIGGERS {
+        for k in triggers {
             rest = rest.replace(k, "");
         }
-        for w in CHRONO_STOP_WORDS {
+        for w in SEARCH_STOP_WORDS {
             rest = rest.replace(w, "");
         }
-        if !rest.is_empty() {
-            return Action::parse("x.fluxhub.chrono.search").ok();
-        }
+        rest
+    };
+    if TIMELINE_SEARCH_TRIGGERS.iter().any(|k| s.contains(k))
+        && !search_keyword(TIMELINE_SEARCH_TRIGGERS).is_empty()
+    {
+        return Action::parse("x.fluxhub.chrono.search").ok();
+    }
+    if SEARCH_TRIGGERS.iter().any(|k| s.contains(k))
+        && !search_keyword(SEARCH_TRIGGERS).is_empty()
+    {
+        return Action::parse("x.fluxhub.search").ok();
     }
 
     // 复合命令词（≥2 字）：contains 匹配，按长度降序，具体指令优先。
@@ -927,12 +938,14 @@ mod tests {
     }
 
     #[test]
-    fn voice_chrono_search_rule_runs_before_voice_trigger() {
-        let search = Action::parse("x.fluxhub.chrono.search").ok();
-        assert_eq!(normalize_voice("搜索 CCTV"), search, "带关键词的搜索走时间轴检索");
-        assert_eq!(normalize_voice("查找 新闻"), search);
-        assert_eq!(normalize_voice("帮我搜一下 电影"), search);
-        assert_eq!(normalize_voice("时间轴里找 纪录片"), search);
+    fn voice_search_rule_splits_global_and_timeline() {
+        let chrono = Action::parse("x.fluxhub.chrono.search").ok();
+        let global = Action::parse("x.fluxhub.search").ok();
+        assert_eq!(normalize_voice("搜索 CCTV"), global, "通用「搜索 关键词」走全局搜索");
+        assert_eq!(normalize_voice("查找 新闻"), global);
+        assert_eq!(normalize_voice("帮我搜一下 电影"), global);
+        assert_eq!(normalize_voice("时间轴里找 纪录片"), chrono, "带「时间轴」的整句仍检索时间轴");
+        assert_eq!(normalize_voice("时间轴搜索 电影"), chrono);
         assert_eq!(
             normalize_voice("搜索"),
             Some(Action::Core(CoreAction::VoiceTrigger)),

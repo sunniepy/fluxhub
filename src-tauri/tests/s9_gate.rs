@@ -69,18 +69,40 @@ fn packaging_files_are_all_present() {
 
 #[test]
 fn version_has_a_single_source() {
-    let cargo = read("src-tauri/Cargo.toml");
-    let version = cargo
+    // 内核 crate 属于根 workspace：版本号只落在根 Cargo.toml 的 [workspace.package]，
+    // src-tauri/Cargo.toml 必须继承，不能再硬编码第二份。
+    let crate_cargo = read("src-tauri/Cargo.toml");
+    assert!(
+        crate_cargo.lines().any(|l| l.trim() == "version.workspace = true"),
+        "src-tauri/Cargo.toml 必须使用 version.workspace = true（单源在根 Cargo.toml）"
+    );
+    let root_cargo = read("Cargo.toml");
+    let mut in_workspace_pkg = false;
+    let version = root_cargo
         .lines()
-        .find_map(|l| l.strip_prefix("version = \""))
-        .and_then(|rest| rest.split('"').next())
-        .expect("Cargo.toml 里找不到 version");
+        .find_map(|l| {
+            let t = l.trim();
+            if t == "[workspace.package]" {
+                in_workspace_pkg = true;
+                return None;
+            }
+            if in_workspace_pkg && t.starts_with('[') {
+                in_workspace_pkg = false;
+            }
+            if in_workspace_pkg {
+                t.strip_prefix("version = \"")
+                    .and_then(|rest| rest.split('"').next())
+            } else {
+                None
+            }
+        })
+        .expect("Cargo.toml [workspace.package] 里找不到 version");
     assert!(version.split('.').count() >= 2, "版本号形状可疑：{version}");
 
     let script = read("packaging/build-pkg.sh");
     assert!(
-        script.contains("src-tauri/Cargo.toml"),
-        "build-pkg.sh 必须从 Cargo.toml 取版本，否则版本会有第二个来源"
+        script.contains("Cargo.toml") && script.contains("workspace\\.package"),
+        "build-pkg.sh 必须从根 Cargo.toml [workspace.package] 取版本，否则版本会有第二个来源"
     );
 
     // 模板里不许出现具体版本号：一旦有人写死，改 Cargo.toml 就漏改这里。
@@ -1015,6 +1037,10 @@ fn rpm_upgrade_and_missing_userns_are_verified_not_assumed() {
 /// 不是 `/dev/vcodec`/`/dev/vdec`），硬解码判据必须是 mpv 实报的 `hwdec-current`，
 /// 不能用命令退出码（软解同样 exit 0）。
 #[test]
+#[cfg_attr(
+    not(unix),
+    ignore = "Linux-only：实跑 scripts/verify-hwdec.sh 依赖 bash 与 /sys/class/vdec_class 设备节点"
+)]
 fn hwdecode_skips_are_not_passes_and_fake_device_nodes_are_rejected() {
     let s = read("scripts/verify-hwdec.sh");
 
@@ -1155,9 +1181,10 @@ fn hwdecode_skips_are_not_passes_and_fake_device_nodes_are_rejected() {
 #[test]
 fn window_shows_a_splash_before_the_app_is_ready() {
     let webview = read("src-tauri/src/shell/webview.rs");
+    let compact: String = webview.split_whitespace().collect();
     assert!(
-        webview.contains(
-            "fh_show_staged(view, window, splash_c.as_ptr(), content.as_ptr(), on_view_ready)"
+        compact.contains(
+            "fh_show_staged(view,window,splash_c.as_ptr(),content.as_ptr(),on_view_ready,)"
         ),
         "主路径必须走两段加载：先启动屏、后真页面。一次 load 整包 HTML 时，\
          双击后 3–6s 内没有首绘，窗口即使 map 了也是透明空窗"

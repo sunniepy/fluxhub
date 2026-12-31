@@ -101,7 +101,16 @@ export interface AppSettings {
    */
   voice: {
     announcements: VoiceAnnouncementsSettings;
+    /** R45：喊「果果」唤醒（常听一句、命中才应答）；默认关闭。 */
+    wake: VoiceWakeSettings;
   };
+}
+
+/** 语音唤醒（R45）：开麦常听 + 唤醒词，两者同一分支落库。 */
+export interface VoiceWakeSettings {
+  enabled: boolean;
+  /** 1–6 个字的唤醒词（去空白 / 标点）；默认「果果」。 */
+  word: string;
 }
 
 /** 播报预设：仅严重 / 重要（默认）/ 全部。 */
@@ -157,6 +166,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
       circuitCooldownSec: 30,
       quietHours: { enabled: false, start: '22:00', end: '07:00' },
     },
+    wake: { enabled: false, word: '果果' },
   },
 };
 
@@ -297,6 +307,21 @@ function sanitizeVoiceAnnouncements(raw: unknown): VoiceAnnouncementsSettings {
 }
 
 /**
+ * 语音唤醒（R45）：默认关闭（常听会一直占着麦克风）。
+ * 唤醒词只留字面字符（去空白 / 标点），1–6 字；写脏或写空回默认「果果」。
+ */
+function sanitizeVoiceWake(raw: unknown): VoiceWakeSettings {
+  const d = SETTINGS_DEFAULTS.voice.wake;
+  const a = isPlainObject(raw) ? raw : {};
+  const stripped =
+    typeof a.word === 'string'
+      ? a.word.replace(/[\s,，.。!！?？、;；:：'"“”‘’「」『』（）()《》…～~·—-]/g, '')
+      : '';
+  const word = Array.from(stripped).slice(0, 6).join('');
+  return { enabled: a.enabled === true, word: word || d.word };
+}
+
+/**
  * 坏值回默认，而不是整份作废。
  *
  * 为什么要逐字段校验：设置是「用户会手改、插件会写、旧版本会留」的数据，
@@ -358,11 +383,12 @@ function sanitize(raw: unknown): AppSettings {
       recents: cleanRecents(merged.playlist.recents),
     },
     voice: {
-      // 未知键保留（前向兼容），只收敛已知的 announcements 分支。
+      // 未知键保留（前向兼容），只收敛已知的 announcements / wake 分支。
       ...(isPlainObject(merged.voice) ? merged.voice : {}),
       announcements: sanitizeVoiceAnnouncements(
         isPlainObject(merged.voice) ? merged.voice.announcements : undefined,
       ),
+      wake: sanitizeVoiceWake(isPlainObject(merged.voice) ? merged.voice.wake : undefined),
     },
   };
 }

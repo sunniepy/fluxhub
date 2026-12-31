@@ -280,7 +280,8 @@ fn voice_gesture_is_classified_in_hook_and_consumed_by_frontend() {
 }
 
 /// P0-4：钩子自愈契约——宽限可配（140–250 钳制）、非前台 `GetAsyncKeyState` 复位并补发 `Voice up`、
-/// 钩子失败重试/空闲周期重注册、自愈动作写日志；前端对 `Voice up` 的 `healed:true` 只消费既有字段。
+/// 钩子失败按 `HOOK_RETRY_MS` 由 100ms housekeeping 重试（运行中不卸载重装，避免漏 Win+H 首键）、
+/// 自愈动作写日志；前端对 `Voice up` 的 `healed:true` 只消费既有字段。
 #[test]
 fn hook_self_heal_keeps_single_config_and_logs() {
     let hook = read("windows-shell/src/remote_keys.rs");
@@ -301,8 +302,9 @@ fn hook_self_heal_keeps_single_config_and_logs() {
         "InjectWinTap",
         "UnhookWindowsHookEx",
         "SetTimer",
-        "HOOK_REREG_MS",
+        "HOOK_HEAL_POLL_MS",
         "HOOK_RETRY_MS",
+        "try_install_hook",
     ] {
         assert!(hook.contains(token), "钩子自愈缺少要素 {token}");
     }

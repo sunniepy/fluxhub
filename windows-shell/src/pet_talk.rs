@@ -4,7 +4,8 @@
 //! 桌宠页按住本体 ≥600ms（`PetApp.svelte`）→ pet-shell `pet_talk_start {seq}` → 管道 `talk_start` →
 //! [`crate::asr::voice_start`] 起录（与遥控器「按住说话」同一套会话 / 看门狗 / 采集设备）；
 //! 松手 → `pet_talk_stop {seq}` → 管道 `talk_stop` → 子线程 [`crate::asr::voice_stop`]（`route:false`：
-//! 只取识别文本，不当遥控指令执行）→ 本机回环 LLM（人设「果果」，≤40 字口语）→
+//! 只取识别文本，不当遥控指令执行）→ 唐诗 / 宋词 / 儿歌 / 故事命中离线语料（R48，[`crate::pet_content`]）
+//! 直出 `talk.recite`；其余走本机回环 LLM（人设「果果」，≤40 字口语）→
 //! `notify("talk.reply")` → 桌宠气泡 + 本机语音念出。
 //!
 //! 约束：
@@ -290,6 +291,8 @@ pub fn on_start(app: &AppHandle, v: &Value) {
         let _ = crate::asr::voice_cancel(&json!({}));
         fluxhub::elog!("[pet] talk start supersede prev seq={seq}");
     }
+    // R45：唤醒常听可能正占着麦克风 —— 用户主动按住说话优先，让它先让出来。
+    crate::pet_wake::stand_down();
     match crate::asr::voice_start(app, &json!({})) {
         Ok(r) => {
             let asr_id = r.get("id").and_then(Value::as_u64);
@@ -383,6 +386,11 @@ pub fn on_stop(app: &AppHandle, v: &Value) {
             }
             let clipped = clip_chars(&heard, MAX_HEARD_CHARS);
             let heard_chars = clipped.chars().count();
+            // R48：唐诗 / 宋词 / 儿歌 / 故事走离线语料直出，不白花一次模型推理，也不改人设记忆。
+            if let Some(piece) = crate::pet_content::answer(&clipped) {
+                deliver_recite(seq, &piece, heard_chars, started);
+                return;
+            }
             match converse(&clipped) {
                 Ok(reply) => deliver(seq, true, "ok", &reply, heard_chars, started),
                 Err(code) => {
@@ -401,6 +409,27 @@ pub fn on_stop(app: &AppHandle, v: &Value) {
     }
 }
 
+/// R48：离线语料直出 —— `talk.recite {seq, kind, label, title, author, dynasty, lines}`；
+/// 旧轮（被新轮顶掉）直接丢弃；不改人设记忆，日志只记类别 / 字数 / 段数（不落正文）。
+fn deliver_recite(seq: u64, piece: &crate::pet_content::Piece, heard_chars: usize, started: Instant) {
+    if !still_current(seq) {
+        fluxhub::elog!("[pet] talk recite dropped (stale) seq={seq} kind={}", piece.kind.key());
+        return;
+    }
+    finish(seq);
+    // R50：朗读期间让唤醒常听保持静默（按住说话起录的这条路径此前不会被唤醒循环估算到）。
+    crate::pet_wake::hold_quiet(crate::pet_content::recite_wait_ms(piece.chars()));
+    crate::pet_ipc::notify("talk.recite", crate::pet_content::recite_event(piece, seq));
+    fluxhub::elog!(
+        "[pet] talk recite seq={seq} kind={} chars={} lines={} heardChars={heard_chars} turns={} ms={}",
+        piece.kind.key(),
+        piece.chars(),
+        piece.lines.len(),
+        history_len(),
+        started.elapsed().as_millis()
+    );
+}
+
 /// 回推本轮话语并收尾：`talk.reply {seq, ok, code, text}`；旧轮（被新轮顶掉）直接丢弃。
 fn deliver(seq: u64, ok: bool, code: &str, text: &str, heard_chars: usize, started: Instant) {
     if !still_current(seq) {
@@ -408,6 +437,8 @@ fn deliver(seq: u64, ok: bool, code: &str, text: &str, heard_chars: usize, start
         return;
     }
     finish(seq);
+    // R51：回复 / 兜底也要外放 —— 同样让唤醒常听保持静默，别把果果自己的回答听进去。
+    crate::pet_wake::hold_quiet(crate::pet_content::recite_wait_ms(text.chars().count()));
     crate::pet_ipc::notify(
         "talk.reply",
         json!({ "seq": seq, "ok": ok, "code": code, "text": text }),

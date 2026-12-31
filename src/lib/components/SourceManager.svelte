@@ -2,6 +2,7 @@
   /**
    * 源管理（直播源爬取）：发现源配置 → 发现候选 → 勾选 → 刷新发布 → 报告 / 回滚，
    * 以及失效提醒徽标（由 sourceConfig.health[].notified 派生，确认走 source_alert_ack）。
+   * R52：左栏地址规范化 / 查重、移除可撤销；「Relay 中枢订阅」把 Relay 输出（/sub/m3u?key=）一键加入已确认源 / 发现源（本机自动开启私网放行）。
    * 设计：docs/design-source-crawl-master-2026-12-17.md / frontend-backend §2。
    */
   import { onMount, tick } from 'svelte';
@@ -23,9 +24,17 @@
     addDiscoveryEntry,
     removeDiscoveryEntry,
     toggleDiscoveryEnabled,
+    toggleSourceEnabled,
+    setSourcePriority,
+    setAllDiscoveryEnabled,
+    setAllSourcesEnabled,
     removeSourceEntry,
+    addSourceEntry,
+    restoreDiscoveryEntry,
+    restoreSourceEntry,
     saveChannelEdit,
     deleteChannelEdit,
+    restoreChannelEdit,
     flushSourceConfig,
     updateSourceConfig,
     ackStartupFlags,
@@ -41,10 +50,20 @@
     channelEditLabel,
     channelEditTags,
     channelOptions,
+    findFeedDuplicate,
     formatReport,
+    isRelayOutputUrl,
+    maskRelayOutputUrl,
     normalizeChannelEdit,
+    normalizeFeedUrl,
+    parseRelayOutputUrl,
+    relayOutputUrl,
     trustLabel,
+    type ChannelEdit,
+    type DiscoveryEntry,
+    type SourceEntry,
   } from '../stores/sourceModel';
+  import { readStorage, writeStorage } from '../storage';
 
   let kind = $state('m3u');
   let urlInput = $state('');
@@ -79,6 +98,155 @@
   });
   let notice = $state('');
   let noticeKind = $state<'ok' | 'warn' | 'err'>('ok');
+  /** R52：移除操作的可撤销动作（结果条上的「撤销」按钮）。 */
+  let noticeUndo = $state<(() => void) | null>(null);
+
+  /* R52：Relay 中枢对接草稿（地址 + 订阅密钥），只存本机界面缓存，不写进源配置。 */
+  const RELAY_HUB_KEY = 'fluxhub.source.relay.v1';
+  let relayBase = $state('http://127.0.0.1:8787');
+  let relayKey = $state('');
+  const relayOut = $derived(relayOutputUrl(relayBase, relayKey));
+  const relayMasked = $derived(relayOut.url ? maskRelayOutputUrl(relayOut.url) : '');
+  let relayKeyVisible = $state(false);
+
+  /* R53：左栏列表筛选（发现源 / 已确认源共用）。 */
+  let listFilter = $state('');
+  const filterText = $derived(listFilter.trim().toLowerCase());
+  const discoveryShown = $derived(
+    filterText
+      ? $sourceConfig.discovery.filter(
+          (d) =>
+            d.url.toLowerCase().includes(filterText) ||
+            d.kind.toLowerCase().includes(filterText) ||
+            (isRelayOutputUrl(d.url) && 'relay'.includes(filterText)),
+        )
+      : $sourceConfig.discovery,
+  );
+  const sourcesShown = $derived(
+    filterText
+      ? $sourceConfig.sources.filter(
+          (s) =>
+            s.url.toLowerCase().includes(filterText) ||
+            s.kind.toLowerCase().includes(filterText) ||
+            (isRelayOutputUrl(s.url) && 'relay'.includes(filterText)),
+        )
+      : $sourceConfig.sources,
+  );
+
+  /* R54：发现源 / 已确认源批量启用状态。 */
+  const allDiscoveryEnabled = $derived(
+    $sourceConfig.discovery.length > 0 && $sourceConfig.discovery.every((d) => d.enabled),
+  );
+  const allSourcesEnabled = $derived(
+    $sourceConfig.sources.length > 0 && $sourceConfig.sources.every((s) => s.enabled),
+  );
+
+  function batchDiscovery(): void {
+    const next = !allDiscoveryEnabled;
+    setAllDiscoveryEnabled(next);
+    void flushSourceConfig();
+    say(`${next ? '已启用' : '已停用'}全部发现源（${$sourceConfig.discovery.length} 条）`);
+  }
+
+  function batchSources(): void {
+    const next = !allSourcesEnabled;
+    setAllSourcesEnabled(next);
+    void flushSourceConfig();
+    say(`${next ? '已启用' : '已停用'}全部已确认源（${$sourceConfig.sources.length} 条）`);
+  }
+
+  function changeSourcePriority(s: SourceEntry, e: Event): void {
+    const input = e.currentTarget as HTMLInputElement;
+    const raw = input.value.trim();
+    const n = Number(raw);
+    const p = raw !== '' && Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : s.priority;
+    input.value = String(p);
+    if (p === s.priority) return;
+    setSourcePriority(s.id, p);
+    void flushSourceConfig();
+    say(`已把源优先级设为 ${p}（同分时高优先）`);
+  }
+
+  function saveRelayDraft(): void {
+    writeStorage(RELAY_HUB_KEY, JSON.stringify({ base: relayBase, key: relayKey }));
+  }
+
+  /** 粘贴完整中枢输出地址时自动拆成地址 + 密钥（填在两栏任意一栏都认）。 */
+  function absorbRelayOutput(raw: string): boolean {
+    const parsed = parseRelayOutputUrl(raw);
+    if (!parsed.ok) {
+      if (!parsed.base) return false;
+      relayBase = parsed.base;
+      relayKey = '';
+      saveRelayDraft();
+      say(
+        parsed.placeholder
+          ? '已识别 Relay 输出地址，但密钥仍是占位符 <key>：请填中枢「订阅密钥」页签发的 key'
+          : '已识别 Relay 输出地址：请填写中枢「订阅密钥」页签发的 key',
+        'warn',
+      );
+      return true;
+    }
+    relayBase = parsed.base;
+    relayKey = parsed.key;
+    saveRelayDraft();
+    say('已从完整输出地址解析出中枢地址与订阅密钥');
+    return true;
+  }
+
+  function onRelayBaseInput(value: string): void {
+    if (!absorbRelayOutput(value)) saveRelayDraft();
+  }
+
+  function onRelayKeyInput(value: string): void {
+    if (!absorbRelayOutput(value)) saveRelayDraft();
+  }
+
+  /** R53：复制含订阅密钥的完整输出地址（给外部播放器或排查用），并提醒勿外传。 */
+  async function copyRelayOutput(): Promise<void> {
+    const out = relayOutputUrl(relayBase, relayKey);
+    if (out.error) {
+      say(out.error, 'warn');
+      return;
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(out.url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = out.url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) say('已复制中枢输出地址（含订阅密钥，请勿外传）', 'warn');
+    else say('复制失败：请手动选中输出地址复制', 'warn');
+  }
+
+  function loadRelayDraft(): void {
+    const raw = readStorage(RELAY_HUB_KEY);
+    if (!raw) return;
+    try {
+      const o = JSON.parse(raw) as { base?: unknown; key?: unknown };
+      if (typeof o.base === 'string' && o.base.trim()) relayBase = o.base;
+      if (typeof o.key === 'string') relayKey = o.key;
+    } catch {
+      void 0;
+    }
+  }
 
   // 编辑映射面板（master §4.3 / M6）：key 取自最近刷新报告，或手工输入。
   let editKey = $state('');
@@ -95,33 +263,142 @@
   const options = $derived(channelOptions($sourceReport));
 
   /** 结果条按级别着色（master §6.5：L2 强提醒 → 报告条红色；未发布且无失败源 → 黄色）。 */
-  function say(text: string, kind: 'ok' | 'warn' | 'err' = 'ok'): void {
+  function say(text: string, kind: 'ok' | 'warn' | 'err' = 'ok', undo: (() => void) | null = null): void {
     notice = text;
     noticeKind = kind;
+    noticeUndo = undo;
   }
 
   function clearNotice(): void {
     notice = '';
     noticeKind = 'ok';
+    noticeUndo = null;
+  }
+
+  function runUndo(): void {
+    const fn = noticeUndo;
+    noticeUndo = null;
+    fn?.();
   }
 
   const badge = $derived(badgeFromConfig($sourceConfig));
   const busy = $derived($sourceRuntime.busy);
   const phase = $derived($sourceRuntime.phase);
   const selectedCount = $derived($sourceSelected.size);
+  const highCandidateCount = $derived($sourceCandidates.filter((c) => c.trust === 'high').length);
+  const trustCounts = $derived({
+    high: highCandidateCount,
+    medium: $sourceCandidates.filter((c) => c.trust === 'medium').length,
+    low: $sourceCandidates.filter((c) => c.trust === 'low').length,
+  });
+
+  /* R56：候选筛选 + 批量勾选作用于当前筛选结果。 */
+  let candFilter = $state('');
+  const candText = $derived(candFilter.trim().toLowerCase());
+  const candidatesShown = $derived(
+    candText
+      ? $sourceCandidates.filter(
+          (c) =>
+            c.url.toLowerCase().includes(candText) ||
+            c.trust.toLowerCase().includes(candText) ||
+            trustLabel(c.trust).toLowerCase().includes(candText),
+        )
+      : $sourceCandidates,
+  );
+  const highCandidateCountShown = $derived(candidatesShown.filter((c) => c.trust === 'high').length);
+
+  function selectAllCandidates(): void {
+    sourceSelected.set(new Set(candidatesShown.map((c) => c.url)));
+    say(`已勾选${candText ? '当前筛选' : '全部'}候选（${candidatesShown.length} 条）`);
+  }
+
+  function selectHighCandidates(): void {
+    sourceSelected.set(new Set(candidatesShown.filter((c) => c.trust === 'high').map((c) => c.url)));
+    say(`已勾选${candText ? '当前筛选' : '全部'}高可信候选（${highCandidateCountShown} 条）`);
+  }
+
+  function clearCandidateSelection(): void {
+    sourceSelected.set(new Set());
+    say('已清空候选勾选');
+  }
   const enabledSources = $derived($sourceConfig.sources.filter((s) => s.enabled).length);
   const stageLabel = $derived(STAGE_LABEL[$sourceRuntime.stage] ?? $sourceRuntime.stage ?? '');
   const pct = $derived($sourceRuntime.total > 0 ? Math.round(($sourceRuntime.done / $sourceRuntime.total) * 100) : 0);
 
   onMount(() => {
     initSourceStore();
+    loadRelayDraft();
   });
 
+  function shortUrl(url: string): string {
+    return url.length > 48 ? `${url.slice(0, 46)}…` : url;
+  }
+
   function addDiscovery(): void {
-    if (!urlInput.trim()) return;
-    addDiscoveryEntry(kind, urlInput);
+    const check = normalizeFeedUrl(urlInput);
+    if (check.error) {
+      say(check.error, 'warn');
+      return;
+    }
+    const dup = findFeedDuplicate($sourceConfig, check.url);
+    if (dup) {
+      say(dup === 'discovery' ? '该地址已在发现源列表中' : '该地址已在已确认源中', 'warn');
+      return;
+    }
+    addDiscoveryEntry(kind, check.url);
     urlInput = '';
     say('已加入发现源（400ms 内自动保存）');
+  }
+
+  function removeDiscovery(d: DiscoveryEntry): void {
+    const index = $sourceConfig.discovery.findIndex((x) => x.id === d.id);
+    if (index < 0) return;
+    const snapshot: DiscoveryEntry = { ...d };
+    removeDiscoveryEntry(d.id);
+    void flushSourceConfig();
+    say(`已移除发现源：${shortUrl(snapshot.url)}`, 'ok', () => {
+      restoreDiscoveryEntry(snapshot, index);
+      void flushSourceConfig();
+      say(`已恢复发现源：${shortUrl(snapshot.url)}`);
+    });
+  }
+
+  function removeSource(s: SourceEntry): void {
+    const index = $sourceConfig.sources.findIndex((x) => x.id === s.id);
+    if (index < 0) return;
+    const snapshot: SourceEntry = { ...s };
+    removeSourceEntry(s.id);
+    void flushSourceConfig();
+    say(`已移除已确认源：${shortUrl(snapshot.url)}`, 'ok', () => {
+      restoreSourceEntry(snapshot, index);
+      void flushSourceConfig();
+      say(`已恢复已确认源：${shortUrl(snapshot.url)}`);
+    });
+  }
+
+  /** R52：把 Relay 中枢输出（`/sub/m3u?key=…`）直接加入已确认源或发现源。 */
+  function addRelayOutput(target: 'sources' | 'discovery'): void {
+    saveRelayDraft();
+    const out = relayOutputUrl(relayBase, relayKey);
+    if (out.error) {
+      say(out.error, 'warn');
+      return;
+    }
+    const dup = findFeedDuplicate($sourceConfig, out.url);
+    if (dup) {
+      say(dup === 'discovery' ? '该 Relay 输出已在发现源中' : '该 Relay 输出已在已确认源中', 'warn');
+      return;
+    }
+    const enablePrivate = out.needsPrivate && !$sourceConfig.allowPrivate;
+    if (enablePrivate) updateSourceConfig((c) => ({ ...c, allowPrivate: true }));
+    if (target === 'sources') addSourceEntry(out.url, 'm3u');
+    else addDiscoveryEntry('m3u', out.url);
+    void flushSourceConfig();
+    const where = target === 'sources' ? '已确认源' : '发现源';
+    say(
+      `已把 Relay 中枢输出加入${where}${enablePrivate ? '，并已开启允许私网地址（本机 Relay 必需）' : ''}`,
+      out.needsPrivate ? 'warn' : 'ok',
+    );
   }
 
   function toggleSelect(url: string): void {
@@ -247,11 +524,18 @@
     resetEdit();
   }
 
-  function doDeleteEdit(key: string): void {
-    deleteChannelEdit(key);
+  function doDeleteEdit(edit: ChannelEdit): void {
+    const index = $sourceConfig.channelEdits.findIndex((e) => e.key === edit.key);
+    if (index < 0) return;
+    const snapshot: ChannelEdit = { ...edit };
+    deleteChannelEdit(snapshot.key);
     void flushSourceConfig();
-    if (editingKey === key) resetEdit();
-    say(`已移除编辑项：${key}`);
+    if (editingKey === snapshot.key) resetEdit();
+    say(`已移除编辑项：${snapshot.key}`, 'ok', () => {
+      restoreChannelEdit(snapshot, index);
+      void flushSourceConfig();
+      say(`已恢复编辑项：${snapshot.key}`);
+    });
   }
 </script>
 
@@ -303,7 +587,14 @@
     <div class="v-banner err flush" role="alert">{ $sourceRuntime.error }</div>
   {/if}
   {#if notice}
-    <div class="v-banner {noticeKind} flush" role="status">{notice}</div>
+    <div class="v-banner {noticeKind} flush" role="status">
+      <div class="src-notice">
+        <span>{notice}</span>
+        {#if noticeUndo}
+          <button class="v-btn ghost" onclick={runUndo}>撤销</button>
+        {/if}
+      </div>
+    </div>
   {/if}
 
   {#if $sourcePendingNotice}
@@ -317,7 +608,14 @@
   <div class="grid">
     <!-- 左：发现源配置 -->
     <div class="panel" data-focus-group="source-discover">
-      <h4>发现源（8 类输入格式）</h4>
+      <div class="sec-head">
+        <h4>发现源（8 类输入格式）</h4>
+        {#if $sourceConfig.discovery.length > 1}
+          <button class="v-btn ghost sec-act" onclick={batchDiscovery}>
+            {allDiscoveryEnabled ? '全部停用' : '全部启用'}
+          </button>
+        {/if}
+      </div>
       <div class="addrow">
         <select class="v-select" bind:value={kind} aria-label="源类型">
           {#each DISCOVERY_KINDS as k (k.kind)}
@@ -334,37 +632,136 @@
         />
         <button class="v-btn" onclick={addDiscovery}>添加</button>
       </div>
+      {#if $sourceConfig.discovery.length + $sourceConfig.sources.length > 0}
+        <div class="src-filter">
+          <input
+            class="v-input"
+            type="search"
+            placeholder="筛选地址 / 类型 / Relay"
+            bind:value={listFilter}
+            aria-label="筛选发现源与已确认源"
+          />
+          {#if filterText}
+            <button class="v-btn ghost" onclick={() => (listFilter = '')}>清空</button>
+          {/if}
+        </div>
+      {/if}
       {#if $sourceConfig.discovery.length === 0}
         <p class="hint">还没有发现源。添加订阅地址后点击「发现源」。</p>
+      {:else if discoveryShown.length === 0}
+        <p class="hint">发现源里没有匹配「{listFilter.trim()}」的条目。</p>
       {:else}
         <ul class="rows">
-          {#each $sourceConfig.discovery as d (d.id)}
+          {#each discoveryShown as d (d.id)}
             <li>
               <label class="chk">
                 <input type="checkbox" checked={d.enabled} onchange={() => toggleDiscoveryEnabled(d.id)} />
                 <span class="v-tag">{d.kind}</span>
-                <span class="url" title={d.url}>{d.url}</span>
+                {#if isRelayOutputUrl(d.url)}<span class="v-tag outline ok">Relay</span>{/if}
+                <span class="url" class:off={!d.enabled} title={d.url}>{d.url}</span>
               </label>
-              <button class="v-btn ghost" onclick={() => { removeDiscoveryEntry(d.id); void flushSourceConfig(); }}>删除</button>
+              <button class="v-btn ghost" onclick={() => removeDiscovery(d)}>删除</button>
             </li>
           {/each}
         </ul>
       {/if}
 
-      <h4>已确认源（刷新时直连）</h4>
+      <div class="sec-head">
+        <h4>已确认源（刷新时直连）</h4>
+        {#if $sourceConfig.sources.length > 1}
+          <button class="v-btn ghost sec-act" onclick={batchSources}>
+            {allSourcesEnabled ? '全部停用' : '全部启用'}
+          </button>
+        {/if}
+      </div>
       {#if $sourceConfig.sources.length === 0}
         <p class="hint">还没有已确认源。可在下方候选里勾选后刷新（选中 url 会成为源），或稍后在此看到。</p>
+      {:else if sourcesShown.length === 0}
+        <p class="hint">已确认源里没有匹配「{listFilter.trim()}」的条目。</p>
       {:else}
+        <p class="hint">勾选启用（停用不参与刷新）；优先级 0–100，同分时高优先。</p>
         <ul class="rows">
-          {#each $sourceConfig.sources as s (s.id)}
+          {#each sourcesShown as s (s.id)}
             <li>
-              <span class="v-tag">{s.kind}</span>
-              <span class="url" title={s.url}>{s.url}</span>
-              <button class="v-btn ghost" onclick={() => { removeSourceEntry(s.id); void flushSourceConfig(); }}>移除</button>
+              <label class="chk">
+                <input
+                  type="checkbox"
+                  checked={s.enabled}
+                  onchange={() => {
+                    toggleSourceEnabled(s.id);
+                    void flushSourceConfig();
+                    say(`${s.enabled ? '已停用' : '已启用'}已确认源：${shortUrl(s.url)}`);
+                  }}
+                />
+                <span class="v-tag">{s.kind}</span>
+                {#if isRelayOutputUrl(s.url)}<span class="v-tag outline ok">Relay</span>{/if}
+                <span class="url" class:off={!s.enabled} title={s.url}>{s.url}</span>
+              </label>
+              <input
+                class="v-input prio-input"
+                type="number"
+                min="0"
+                max="100"
+                step="1"
+                value={s.priority}
+                onchange={(e) => changeSourcePriority(s, e)}
+                aria-label={`${shortUrl(s.url)} 优先级`}
+                title="优先级 0–100（同分时高优先）"
+              />
+              <button class="v-btn ghost" onclick={() => removeSource(s)}>移除</button>
             </li>
           {/each}
         </ul>
       {/if}
+
+      <h4>Relay 中枢订阅</h4>
+      <p class="hint">对接本机 D 盘 Relay 中枢：填入中枢地址与「订阅密钥」页签发的 key，把中枢整理后的清单加入 FluxHub。</p>
+      <div class="relay-grid">
+        <div class="field">
+          <span>中枢地址（可粘贴完整输出地址自动解析）</span>
+          <input
+            class="v-input"
+            bind:value={relayBase}
+            oninput={(e) => onRelayBaseInput(e.currentTarget.value)}
+            placeholder="http://127.0.0.1:8787"
+            aria-label="Relay 中枢地址"
+          />
+        </div>
+        <div class="field">
+          <span>订阅密钥</span>
+          <div class="relay-key-line">
+            <input
+              class="v-input"
+              type={relayKeyVisible ? 'text' : 'password'}
+              bind:value={relayKey}
+              oninput={(e) => onRelayKeyInput(e.currentTarget.value)}
+              placeholder="relay-…（中枢「订阅密钥」）"
+              aria-label="Relay 订阅密钥"
+              autocomplete="off"
+            />
+            <button
+              type="button"
+              class="v-btn ghost"
+              aria-pressed={relayKeyVisible}
+              aria-label={relayKeyVisible ? '隐藏订阅密钥' : '显示订阅密钥'}
+              onclick={() => (relayKeyVisible = !relayKeyVisible)}
+            >{relayKeyVisible ? '隐藏' : '显示'}</button>
+          </div>
+        </div>
+      </div>
+      {#if relayOut.error}
+        <p class="hint relay-tip">{relayOut.error}</p>
+      {:else}
+        <p class="hint relay-out" title="含订阅密钥的中枢输出地址（预览已打码）">输出地址：<span class="url">{relayMasked}</span></p>
+        {#if relayOut.needsPrivate && !$sourceConfig.allowPrivate}
+          <p class="hint warn-text">本机 / 局域网中枢需放行私网地址：加入时会自动开启「允许私网地址」。</p>
+        {/if}
+      {/if}
+      <div class="actions">
+        <button class="v-btn" disabled={!!relayOut.error} onclick={() => addRelayOutput('sources')}>加入已确认源</button>
+        <button class="v-btn ghost" disabled={!!relayOut.error} onclick={() => addRelayOutput('discovery')}>作为发现源</button>
+        <button class="v-btn ghost" disabled={!!relayOut.error} onclick={() => void copyRelayOutput()}>复制输出地址</button>
+      </div>
 
       <h4>启动刷新（可选，默认关）</h4>
       <div class="startup-cfg">
@@ -455,12 +852,37 @@
 
     <!-- 右：候选清单 -->
     <div class="panel" data-focus-group="source-candidates">
-      <h4>发现候选（{selectedCount} 已勾选）</h4>
+      <div class="sec-head">
+        <h4>发现候选（{selectedCount} 已勾选）</h4>
+        {#if $sourceCandidates.length > 0}
+          <div class="cand-ops">
+            <button class="v-btn ghost sec-act" disabled={highCandidateCountShown === 0} onclick={selectHighCandidates}>仅高可信</button>
+            <button class="v-btn ghost sec-act" onclick={selectAllCandidates}>全选</button>
+            <button class="v-btn ghost sec-act" disabled={selectedCount === 0} onclick={clearCandidateSelection}>清空</button>
+          </div>
+        {/if}
+      </div>
       {#if $sourceCandidates.length === 0}
         <p class="hint">点击「发现源」后，候选会出现在这里（高可信默认勾选，中/低可信默认不勾选）。</p>
       {:else}
-        <ul class="rows cand">
-          {#each $sourceCandidates as c (c.url)}
+        <p class="hint">高可信 {trustCounts.high} · 中 {trustCounts.medium} · 低 {trustCounts.low}；批量勾选作用于当前筛选结果。</p>
+        <div class="src-filter">
+          <input
+            class="v-input"
+            type="search"
+            placeholder="筛选候选地址 / 可信度"
+            bind:value={candFilter}
+            aria-label="筛选发现候选"
+          />
+          {#if candText}
+            <button class="v-btn ghost" onclick={() => (candFilter = '')}>清空筛选</button>
+          {/if}
+        </div>
+        {#if candidatesShown.length === 0}
+          <p class="hint">没有匹配「{candFilter.trim()}」的候选。</p>
+        {:else}
+          <ul class="rows cand">
+            {#each candidatesShown as c (c.url)}
             <li>
               <label class="chk">
                 <input type="checkbox" checked={$sourceSelected.has(c.url)} onchange={() => toggleSelect(c.url)} />
@@ -469,8 +891,9 @@
               </label>
               <button class="v-btn ghost" onclick={() => void dismissCandidate(c.url)} title="不再发现此源">移除</button>
             </li>
-          {/each}
-        </ul>
+            {/each}
+          </ul>
+        {/if}
       {/if}
     </div>
 
@@ -491,7 +914,7 @@
               </span>
               <span class="edit-ops">
                 <button class="v-btn ghost" onclick={() => startEdit(e.key)}>改</button>
-                <button class="v-btn ghost" onclick={() => doDeleteEdit(e.key)} title="移除此编辑项">删</button>
+                <button class="v-btn ghost" onclick={() => doDeleteEdit(e)} title="移除此编辑项（可撤销）">删</button>
               </span>
             </li>
           {/each}
@@ -645,6 +1068,23 @@
   .edit-form { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--divider); padding-top: 8px; margin-top: 2px; }
   .field { display: flex; flex-direction: column; gap: 3px; font-size: var(--fs-11); color: var(--text-3); flex: 1 1 120px; min-width: 0; }
   .field input[readonly] { opacity: .65; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .sec-head .sec-act { padding: 2px 8px; }
+  .cand-ops { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .prio-input { width: 52px; flex: none; padding: 2px 4px; text-align: center; }
+  .url.off { opacity: .5; }
+  .relay-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+  .relay-grid .field { flex: 1 1 140px; }
+  .relay-key-line { display: flex; gap: 6px; align-items: center; }
+  .relay-key-line .v-input { flex: 1; min-width: 0; }
+  .relay-key-line .v-btn { padding: 2px 8px; flex: none; }
+  .src-filter { display: flex; gap: 6px; align-items: center; }
+  .src-filter .v-input { flex: 1; min-width: 0; }
+  .relay-out { display: flex; gap: 4px; min-width: 0; }
+  .relay-out .url { color: var(--text-2); }
+  .warn-text { color: var(--warn-fg); }
+  .src-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .src-notice .v-btn { padding: 2px 9px; }
   .startup-cfg { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
   .startup-cfg .chk { flex: 0 1 auto; }
   .startup-cfg .field { flex: 0 1 140px; }

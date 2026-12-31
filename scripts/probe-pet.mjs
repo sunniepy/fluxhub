@@ -20,6 +20,8 @@ const petToml = read('pet-shell/permissions/pet.toml');
 const hostIpc = read('windows-shell/src/pet_ipc.rs');
 const hostMain = read('windows-shell/src/main.rs');
 const hostTalk = read('windows-shell/src/pet_talk.rs');
+const hostContent = read('windows-shell/src/pet_content.rs');
+const hostWake = read('windows-shell/src/pet_wake.rs');
 const hostAsr = read('windows-shell/src/asr.rs');
 const settingsView = read('src/lib/components/SettingsView.svelte');
 const pkg = read('package.json');
@@ -79,7 +81,7 @@ check('bubble dedup: same eventKey (or text) within 2s merges; announce.visual c
 check('bubble gate: pet.bubble switch + main-window foreground suppression (critical still shows)',
   petApp.includes('let bubbleOn = $state(true);') &&
   petApp.includes('if (!bubbleOn) {') && petApp.includes('if (!critical && !force && mainVisible) return;') &&
-  petApp.includes('function showBubble(text: string, detail = \'\', critical = false, eventKey = \'\', force = false)') &&
+  petApp.includes('function showBubble(text: string, detail = \'\', critical = false, eventKey = \'\', force = false, sticky = false)') &&
   petApp.includes("case 'sys.bubble':") && petApp.includes('if (!bubbleOn) clearAllBubbles();') &&
   petApp.includes("case 'app.visibility':") && petApp.includes('mainVisible = !!d.visible;') &&
   petApp.includes('if (mainVisible) return;') && petApp.includes('showBubble(text, detail, false);'),
@@ -182,10 +184,14 @@ check('pet event whitelist handled in page + shell',
   ['announce.visual', 'announce.speak.start', 'announce.speak.end', 'voice.state', 'voice.result', 'task.progress',
     'task.done', 'playback.failed', 'live.error', 'intent.due', 'pet.preview', 'app.exit', 'app.visibility',
     'sys.passThrough', 'sys.visibility', 'sys.size', 'sys.bubble', 'sys.voice', 'sys.voiceTone', 'sys.skin', 'sys.accessory', 'sys.walk',
-    'talk.reply', 'talk.error']
+    'talk.reply', 'talk.error', 'talk.wake', 'talk.recite']
     .every((n) => petApp.includes(`case '${n}':`)) &&
-  ['pet.quit', 'pet.visibility', 'pet.config', 'pet.reset_position', 'app.exit'].every((n) => sideIpc.includes(`name == "${n}"`)),
-  'PetApp 24 个事件分支 + 壳 5 个管道事件');
+  ['pet.quit', 'pet.visibility', 'pet.config', 'pet.reset_position', 'app.exit'].every((n) => sideIpc.includes(`name == "${n}"`)) &&
+  // R46：播放让位走壳侧窗口显隐（不经过页面），管道事件与宿主侧边沿去重一起锁住。
+  sideIpc.includes('if name == "sys.playback"') &&
+  hostIpc.includes('pub fn playback_hide(hidden: bool)') && hostIpc.includes('pub fn playback_active() -> bool') &&
+  mainRs.includes('static PLAYBACK_HIDDEN: AtomicBool = AtomicBool::new(false);'),
+  'PetApp 26 个事件分支 + 壳 5 个管道事件 + R46 sys.playback 播放让位');
 
 check('pet.json defaults cover voice/visible/size/bubble/passThrough',
   mainRs.includes('"enabled": true') && mainRs.includes('"passThrough": false') &&
@@ -328,12 +334,37 @@ check('v0.11 talk: hold-to-talk on the pet reuses ASR + local loopback model, re
   petApp.includes('if (downId === e.pointerId && !moved) {') &&
   petApp.includes("invoke<{ ok?: boolean }>('pet_talk_start', { seq })") && petApp.includes("invoke<{ ok?: boolean }>('pet_talk_stop', { seq })") &&
   petApp.includes("case 'talk.reply': {") && petApp.includes("case 'talk.error': {") &&
-  petApp.includes("function showTalkBubble(text: string, detail = '')") && petApp.includes("if (!critical && !force && mainVisible) return;") &&
+  petApp.includes("function showTalkBubble(text: string, detail = '', sticky = false)") && petApp.includes("if (!critical && !force && mainVisible) return;") &&
   petApp.includes("'talk.reply': { rate: 1.0, pitch: 1.16, volume: 0.92 },") && petApp.includes("'talk.reply': { rate: 1.08, pitch: 1.5, volume: 1 },") &&
   petApp.includes("showTalkBubble('我在听，慢慢说～', '果果');") && petApp.includes("showTalkBubble('让我想想…', '果果');") &&
   petApp.includes("speakAloud(reply, ok ? 'talk.reply' : 'talk.error');") &&
-  petApp.includes('petLog(`talk reply seq=${seq} ok=${ok ? 1 : 0} chars=${reply.length}`);'),
-  '按住 ≥600ms 起录（同一 ASR 会话）→ route:false 只取识别文本 → 本机回环 Qwen 以果果人设作答 → talk.reply 气泡+语音；起录失败 talk.error；seq 丢弃旧轮'
+  petApp.includes('petLog(`talk reply seq=${seq} ok=${ok ? 1 : 0} chars=${reply.length}`);') &&
+  // R48：唐诗 / 宋词 / 儿歌 / 故事离线语料直出（include_str! 四份 JSON，不占模型、不改人设记忆）。
+  hostTalk.includes('fn deliver_recite(') && hostTalk.includes('crate::pet_ipc::notify("talk.recite"') &&
+  hostTalk.includes('crate::pet_content::answer(&clipped)') &&
+  hostWake.includes('crate::pet_content::answer(&clipped)') &&
+  // R50：朗读期间唤醒常听静默（按住说话起录也覆盖）、按住果果可打断朗读、气泡逐句跟读。
+  hostWake.includes('pub fn hold_quiet(ms: u64)') && hostWake.includes('static QUIET_UNTIL_MS') &&
+  hostTalk.includes('crate::pet_wake::hold_quiet(') && hostContent.includes('pub fn recite_wait_ms(chars: usize) -> u64') &&
+  // R51：应答 / 回复 / 兜底同样让麦；点朗读气泡即停；新朗读接管普通气泡。
+  hostTalk.includes('crate::pet_wake::hold_quiet(crate::pet_content::recite_wait_ms(text.chars().count()))') &&
+  hostWake.includes('hold_quiet(ack_wait)') && hostWake.includes('quiet_sleep(wait.max(WAKE_QUIET_MS))') &&
+  petApp.includes('if (bubble.sticky) stopAloud();') &&
+  petApp.includes('function speakRecite(lines: string[], tag = \'talk.recite\', onChunk?: (index: number, total: number, chunk: string) => void): boolean {') &&
+  petApp.includes('const showChunk = (idx: number, total: number, chunk: string) => {') &&
+  hostContent.includes('const TANGSHI_JSON: &str = include_str!("../assets/corpus/tangshi.json");') &&
+  hostContent.includes('const SONGCI_JSON: &str = include_str!("../assets/corpus/songci.json");') &&
+  hostContent.includes('const ERGE_JSON: &str = include_str!("../assets/corpus/erge.json");') &&
+  hostContent.includes('const GUSHI_JSON: &str = include_str!("../assets/corpus/gushi.json");') &&
+  hostContent.includes('pub fn answer(heard: &str) -> Option<Piece>') && hostContent.includes('pub fn recite_event(piece: &Piece, seq: u64) -> Value') &&
+  // R49：标题别名 / 作者 / 体裁收窄与「再来一首」续播。
+  hostContent.includes('fn title_keys(title: &str) -> Vec<String>') && hostContent.includes('fn detect_author(text: &str) -> Option<String>') &&
+  hostContent.includes('fn detect_sub(text: &str) -> Option<String>') && hostContent.includes('const SUB_ALIASES: &[(&str, &str)]') &&
+  hostContent.includes('fn wants_more(text: &str) -> bool') && hostContent.includes('fn pick_filtered(filter: &Filter) -> Option<Piece>') &&
+  hostContent.includes('fn title_alias_and_author_select_precisely()') && hostContent.includes('fn follow_up_words_continue_last_request()') &&
+  petApp.includes("case 'talk.recite': {") && petApp.includes('function speakRecite(') && petApp.includes('function reciteChunks(') &&
+  petApp.includes("'talk.recite': { rate: 0.94, pitch: 1.12, volume: 0.92 },"),
+  '按住 ≥600ms 起录（同一 ASR 会话）→ route:false 只取识别文本 → 本机回环 Qwen 以果果人设作答 → talk.reply 气泡+语音；起录失败 talk.error；seq 丢弃旧轮；R48 离线语料 talk.recite 直出'
 );
 
 // P3 增强（v0.12）：桌宠多轮对话记忆 —— 最近 3 轮 / 静置 5 分钟过期，上文拼进 user 提示并进缓存键。

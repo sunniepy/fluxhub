@@ -524,13 +524,12 @@ fn debug_and_release_baselines_never_share_a_file() {
     let r = baseline_path_for("release");
     assert_ne!(d, r, "debug / release 基线不能共用一个文件");
     assert!(
-        d.to_string_lossy().ends_with("docs/perf-baseline.json"),
+        d.ends_with("docs/perf-baseline.json"),
         "debug 基线路径要保持不变（现有引用与文档都指向它）：{}",
         d.display()
     );
     assert!(
-        r.to_string_lossy()
-            .ends_with("docs/perf-baseline.release.json"),
+        r.ends_with("docs/perf-baseline.release.json"),
         "release 基线文件名必须自带 profile：{}",
         r.display()
     );

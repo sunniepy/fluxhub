@@ -7,8 +7,9 @@
   import { readStorage, writeStorage } from './lib/storage';
   import { copyText } from './lib/clipboard';
   import { modalFocus } from './lib/a11y/modalFocus';
-  import { jumpFocusGroup, moveFocusSpatial, type Dir } from './lib/a11y/spatialFocus';
+  import { jumpFocusGroup, moveFocusSpatial, cycleFocusGroup, type Dir } from './lib/a11y/spatialFocus';
   import { theme, cycleTheme, applyStoredAppearance, THEME_NAMES } from './lib/stores/themeStore';
+  import { getSettings, setSettings } from './lib/stores/settingsStore';
   import { initSettingsSync } from './lib/stores/settingsSync';
   import EpgGrid from './lib/components/EpgGrid.svelte';
   import SubtitleDemo from './lib/components/SubtitleDemo.svelte';
@@ -31,6 +32,7 @@
   import PlaybackDeniedNotice from './lib/components/PlaybackDeniedNotice.svelte';
   import { installRemote, showOsd, showOsdLevel, cancelVoiceForPlayback } from './lib/stores/remote';
   import { chronoSearchRequest } from './lib/stores/chronoSearch';
+  import { globalSearchRequest } from './lib/stores/globalSearchRequest';
   import { remoteBackRequest, remoteHomeRequest } from './lib/stores/remoteNav';
   import { globalSearchIndex, epgSearchEntries, ensureMarketSearchRepo, requestGlobalJump } from './lib/stores/globalSearch';
   import { epgChannels, epgProgrammes } from './lib/stores/epgStore';
@@ -717,14 +719,18 @@
   }
 
   /** 全栈快捷键：全局导航（Ctrl+数字 / Ctrl+K / Ctrl+, / Ctrl+Shift+T / ?）先于输入态判定，
-      组字中不抢键；单键（调试壳 Enter/P/S/F）仍只在非输入态、非修饰键下生效。 */
+      组字中不抢键；单键（[ ] 与调试壳 Enter/P/S/F）仍只在非输入态、非修饰键下生效。
+      R37 扩出的 Alt 族（← / Home / = / - / 0）与 F1 也不产生文本，同样放在输入态之前——
+      在搜索框里调字号、退一层是常见诉求，不该先让用户点出输入框。
+      R38 只加了 F6 / Shift+F6（切换焦点分组）：不产生文本，放在输入态之前；
+      组内移动不另设键，交给 Tab（原生）与 ←↑↓→（R36 的空间导航）。 */
   function onAppKey(event: KeyboardEvent): void {
     // 遥控「返回」给组件补的那次合成 Esc（见 dispatchEscapeToComponents）只给组件用：
     // App 自己看到它必须让路，否则就成了「替组件关浮层」+「自己退一层」。
     if ((event as KeyboardEvent & { __fluxhubSynth?: boolean }).__fluxhubSynth) return;
-    // 快捷键面板打开时只收口（Esc / ?），背后视图按键一律不响应。
+    // 快捷键面板打开时只收口（Esc / ? / F1），背后视图按键一律不响应。
     if (helpOpen) {
-      if (event.key === 'Escape' || (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === '?')) {
+      if (event.key === 'Escape' || event.key === 'F1' || (!event.ctrlKey && !event.metaKey && !event.altKey && event.key === '?')) {
         event.preventDefault();
         helpOpen = false;
       }
@@ -734,6 +740,19 @@
     const el = event.target as HTMLElement | null;
     const typing = !!el && !!el.closest('input, textarea, select, [contenteditable="true"]');
     const mod = event.ctrlKey || event.metaKey;
+    /* F1 与 `?` 同义（笔记本键盘没有 shift+/ 的直觉路径）：不产生文本，输入框内也认。 */
+    if (event.key === 'F1' && !mod && !event.altKey) {
+      event.preventDefault();
+      helpOpen = true;
+      return;
+    }
+    /* F6 / Shift+F6（R38）：按 DOM 顺序在焦点分组之间循环——浏览器与读屏里
+       "切换区域"的通用键位。与遥控 ←/→ 的几何整组跳互补：竖排单列里
+       "右边没有东西"不等于"没有下一块"。 */
+    if (event.key === 'F6' && !mod && !event.altKey) {
+      if (cycleFocusGroup(event.shiftKey ? -1 : 1)) event.preventDefault();
+      return;
+    }
     if (!event.isComposing && mod && !event.altKey) {
       const jump = matchViewShortcut(event);
       if (jump) {
@@ -746,6 +765,16 @@
         cycleTheme();
         return;
       }
+      if (event.shiftKey && event.key.toLowerCase() === 'd') {
+        event.preventDefault();
+        toggleDensity();
+        return;
+      }
+      if (event.shiftKey && event.key.toLowerCase() === 'm') {
+        event.preventDefault();
+        toggleMotion();
+        return;
+      }
       if (!event.shiftKey && (event.key === ',' || event.code === 'Comma')) {
         event.preventDefault();
         go('settings');
@@ -756,6 +785,37 @@
         if (view === 'settings') return;
         event.preventDefault();
         focusGlobalSearch();
+        return;
+      }
+    }
+    /* Alt 族（R37）：返回 / 主页 / 文字缩放三档。
+       不碰 Ctrl+ +/- / Ctrl+0——那是 WebView2 自带的整页缩放加速键，页面拦不住，
+       同一组键两边都会响应，看起来就是「按一下缩两次」。AltGr 在 Windows 上是
+       Ctrl+Alt，外层 `!mod` 已经把它挡掉。 */
+    if (event.altKey && !mod && !event.isComposing) {
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        goBack(false, true);
+        return;
+      }
+      if (event.key === 'Home') {
+        event.preventDefault();
+        goHome();
+        return;
+      }
+      if (event.key === '0' || event.code === 'Digit0') {
+        event.preventDefault();
+        setTextScale(1);
+        return;
+      }
+      if (event.key === '=' || event.key === '+' || event.code === 'Equal') {
+        event.preventDefault();
+        stepTextScale(1);
+        return;
+      }
+      if (event.key === '-' || event.key === '_' || event.code === 'Minus') {
+        event.preventDefault();
+        stepTextScale(-1);
         return;
       }
     }
@@ -774,6 +834,18 @@
       }
     }
     if (typing) return;
+    /* 视图循环（R37）：[ / ] 在非输入态按左栏顺序前后走一屏（两端绕回）。
+       用 code 兜底——中文输入法或非 US 布局下 key 不一定给到方括号。 */
+    if (!mod && !event.altKey && !event.shiftKey && !event.isComposing && !event.defaultPrevented) {
+      const bracket = event.key === '[' || event.code === 'BracketLeft' ? -1
+        : event.key === ']' || event.code === 'BracketRight' ? 1
+        : 0;
+      if (bracket) {
+        event.preventDefault();
+        cycleView(bracket as 1 | -1);
+        return;
+      }
+    }
     /* 遥控四方向（R36）：组件自己处理过的键已经 preventDefault，全局层只补位。
        ←/→ 先整组跳（跨卡片/面板），组内没有可跳的再退化成同组内空间移动；
        ↑/↓ 反过来——先在作用域里找上方/下方的邻居，到顶/到底才整组跳。
@@ -877,8 +949,12 @@
    * 快捷键面板 → 全局搜索 → 抽屉 / 更多 → 播放页 → 组件浮层 → 视图返回栈 → 已在主页。
    * 返回 `true` = 消费了这次返回（退掉了一层）；`false` = 已经无层可退。
    * 只在遥控路径上回显 OSD：Esc 是键盘用户，屏幕上再弹一条"返回"反而吵。
+   *
+   * `synthComponents`（R37）：Alt+← 也是"返回"，但它不是 Esc——组件浮层只认自己的
+   * keydown，所以这一路要替它补一次合成 Esc（与遥控返回同一个做法），否则按下去
+   * 什么都不发生，看起来像键坏了。
    */
-  function goBack(fromRemote = false): boolean {
+  function goBack(fromRemote = false, synthComponents = fromRemote): boolean {
     if (helpOpen) {
       helpOpen = false;
       return true;
@@ -903,7 +979,7 @@
        `onAppKey` 的延后判定，到这里时浮层通常已经关掉了；遥控返回没有真实按键，
        需要在这里补一次 Esc；补完仍然开着就到此为止，绝不越过它去退视图。 */
     if (overlayVisible()) {
-      if (fromRemote) dispatchEscapeToComponents();
+      if (synthComponents) dispatchEscapeToComponents();
       return true;
     }
     const prev = viewHistory[viewHistory.length - 1];
@@ -938,6 +1014,44 @@
     showOsd('主页', '时间轴', 'home');
   }
 
+  /** 视图按左栏顺序循环（R37 的 `[` / `]`）：到两端绕回，与 Ctrl+1…9 共用同一份 NAV。 */
+  function cycleView(delta: 1 | -1): void {
+    const i = NAV.findIndex((n) => n.id === view);
+    if (i < 0) return;
+    const next = NAV[(i + delta + NAV.length) % NAV.length];
+    if (next) go(next.id);
+  }
+
+  /* ── 外观快捷键（R37）：文字缩放三档 / 密度 / 动效 ──────────────────────
+     只经 `setSettings` 写（唯一写入点）：themeStore 的 settings 订阅会把
+     dataset.density / motion / textScale 落到根元素，和设置页、深链同一条路径。
+     这里自己再碰一次 DOM 就会分裂成两套真值——那正是早先「切了没用」的成因。 */
+  const TEXT_SCALES = [1, 1.2, 1.5] as const;
+
+  function setTextScale(next: (typeof TEXT_SCALES)[number]): void {
+    setSettings({ appearance: { textScale: next } });
+  }
+
+  /** 档位间上/下走一档，到头就停（不绕回：放大到头再按仍然是 150%，比跳回 100% 可预期）。 */
+  function stepTextScale(delta: 1 | -1): void {
+    const cur = getSettings().appearance.textScale;
+    const i = TEXT_SCALES.indexOf(cur);
+    const at = i < 0
+      ? (delta > 0 ? 1 : 0)
+      : Math.min(TEXT_SCALES.length - 1, Math.max(0, i + delta));
+    setTextScale(TEXT_SCALES[at]);
+  }
+
+  function toggleDensity(): void {
+    const cur = getSettings().appearance.density;
+    setSettings({ appearance: { density: cur === 'compact' ? 'single' : 'compact' } });
+  }
+
+  function toggleMotion(): void {
+    const cur = getSettings().appearance.motion;
+    setSettings({ appearance: { motion: cur === 'reduce' ? 'system' : 'reduce' } });
+  }
+
   /** 主页快捷入口：组件用 string 承接视图 id，在这里收敛回 ViewId（设计 v0.2 §7 / 复评 R3）。 */
   async function goFromRail(view: string) {
     go(view as ViewId);
@@ -957,6 +1071,23 @@
     if (seq > handledSearchSeq) {
       handledSearchSeq = seq;
       if (view !== 'chrono') go('chrono');
+    }
+  });
+
+  /* R47：语音全局搜索——白名单动作 x.fluxhub.search 只写请求 store；这里把关键词填进顶栏搜索框
+     并展开结果面板（浮层，不切视图），随后方向键 + OK 沿用既有全局搜索交互。 */
+  let handledGlobalSearchSeq = 0;
+  $effect(() => {
+    const req = $globalSearchRequest;
+    if (!req || req.seq <= handledGlobalSearchSeq) return;
+    handledGlobalSearchSeq = req.seq;
+    query = req.kw;
+    gsearchActive = 0;
+    gsearchExpanded = null;
+    if (form === 'phone') {
+      void openPhoneSearch();
+    } else {
+      focusGlobalSearch();
     }
   });
 

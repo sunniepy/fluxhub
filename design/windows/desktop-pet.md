@@ -1,6 +1,6 @@
 # FluxHub · 桌宠设计（Windows · 脱离主程序常驻桌面）
 
-> 状态：设计稿 v0.3（2026-12-25）；**P1 MVP 已于 2026-12-25 随 0.6.88 部分落地**（独立 exe `fluxhub-pet.exe` 修复编译、随 MSI 装到安装根目录、宿主 `pet_ipc` 拉起 + 管道 `show_main/hide_main/toggle_main/open_settings` + 播报/任务/失败事件通知；未做事件真机验收、设置页分区、全屏避让与 `probe:pet`，详见 `docs/change-note-2026-12-25-0.6.88.md`）。
+> 状态：设计稿 v0.3（2026-12-25）；**P1 MVP 自 0.6.88 起落地**（独立 exe `fluxhub-pet.exe`、随安装包分发、宿主 `pet_ipc` 拉起 + 管道控制 + 播报/任务/失败事件）；后续 v0.2–v0.12 已补齐桌宠语音、显隐、全屏避让、生命周期、配饰/皮肤/漫步、按住说话与离线语料点播（R48）及让麦/停读（R49–R51），当前版本 0.6.136；真机语音听感与按键仍属人工复核项。
 > v0.2（0.6.90）：**桌宠语音落地**——解除「未点击不发声」，桌宠用 WebView2 本地系统语音（Web Speech）念自己的短提示；主壳 SAPI 已在念的 `announce.speak.start` 不重复念（避免双声）；右键菜单可静音；`release.ps1` [1c/5] 先构建桌宠页（`npm run build:pet`）。详见 §5「桌宠语音」。
 > v0.3（0.6.90）：**形象重设计 + 声情并茂**——「小流」（v0.7 起改名「果果」）改为分层体积渲染（径向渐变身体/肚皮/四肢/眼球/灯泡 + 高光/反光/腮红/描边），表情更丰富（笑眼、张嘴吐舌、星星眼、> < 委屈 + 汗滴、波浪嘴、睡 z、思考上视、播报口型带舌、嘴边声波）；语音按事件给语速/音高与情绪短尾。详见 §5 与 `docs/change-note-2026-12-25-0.6.90.md`。
 > v0.4（0.6.91）：**一键显隐落地**——托盘菜单「显示桌宠」勾选项 + 托盘左键双击 + 右键「隐藏桌宠」+ 设置页「桌宠」卡开关，四入口同一实现 `apply_visible`；隐藏只收窗口、进程与托盘图标保留、期间事件丢弃不表演；状态记 `pet.json` 的 `visible`（默认 true），重启按上次状态显示或静默待托盘。详见 §4「显隐与记忆」与 §5。
@@ -65,6 +65,7 @@
 | `sys.skin` / `sys.accessory` / `sys.walk` | `{skin}` / `{accessory}` / `{enabled,walking,dir}` | 壳广播皮肤换色 / 配饰 / 桌面漫步（v0.8–v0.9），页面即时换色、戴配饰或切步态 |
 | `talk.reply` | `{seq, ok, code, text}` | 对话结果（v0.11）：气泡（不受主窗前台抑制）+ 念出（`talk.reply` / `talk.error` 语气）+ `happy` / `error` 表情；`seq` 与当前轮不一致丢弃 |
 | `talk.error` | `{seq, code, text}` | 起录失败（v0.11：语音识别未启用 / 被占用 / 无麦克风等）：`error` 表情 + 气泡 + 念出兜底口语；`seq` 不符丢弃 |
+| `talk.recite` | `{seq, kind, label, title, author, dynasty, lines}` | 离线语料直出（R48：唐诗 / 宋词 / 儿歌 / 故事）：标题气泡（念完才收）+ 逐句念完整篇；`seq` 不符丢弃 |
 | `pet.wake` | `{}` | 第二实例唤起已有实例到最前 |
 
 ## 4. 窗口与系统行为（Win32）
@@ -178,6 +179,14 @@
 - 日志：宿主 `[pet] talk start seq=… asrId=… epoch=…` / `[pet] talk reply seq=… ok=… code=… chars=… heardChars=… ms=…` / `[pet] talk start failed seq=… code=…`；桌宠 `pet.log` 记 `talk start seq=` / `talk stop seq=` / `talk reply seq=… ok=… chars=` / `talk error seq=… code=`，念出时 `voice start tag=talk.reply|talk.error`。
 - 与遥控器语音键互斥：同一 ASR 会话；按住果果时按遥控语音键按既有 busy 流程提示，反之亦然。
 
+**背唐诗宋词 / 唱儿歌 / 讲故事（R48）**：全离线语料（`windows-shell/assets/corpus/*.json`，唐诗 100 / 宋词 80 / 儿歌 60 / 故事 60，编译期 `include_str!`）随宿主发布，零出网。
+- 命中：识别文本里出现标题（「背静夜思」「讲龟兔赛跑」）直接讲那一篇；R49 起支持主 / 副标题别名（「水调歌头」「赤壁怀古」）与作者优先（「苏轼的念奴娇」「蝶恋花」同名多篇按作者定位）；否则按「唐诗 / 古诗 / 诗」「宋词 / 词」「儿歌 / 童谣 / 歌」「故事 / 寓言 / 童话」判类别，并支持作者（「李白的诗」）、体裁（「五绝」「七绝」「童话」「寓言」「摇篮曲」）收窄；「再来一首 / 换一个 / 下一首」沿用上一次的类别 / 作者 / 体裁；同类里轮转取下一篇；都不沾边交回普通对话（模型）路径。
+- 链路：按住果果说话（`pet_talk.rs::deliver_recite`）与喊「果果」唤醒（`pet_wake.rs`）两条入口命中后都直出 `talk.recite {seq, kind, label, title, author, dynasty, lines}`，不占模型推理、不改人设多轮记忆；日志只记类别 / 字数 / 段数，不落识别原文与语料正文。
+- 桌宠页：`PetApp.svelte` 展示标题气泡（sticky，念完 / 点击 / 停念才收）并按行逐句走离线神经 TTS（`talk.recite` 语气，单段 ≤160 字，超长按标点切），失败回落系统 Web Speech；故事整篇（最长 ~431 字）不会被单次合成上限截断。
+- 唤醒常听在朗读期间暂停开麦（按字数估算等待，`recite_wait_ms`；R50 起按住果果说话或遥控语音起录时 `stand_down` 会清掉旧静默窗口并打断等待，按住说话起录的朗读同样进入静默窗口），避免把自己的朗读当成唤醒词；播放让位 / 隐藏 / 静音时照常收声收泡。
+- R50 朗读交互：按住果果说话会立刻停掉正在朗读的语料并收气泡；气泡逐句跟读（显示当前句，副行带 `n/N` 进度），念完 / 点击 / 停念收尾；新回答 / 唤醒应答到来时同样先停旧朗读。
+- R51 全链路让麦与停读：`recite_wait_ms` 统一按「1.2s 首包余量 + 240ms/字」估时（夹 2.6s–120s），按住说话的 `talk.reply` / 兜底、唤醒应答（「诶，我在呀」/ 追问）与唤醒回复都进入同一静默窗口并等待相应字数，长回答不会说到一半被自己的麦克风听到；新一篇 `talk.recite` 到达先停旧朗读并接管当前普通气泡；点击朗读中的气泡即停止朗读并收泡（普通气泡仍是点击关闭）。
+
 ## 6. 与主程序的接线点
 
 | 主程序侧位置 | 触发 | 发给桌宠 |
@@ -237,3 +246,4 @@
 20. （v0.9）配饰：设置页「桌宠配饰」五段分段点选 / 右键菜单「配饰」行轮换，`pet.log` 记 `accessory=<id> source=host|menu` 与 `page accessory applied <id>`、`pet.json accessory` 落盘、重启保持；四件配饰与四皮肤都合身、不遮眼睛嘴与灯泡（证据 `docs/ui-audit-0.6.41/verify-0.6.96/pet-p4/`）。
 21. （v0.10）形象与音色：默认外观为小手套（手臂 + 手掌 + 小拇指 + 指缝弧 + 高光）+ 脚背高光 + 天线底座，待机轻摆 / 走路摆臂 / 开心举手（减动效全关）；设置页「桌宠音色」切柔和 / 儿童，`pet.log` 记 `voiceTone=<soft|child> source=host`、`page voice tone applied <tone>`、下一次 `voice start` 带 `tone=<soft|child>`，`pet.json voiceTone` 重启保持。
 22. （v0.11）按住果果说话：按住桌宠本体 ≥600ms 未拖动 → `listening` + 气泡「我在听，慢慢说～」，`pet.log` 记 `talk start seq=`、宿主 `[pet] talk start seq=… asrId=…`；松手 → `thinking`、`talk stop seq=`，宿主 `[pet] talk reply seq=… ok=… code=…` 且 `pet.log` 出现 `talk reply seq=… ok=… chars=…`；有回答时气泡显示回复并 `voice start tag=talk.reply … tone=…` 念出；没听清 / 模型不可用时给口语兜底（`ok=0`）；静音时只弹泡不念。按住 <600ms 仍是单击切主窗、拖动 >5px 仍是拖拽。
+23. （R48）背唐诗 / 念宋词 / 唱儿歌 / 讲故事：按住果果说「背首唐诗」「讲龟兔赛跑」，或喊「果果，讲个故事」→ 宿主 `[pet] talk recite seq=… kind=… chars=… lines=…` / `[wake] recite kind=…`，桌宠气泡显示《标题》并出现 `voice start tag=talk.recite` 逐句念完整篇（故事不截断）；普通闲聊（「今天天气怎么样」）仍走模型回答。

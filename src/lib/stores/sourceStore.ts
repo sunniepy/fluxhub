@@ -24,9 +24,11 @@ import {
   SOURCE_PLUGIN_ID,
   type ChannelEdit,
   type DiscoverResult,
+  type DiscoveryEntry,
   type RefreshReport,
   type SourceCandidate,
   type SourceConfig,
+  type SourceEntry,
 } from './sourceModel';
 
 export type SourcePhase = 'idle' | 'discovering' | 'discovered' | 'refreshing' | 'paused' | 'done' | 'error';
@@ -398,6 +400,71 @@ export function removeSourceEntry(id: string): void {
   }));
 }
 
+/** R54：已确认源启用 / 停用（停用的源不参与刷新与发布，可保留配置）。 */
+export function toggleSourceEnabled(id: string): void {
+  updateSourceConfig((cfg) => ({
+    ...cfg,
+    sources: cfg.sources.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)),
+  }));
+}
+
+/** R54：已确认源优先级 0–100（同分时高优先，越界收敛到区间内）。 */
+export function setSourcePriority(id: string, priority: number): void {
+  const p = Math.max(0, Math.min(100, Math.round(priority)));
+  updateSourceConfig((cfg) => ({
+    ...cfg,
+    sources: cfg.sources.map((s) => (s.id === id ? { ...s, priority: p } : s)),
+  }));
+}
+
+/** R54：批量启用 / 停用所有发现源。 */
+export function setAllDiscoveryEnabled(enabled: boolean): void {
+  updateSourceConfig((cfg) => ({
+    ...cfg,
+    discovery: cfg.discovery.map((d) => ({ ...d, enabled })),
+  }));
+}
+
+/** R54：批量启用 / 停用所有已确认源。 */
+export function setAllSourcesEnabled(enabled: boolean): void {
+  updateSourceConfig((cfg) => ({
+    ...cfg,
+    sources: cfg.sources.map((s) => ({ ...s, enabled })),
+  }));
+}
+
+/** R52：直接加入一条已确认源（Relay 中枢输出等已可信地址，无需先走发现候选）。 */
+export function addSourceEntry(url: string, kind = 'm3u'): string | null {
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  const id = `s-${Date.now().toString(36)}`;
+  updateSourceConfig((cfg) => ({
+    ...cfg,
+    sources: [...cfg.sources, { id, url: trimmed, kind, priority: 0, enabled: true }],
+  }));
+  return id;
+}
+
+/** R52：撤销移除发现源（按原位置放回，重复 id 幂等跳过）。 */
+export function restoreDiscoveryEntry(entry: DiscoveryEntry, index: number): void {
+  updateSourceConfig((cfg) => {
+    if (cfg.discovery.some((d) => d.id === entry.id)) return cfg;
+    const list = cfg.discovery.slice();
+    list.splice(Math.max(0, Math.min(index, list.length)), 0, { ...entry });
+    return { ...cfg, discovery: list };
+  });
+}
+
+/** R52：撤销移除已确认源（按原位置放回，重复 id 幂等跳过）。 */
+export function restoreSourceEntry(entry: SourceEntry, index: number): void {
+  updateSourceConfig((cfg) => {
+    if (cfg.sources.some((s) => s.id === entry.id)) return cfg;
+    const list = cfg.sources.slice();
+    list.splice(Math.max(0, Math.min(index, list.length)), 0, { ...entry });
+    return { ...cfg, sources: list };
+  });
+}
+
 /** 保存一条频道编辑项（按 key 覆盖；400ms 内自动落盘）。 */
 export function saveChannelEdit(edit: ChannelEdit): void {
   updateSourceConfig((cfg) => ({
@@ -412,6 +479,16 @@ export function deleteChannelEdit(key: string): void {
     ...cfg,
     channelEdits: removeChannelEdit(cfg.channelEdits, key),
   }));
+}
+
+/** R56：撤销移除频道编辑项（按原位置放回，重复 key 幂等跳过）。 */
+export function restoreChannelEdit(edit: ChannelEdit, index: number): void {
+  updateSourceConfig((cfg) => {
+    if (cfg.channelEdits.some((e) => e.key === edit.key)) return cfg;
+    const list = cfg.channelEdits.slice();
+    list.splice(Math.max(0, Math.min(index, list.length)), 0, { ...edit });
+    return { ...cfg, channelEdits: list };
+  });
 }
 
 // ---------------------------------------------------------------------------

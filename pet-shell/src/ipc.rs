@@ -89,6 +89,14 @@ fn dispatch(app: &tauri::AppHandle, line: &str) {
         crate::apply_visible(app, visible, "host");
         return;
     }
+    // R46：内置播放页在放视频（直播 / 本地文件 / 点播）时让开画面，出画 / 停播自动回位。
+    // 与全屏避让同层：不写 pet.json、不动托盘勾选，也不依赖页面（隐藏时页面可能被节流）。
+    if name == "sys.playback" {
+        let hidden = data["hidden"].as_bool().unwrap_or(false);
+        log(&format!("host playback hide={hidden}"));
+        crate::apply_playback_hide(app, hidden, "host");
+        return;
+    }
     // 隐藏期间不再表演（不弹泡、不发声）：事件直接丢弃，唤回后从新事件继续。
     if !crate::is_visible() {
         log(&format!("event skipped (hidden) name={name}"));

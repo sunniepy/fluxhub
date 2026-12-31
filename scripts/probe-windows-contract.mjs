@@ -88,7 +88,7 @@ check('host SourceConfig has allowPrivate default false', /pub allow_private: bo
 check('refresh path passes cfg.allow_private to SSRF gate', hostSrc.includes('is_public_url(url, cfg.allow_private)'), 'source_iptv.rs gate');
 check('shell transport built with cfg.allow_private', shellTransport.includes('cfg.allow_private') && shellTransport.includes('source_iptv::is_public_url(&url, self.allow_private)'), 'net_transport.rs');
 check('TS SourceConfig declares allowPrivate', sourceModel.includes('allowPrivate: boolean') && sourceModel.includes('allowPrivate: false'), 'sourceModel.ts');
-check('UI exposes allowPrivate toggle', sourceManager.includes('allowPrivate') && sourceManager.includes('允许私网地址'), 'SourceManager.svelte');
+check('UI exposes allowPrivate toggle', sourceManager.includes('allowPrivate') && sourceManager.includes('允许私网地址') && sourceManager.includes('Relay 中枢订阅') && sourceManager.includes('addRelayOutput(') && sourceManager.includes('normalizeFeedUrl(urlInput)') && sourceManager.includes('restoreDiscoveryEntry(') && sourceManager.includes('parseRelayOutputUrl') && sourceManager.includes('copyRelayOutput') && sourceManager.includes('discoveryShown') && sourceManager.includes('toggleSourceEnabled(s.id)') && sourceManager.includes('changeSourcePriority(') && sourceManager.includes('batchDiscovery') && sourceManager.includes('prio-input') && sourceManager.includes('selectAllCandidates') && sourceManager.includes('selectHighCandidates') && sourceManager.includes('clearCandidateSelection') && sourceManager.includes('cand-ops') && sourceManager.includes('candidatesShown') && sourceManager.includes('candFilter') && sourceManager.includes('trustCounts') && sourceManager.includes('doDeleteEdit(e)') && sourceManager.includes('restoreChannelEdit(') && sourceStore.includes('export function restoreChannelEdit') && sourceModel.includes('export function normalizeFeedUrl') && sourceModel.includes('export function relayOutputUrl') && sourceModel.includes('export function findFeedDuplicate') && sourceModel.includes('export function parseRelayOutputUrl') && sourceModel.includes('placeholder: true') && sourceStore.includes('export function addSourceEntry') && sourceStore.includes('export function toggleSourceEnabled') && sourceStore.includes('export function setSourcePriority') && sourceStore.includes('export function setAllSourcesEnabled') && sourceStore.includes('export function setAllDiscoveryEnabled'), 'SourceManager.svelte + sourceModel/sourceStore（R52 地址规范化 / 查重 / Relay 中枢输出 / 移除可撤销；R53 输出地址解析 / 复制 / 密钥显隐 / 列表筛选；R54 已确认源启用停用 / 优先级 / 批量开关；R55 <key> 占位拦截 / 候选批量勾选）');
 check('allowPrivate saved via existing source_config_set', sourceManager.includes('allowPrivate: on') && sourceStore.includes("sendCommand('source_config_set'") && !hostApi.includes('"source_allow_private"'), 'no new command');
 
 // 7. 直播中断恢复：卡死判据 → 当前线路重连 → 同名备用；load 后必须有新的首帧事件。
@@ -282,7 +282,8 @@ check('media drawer: channels / local files / favorites / recent, in-place load'
   playerView.includes("{#each drawerChannels as it, i (it.url + '#' + i)}") &&
   playerView.includes('class="md-groups" role="listbox" aria-label="频道分组"') &&
   playerView.includes("const groupList = $derived.by(() => {") &&
-  playerView.includes('const drawerChannels = $derived(drawerGroup === null ? channelItems : channelItems.filter((it) => channelGroupName(it) === drawerGroup));') &&
+  playerView.includes('const drawerChannels = $derived.by(() => {') &&
+  playerView.includes('const channelQueryNorm = $derived(channelQuery.trim().toLowerCase());') &&
   playerView.includes('{#each favShown as f, i (f.url)}') &&
   playerView.includes("{#each watchItems as w, i (w.url + '#' + i)}") &&
   !playerView.includes('{#each channelItems as it (it.id)}') &&
@@ -393,10 +394,10 @@ check('P3: favorites backup tools extracted into standalone component, README ba
     read('src/lib/components/FavoritesBackupTools.svelte').includes('favoritesImportNote(res)') &&
     read('src/lib/stores/favoritesStore.ts').includes('export function favoritesImportNote(') &&
     playerView.includes('<FavoritesBackupTools />') &&
-    read('README.md').includes('413 passed / 0 failed / 15 ignored') &&
-    read('README.md').includes('309 passed / 0 failed') &&
+    read('README.md').includes('429 passed / 0 failed / 15 ignored') &&
+    read('README.md').includes('310 passed / 0 failed') &&
     read('README.md').includes('probe-stores') &&
-    read('README.md').includes('13 passed / 0 failed'),
+    read('README.md').includes('14 passed / 0 failed'),
   'P3：收藏备份工具条拆为 FavoritesBackupTools，导入提示文案抽到 favoritesStore；README 基线已同步当前实测值',
 );
 
@@ -446,7 +447,7 @@ check('R4: TTS cache tests isolated from real LOCALAPPDATA cache; main shell swe
       tts.includes('const ORPHAN_TEMP_MAX_AGE: Duration = Duration::from_secs(24 * 3600);') &&
       tts.includes('fn is_tts_temp_name(') &&
       tts.includes('fn cleanup_removes_own_temp_and_only_stale_foreign_temps()') &&
-      read('README.md').includes('413 passed / 0 failed / 15 ignored');
+      read('README.md').includes('429 passed / 0 failed / 15 ignored');
   })(),
   'R4：神经/宠物 TTS 真实合成测试改用临时缓存目录（不污染用户 tts-cache）；主壳清理本进程临时文件并顺带清 24h 前的他进程孤儿',
 );
@@ -535,7 +536,7 @@ check('R7: downloads dedupe save paths, honor pre-spawn cancel, and poll only th
       panel.includes('const seq = ++refreshSeq;') &&
       panel.includes('if (!alive || seq !== refreshSeq) return;') &&
       panel.includes('if (seq === refreshSeq && cmd === \'download_list\')') &&
-      read('README.md').includes('413 passed / 0 failed / 15 ignored');
+      read('README.md').includes('429 passed / 0 failed / 15 ignored');
   })(),
   'R7：直链/FluxDown 落盘路径按磁盘+在途任务去重（同名追加 -1/-2）；启动线程前已取消不再重置取消位/拉起进程；spawn 失败回收任务；下载面板 refreshSeq 防陈旧覆盖',
 );
@@ -582,7 +583,7 @@ check('R8: settings left column group nav with scroll spy and compact collapse',
       sv.includes('@media (max-width: 1279px)') &&
       sv.includes('.settings-nav.open { display: flex; }') &&
       sv.includes('min-height: var(--ctl-h);') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R8：设置页左栏分组导航（外观/播放/语音播报/桌宠/阅读/翻译与 AI/插件/存储与诊断）；点击跳转+滚动高亮+已改/命中计数；窄屏收起为可展开条；搜索过滤同步分组命中',
 );
@@ -610,7 +611,7 @@ check('R9: global left nav groups collapse, remember, and support group keyboard
       (app.match(/\{#each navGroupedAll as g \(g\.group\)\}/g) ?? []).length >= 2 &&
       app.includes('.rail-group-btn {') &&
       app.includes('.sheet-group {') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R9：左导航分组可折叠（localStorage 记忆）；折叠组显示隐藏数量与当前视图标记；←/→ 折叠展开、PgUp/PgDn 按组跳、Home/End、方向键统一 roving；快捷键进折叠组自动展开；竖屏抽屉与手机底部「全部视图」使用同一分组数据（顶栏搜索已升级为全局搜索，不再过滤左栏）',
 );
@@ -632,7 +633,7 @@ check('R10: collapsed-group indicators, active-row modal scroll, reliable plugin
       app.includes("use:modalFocus={{ initial: '.sheet-row.active' }}") &&
       app.includes("drawer === 'nav' ? '.nav-drawer .drawer-row.active' : '.sheet .sheet-row.active'") &&
       app.includes('<kbd>PgUp</kbd><kbd>PgDn</kbd><span>换组</span>') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R10：切视图收口全局搜索；折叠分组显示隐藏数量与当前视图标记；竖屏抽屉/手机全部视图按当前行落焦并滚入视野；goSettingsPlugins 手写 rAF 缓动滚动；状态栏补 ←/→ 与 PgUp/PgDn 提示',
 );
@@ -663,7 +664,7 @@ check('R11: EpgGrid renders visible rows and x-window only, batches scroll updat
       epg.includes('{#each visibleRows as rowData (rowData.ch.id)}') &&
       epg.includes('{#each rowData.programmes as cell (cell.k)}') &&
       epg.includes('.sidebar-rows { position: absolute; inset: 0; will-change: transform; }') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R11：节目单二维虚拟化（纵向可视行±3、横向视口±缓冲）；节目块几何/时间文案按频道预计算，行视图按「频道:绝对行号+横向窗口」缓存复用，纵向滚动只创建新进入行；滚动只在行窗口/30px 横向分桶变化时更新状态，左栏 transform 同步；当前节目预缓存 Map；模板不再逐行 find / 重复算几何/重复 fmt',
 );
@@ -738,7 +739,7 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       epg.includes("if ($globalJump?.kind === 'epg') {") &&
       epg.includes("takeGlobalJump('epg')") &&
       epg.includes('if ($epgChannels.length && globalFocusSeq === 0) jumpNow();') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R12：顶栏全局搜索覆盖 视图/播放列表/收藏/节目单/点播/观看记录/插件/设置/直播源/阅读；空白态显示最近搜索与范围计数，结果按分类分组+高亮；分类「显示全部/收起」（展开上限 100）与输入框 × 清空；↑↓/Home/End/Enter/Esc/Tab 与 combobox ARIA 完整；深跳设置分组/播放列表筛选/市场筛选/节目单定位/点播搜索/阅读进度；手机顶栏放大镜打开全屏搜索层；左导航不再被搜索过滤',
 );
@@ -747,16 +748,17 @@ check('immersive chrome auto-hide: 3s idle while playing, any pointer/key wakes'
   playerView.includes('const CHROME_IDLE_MS = 3_000;') &&
   playerView.includes('let chromeHidden = $state(false);') &&
   playerView.includes('const canAutoHide = $derived(') &&
-  playerView.includes('!channelBanner && !drawerOpen && !isNarrow && finePointer,') &&
+  playerView.includes('!channelBanner && !drawerOpen && !controlsFocus && !isNarrow && finePointer,') &&
   playerView.includes('function onPointerMove(e: PointerEvent)') &&
-  playerView.includes('if (e.clientX <= 8 && e.clientY > 56) openDrawer(true);') &&
+  playerView.includes('const DRAWER_HOVER_DWELL_MS = 240;') &&
+  playerView.includes('const atEdge = !dragging && e.clientX <= 8 && e.clientY > 56;') &&
   playerView.includes('if (e.clientX > right + 12) closeDrawer();') &&
   playerView.includes('.player.drawer-open .controls { display: none; }'),
   (playerView.match(/\.player\.drawer-open \.controls \{ display: none; \}/g) || []).length === 2 &&
   playerView.includes('手机底部浮层') &&
   playerView.includes('function wakeChrome()') &&
-  playerView.includes("window.addEventListener('pointermove', wakeChrome, { passive: true });") &&
-  playerView.includes("window.addEventListener('pointerdown', wakeChrome, { passive: true });") &&
+  playerView.includes("window.addEventListener('pointermove', onPointerMove, { passive: true });") &&
+  playerView.includes("window.addEventListener('pointerdown', onPointerDown, { passive: true });") &&
   playerView.includes('    wakeChrome();') &&
   playerView.includes('class:chrome-hidden={chromeHidden}') &&
   playerView.includes('.player.chrome-hidden { grid-template-rows: minmax(0, 1fr); }') &&
@@ -776,16 +778,17 @@ check('video area fills available space and empty banner slot collapses',
   'PlayerView：stage 铺满舞台、banner 槽空闲塌为 0、有 OSD 时自动让位（调台 OSD 走控制条浮层，不吃行高）');
 
 check('TV-box style channel banner shows current and next channel',
-  playerView.includes('type ChannelBanner = { ch: number; total: number; title: string; nextCh: number | null; nextTitle: string };') &&
+  playerView.includes('title: string;') &&
+  playerView.includes('time: string;') &&
   playerView.includes('function showChannelBannerFor(url: string, titleIn?: string): boolean') &&
   playerView.includes('const CHANNEL_BANNER_MS = 2_800;') &&
   playerView.includes('showChannelBannerFor(next.url, next.title);') &&
   playerView.includes('showChannelBannerFor(item.url, item.title);') &&
   playerView.includes('showChannelBannerFor(payload.url, nextTitle);') &&
   playerView.includes('class="banner v-banner ch-osd"') &&
-  playerView.includes('<span class="ch-next-label">下一个</span>') &&
+  playerView.includes('class="ch-clock num"') &&
   playerView.includes('.ch-osd-layer .banner.ch-osd'),
-  'PlayerView：调台横幅（当前频道 n/total + 下一个频道），遥控/队列/抽屉三入口（浮层压在控制条内）');
+  'PlayerView：调台横幅（当前频道 n/total + 频道名 + 墙钟时间，2.8s），遥控/队列/抽屉三入口（浮层压在控制条内）');
 
 check('interactive OSD covers play/pause, seek, speed, fullscreen, pip',
   read('src/lib/stores/remote.ts').includes("toggle: '播放',") && read('src/lib/stores/remote.ts').includes("seek: '进度',") &&
@@ -974,8 +977,41 @@ check(
     !playerView.includes("'Escape' || key === 'F4' || key === 'F1'") &&
     !playerView.includes("['Escape', 'F1', 'F4'") &&
     read('src/lib/stores/remote.ts').includes("favorite: '收藏'") &&
-    read('src/lib/stores/remote.ts').includes("ai: 'AI 字幕'"),
-  'PlayerView + remote.ts: F1 媒体库 / F2 收藏 / F3 AI 工具条 / F4 全屏（返回交给遥控器返回键/Esc；F4 不再关面板/退播放）',
+    read('src/lib/stores/remote.ts').includes("ai: 'AI 字幕'") &&
+    // R39 播放器键盘：空白键之外的常用动作（字母键 + 翻页 + 首尾）。
+    playerView.includes('async function stepSpeed(delta: 1 | -1)') &&
+    playerView.includes('function toggleMute()') &&
+    playerView.includes("send('mute', { value: !muted })") &&
+    playerView.includes('function seekTo(ms: number, label: string)') &&
+    playerView.includes("if (e.key === 'k' || e.key === 'K')") &&
+    playerView.includes("if (e.key === 'm' || e.key === 'M')") &&
+    playerView.includes("if (e.key === 'j' || e.key === 'J')") &&
+    playerView.includes("if (e.key === 'l' || e.key === 'L')") &&
+    playerView.includes("if (e.key === ',')") &&
+    playerView.includes("if (e.key === '.')") &&
+    playerView.includes("if (e.key === '[' || e.key === ']')") &&
+    playerView.includes("if (e.key === 'p' || e.key === 'P')") &&
+    playerView.includes("setTrackPanel('audio', !trackPanelOpen.audio)") &&
+    playerView.includes("setTrackPanel('sub', !trackPanelOpen.sub)") &&
+    playerView.includes("if (e.key === 'i' || e.key === 'I')") &&
+    playerView.includes("if (e.key === 'PageUp' || e.key === 'PageDown')") &&
+    playerView.includes("if (e.key === 'Home' || e.key === 'End')") &&
+    // 新键必须在空格/方向之前判定，且仍排在"输入框/抽屉让路"之后（否则会抢控件）。
+    playerView.indexOf("if (e.key === 'k' || e.key === 'K')") < playerView.indexOf("if (e.key === ' ')") &&
+    playerView.indexOf('if (tag === \'INPUT\'') < playerView.indexOf("if (e.key === 'k' || e.key === 'K')") &&
+    playerView.includes('J/L 10 秒') &&
+    // R41：遥控焦点进出控制条（OK 进、←→ 换按钮、↑/返回 回画面、顶栏 ↓ 进），焦点在控制条时暂停自动隐藏。
+    playerView.includes('function enterControls(): void') &&
+    playerView.includes('function stepControlFocus(delta: 1 | -1): void') &&
+    playerView.includes('function leaveControls(): void') &&
+    playerView.includes('if (keyTarget && controlsEl?.contains(keyTarget) && !document.querySelector') &&
+    playerView.includes("if (e.key === 'Enter' && !inControl)") &&
+    playerView.includes("if (e.key === 'ArrowDown' && el?.closest('.pbar'))") &&
+    playerView.includes('onfocusout={(e) => {') &&
+    playerView.includes("window.addEventListener('pointerdown', onPointerDown, { passive: true });") &&
+    // 键权顺序：控制条分支必须在「↑/↓ 音量」与「←/→ 快进」之前。
+    playerView.indexOf('if (keyTarget && controlsEl?.contains(keyTarget) && !document.querySelector') < playerView.indexOf('applyVolume(volumeShown'),
+  'PlayerView + remote.ts: F1 媒体库 / F2 收藏 / F3 AI 工具条 / F4 全屏（返回交给遥控器返回键/Esc；F4 不再关面板/退播放）；R39 补空格/K 播放暂停、J/L ±10s、,/. ±1s、PgUp/PgDn ±30s、Home/End 首尾、M 静音、[ ] 倍速、P 画中画、A/C 音轨与字幕轨、I 流信息；R41 补遥控「画面 OK → 控制条」、控制条内 ←/→ 换焦点、↑/返回 回画面、顶栏 ↓ 进控制条',
 );
 check(
   'left panel remote focus: tabs -> group rail -> channel list, TV-box D-pad zones',
@@ -988,8 +1024,18 @@ check(
     playerView.includes('class:kb={panelZone === \'groups\' && groupIdx === gi}') &&
     playerView.includes('class:kb={panelZone === \'list\' && listIdx === i}') &&
     playerView.includes('.md-tab.kb, .md-grp.kb, .md-row.kb') &&
-    playerView.includes('// 左栏面板打开 = 遥控焦点模式'),
-  'PlayerView：面板打开时遥控焦点三段切换（标签栏 ←→ / 分组列 ↑↓→ / 列表 ↑↓ + Enter），F1/Esc 收起',
+    playerView.includes('左栏面板打开时分两种键权（R40）') &&
+    playerView.includes('if (drawerKeyMode || panelHasFocus())') &&
+    playerView.includes('function jumpDrawerTab(tab: DrawerTab): void') &&
+    playerView.includes('/^Digit([1-4])$/.exec(e.code') &&
+    playerView.includes('class="md-input md-filter md-ch-filter"') &&
+    playerView.includes('aria-label="搜索频道"') &&
+    playerView.includes('const channelQueryNorm = $derived(channelQuery.trim().toLowerCase());') &&
+    playerView.includes('const favUrlSet = $derived(new Set(favItems.map((f) => f.url)));') &&
+    playerView.includes('class="md-star focus-corner"') &&
+    playerView.includes('toggleFavorite(it.url, it.title || it.url);') &&
+    playerView.includes('.md-star.on svg { fill: currentColor; }'),
+  'PlayerView：面板打开时遥控焦点三段切换（标签栏 ←→ / 分组列 ↑↓→ / 列表 ↑↓ + Enter），F1/Esc 收起；R40 补 Alt+1…4 直达分类、频道搜索框 + 每行常显五角星（与收藏页签同源），键权分「遥控焦点 / 悬停预览」（悬停不抢播放器快捷键）',
 );
 check(
   'paused header pill reflects engine paused state',
@@ -1381,10 +1427,14 @@ check(
     announceProducerRs.includes('"voice_result"') &&
     announceProducerRs.includes('"task_done"') &&
     announceProducerRs.includes('"playback_failed"') &&
+    announceProducerRs.includes('"channel_switch"') &&
     announceProducerRs.includes('"live_error"') &&
     announceProducerRs.includes('EventKind::VoiceResult => "system"') &&
     announceProducerRs.includes('EventKind::TaskDone => "task"') &&
     announceProducerRs.includes('EventKind::PlaybackFailed => "playback"') &&
+    announceProducerRs.includes('EventKind::ChannelSwitch => "playback"') &&
+    announceProducerRs.includes('EventKind::ChannelSwitch => "P1"') &&
+    announceProducerRs.includes('format!("{}.{body}", kind.event_key())') &&
     announceProducerRs.includes('EventKind::LiveError => "live"') &&
     announceProducerRs.includes('EventKind::VoiceResult | EventKind::PlaybackFailed | EventKind::LiveError => "P1"') &&
     announceProducerRs.includes('EventKind::TaskDone => "P2"') &&
@@ -1433,6 +1483,7 @@ check(
   remoteTs.includes('export type AnnouncementKind =') &&
     remoteTs.includes("'disk_low'") &&
     remoteTs.includes("'component_fault'") &&
+    remoteTs.includes("| 'channel_switch'") &&
     remoteTs.includes('export function produceAnnouncement(kind: AnnouncementKind, text?: string): void') &&
     remoteTs.includes(".sendCommand('announcement_produce',") &&
     (remoteTs.match(/produceAnnouncement\('voice_result'\)/g) || []).length >= 2 &&
@@ -1441,6 +1492,7 @@ check(
     remoteTs.includes("showOsdLevel(text, detail || undefined, 'critical', `announce:${eventKey}`)") &&
     remoteTs.includes("case 'x.fluxhub.player.play_pause':") &&
     remoteTs.includes("case 'x.fluxhub.player.fullscreen': {") &&
+    playerView.includes("produceAnnouncement('channel_switch', cur.title || titleIn || `第 ${ch} 台`)") &&
     playerView.includes("produceAnnouncement('live_error', '当前频道的线路均不可用，请检查直播源')"),
   'remote.ts + PlayerView.svelte 生产者 / visual 消费',
 );
@@ -1850,21 +1902,29 @@ check('p3 part B audio sessions persist on player edges and expose recent query'
   !hostApi.includes('CREATE TABLE audio_session'),
   'D8 方案 A：kv audio_session 落盘（play_open/eof/error/stop/外置结束）+ audio_session_recent，不新建表');
 check('p3 part C voice search is local rule + whitelist action, no new host command',
-  s7Ai.includes('CHRONO_SEARCH_TRIGGERS') &&
+  s7Ai.includes('TIMELINE_SEARCH_TRIGGERS') && s7Ai.includes('SEARCH_TRIGGERS') &&
   s7Ai.includes('Action::parse("x.fluxhub.chrono.search").ok()') &&
+  s7Ai.includes('Action::parse("x.fluxhub.search").ok()') &&
   remoteTs.includes("case 'x.fluxhub.chrono.search':") &&
+  remoteTs.includes("case 'x.fluxhub.search':") &&
   remoteTs.includes('export function chronoSearchKeyword(text: string): string') &&
-  remoteTs.includes('requestChronoSearch(kw);') &&
+  remoteTs.includes('export function globalSearchKeyword(text: string): string') &&
+  remoteTs.includes('const kw = globalSearchKeyword(voiceText);') &&
+  remoteTs.includes('requestChronoSearch(kw);') && remoteTs.includes('requestGlobalSearch(kw);') &&
   remoteTs.includes('apply(r.actionId, 1, text)') &&
   remoteTs.includes('apply(actionId, 1, text)') &&
   app.includes("import { chronoSearchRequest } from './lib/stores/chronoSearch';") &&
+  app.includes("import { globalSearchRequest } from './lib/stores/globalSearchRequest';") &&
   chronoRail.includes('const req = $chronoSearchRequest;') &&
   chronoRail.includes("showOsdLevel(`时间轴命中 ${hits} 条：${req.kw}`") &&
   chronoRail.includes("showOsdLevel('没有匹配', req.kw") &&
-  has('src/lib/stores/chronoSearch.ts') && has('src/lib/stores/readerTarget.ts') &&
+  has('src/lib/stores/chronoSearch.ts') && has('src/lib/stores/globalSearchRequest.ts') &&
+  has('src/lib/stores/readerTarget.ts') &&
   has('src/lib/stores/readingStore.ts') && has('src/lib/stores/audioSessionStore.ts') &&
-  chronoRail.includes('lastSearchSeq = req.seq;') && chronoRail.includes('query = req.kw;'),
-  'D11：normalize_voice 本地规则 → remote.ts 白名单分支 → 主页 query + 命中 OSD（不改焦点）');
+  chronoRail.includes('lastSearchSeq = req.seq;') && chronoRail.includes('query = req.kw;') &&
+  app.includes('const req = $globalSearchRequest;') && app.includes('handledGlobalSearchSeq = req.seq;') &&
+  app.includes('query = req.kw;'),
+  'D11/R47：normalize_voice 本地规则（时间轴 / 全局两层）→ remote.ts 白名单分支 → 主页 query 或顶栏全局搜索（不改焦点）');
 
 // 桌宠语音（design/windows/desktop-pet.md v0.2 §5「桌宠语音」）：WebView2 本地系统语音念桌宠自己的短提示，
 // 主壳 SAPI 已在念的 announce.speak.start 不重复念（只做口型/气泡）；静音写 pet.json；release 先构建桌宠页。
@@ -2276,19 +2336,29 @@ check('density wiring: compact geometry tokens consumed by shell/app/market/sett
 
 // 0.6.96 同版本修正（桌宠全屏避让）：SHQueryUserNotificationState（忙碌/独占全屏/演示）+ 前台窗口占满显示器判据，
 // 约 1.2s 轮询自动隐藏/恢复；独立于用户显隐偏好（不写 pet.json、不动托盘勾选），隐藏期间事件照旧丢弃。
+// R46：内置播放页出现视频轨（直播 / 本地文件 / 点播）时同样让位，出画 / 停播回位。
 check('pet fullscreen avoidance: shell state + foreground fullscreen, auto-hide keeps user pref',
   read('pet-shell/Cargo.toml').includes('"Win32_UI_Shell"') &&
   petMainSrc.includes('static AUTO_HIDDEN: AtomicBool = AtomicBool::new(false);') &&
+  petMainSrc.includes('static PLAYBACK_HIDDEN: AtomicBool = AtomicBool::new(false);') &&
   petMainSrc.includes('const QUNS_BUSY: i32 = 2;') &&
   petMainSrc.includes('fn should_avoid(state: i32) -> bool') &&
   petMainSrc.includes('SHQueryUserNotificationState(&mut st)') &&
   petMainSrc.includes('fn foreground_covers_monitor() -> bool') &&
   petMainSrc.includes('GetForegroundWindow') && petMainSrc.includes('IsZoomed(fg) != 0') &&
   petMainSrc.includes('fn apply_auto_hide(') && petMainSrc.includes('fn spawn_fullscreen_watch(') &&
-  petMainSrc.includes('pub fn is_visible() -> bool {\n    user_visible() && !auto_hidden()\n}') &&
+  petMainSrc.includes('fn apply_playback_hide(') && petMainSrc.includes('fn sync_window_hidden(') &&
+  petMainSrc.includes('fn should_hide_window(auto: bool, playback: bool) -> bool') &&
+  petMainSrc.includes('pub fn is_visible() -> bool {\n    user_visible() && !auto_hidden() && !playback_hidden()\n}') &&
   petMainSrc.includes('spawn_fullscreen_watch(app.handle().clone());') &&
-  petMainSrc.includes('fn fullscreen_avoid_only_for_busy_d3d_presentation()'),
-  'pet-shell：三态 + 前台全屏检测、自动隐藏/恢复、IPC 门禁与用户偏好解耦、单测');
+  petMainSrc.includes('fn fullscreen_avoid_only_for_busy_d3d_presentation()') &&
+  petMainSrc.includes('fn playback_hide_merges_with_fullscreen_avoidance()') &&
+  read('pet-shell/src/ipc.rs').includes('if name == "sys.playback"') &&
+  read('windows-shell/src/pet_ipc.rs').includes('pub fn playback_hide(hidden: bool)') &&
+  read('windows-shell/src/pet_ipc.rs').includes('pub fn playback_active() -> bool') &&
+  read('windows-shell/src/player.rs').includes('crate::pet_ipc::playback_hide(fmt.is_some());') &&
+  read('windows-shell/src/player.rs').includes('crate::pet_ipc::playback_hide(false);'),
+  'pet-shell：三态 + 前台全屏检测 + 播放让位（视频轨出现隐藏 / 出画停播回位，与用户偏好解耦）、单测');
 
 // 0.6.96 同版本修正（密度补 EPG/播放列表行高）：EPG ROW_H 紧凑 56（仍乘字号档位），
 // 播放列表行 52→46、详情条 66→58 走 --density-list-* 令牌；单档全等于旧值。
@@ -2381,7 +2451,9 @@ check('chrono search effect null-safe at first frame',
 
 // 桌宠 P3 收官（v0.11）：按住果果说话 —— 宿主复用 ASR 链路（route:false 只取文本）+ 本机回环模型作答。
 const petTalk = read('windows-shell/src/pet_talk.rs');
+const petContent = read('windows-shell/src/pet_content.rs');
 const asrSrc = read('windows-shell/src/asr.rs');
+const petWake = read('windows-shell/src/pet_wake.rs');
 check('pet P3 talk: hold-to-talk reuses ASR (route:false) and answers via local loopback model',
   mainRs.includes('mod pet_talk;') &&
   petIpc.includes('"talk_start" => crate::pet_talk::on_start(app, &v),') &&
@@ -2393,8 +2465,37 @@ check('pet P3 talk: hold-to-talk reuses ASR (route:false) and answers via local 
   petTalk.includes('#[ignore = "live: 需要本机 llama-server 在 127.0.0.1:8080 运行（Qwen3-4B）"]') &&
   asrSrc.includes('fn route_wanted(args: &Value) -> bool') && asrSrc.includes('recognized && route_wanted(args)') &&
   petApp.includes('function beginTalk(pointerId: number)') && petApp.includes('const TALK_HOLD_MS = 600;') &&
-  petApp.includes("case 'talk.reply': {") && petApp.includes("case 'talk.error': {"),
-  'talk_start/talk_stop 管道命令 → asr::voice_start/voice_stop(route:false) → 本机回环 LLM（pet 命名空间、人设 SYSTEM）→ talk.reply/talk.error；桌宠页按住 600ms 触发');
+  petApp.includes("case 'talk.reply': {") && petApp.includes("case 'talk.error': {") &&
+  // R45：喊「果果」唤醒 —— 常听一轮（tap 自动收尾）→ 命中 → talk.wake 应答 + 一轮问答（复用 pet_talk::converse）。
+  mainRs.includes('mod pet_wake;') && mainRs.includes('pet_wake::spawn(') &&
+  mainRs.includes('pet_wake::apply_settings(settings);') && mainRs.includes('pet_wake::stand_down();') &&
+  petWake.includes('pub fn wake_hit(heard: &str, word: &str) -> Option<String>') &&
+  petWake.includes('crate::asr::voice_wait_ended(') && petWake.includes('crate::asr::voice_busy()') &&
+  petWake.includes('crate::pet_ipc::notify("talk.wake"') && petWake.includes('crate::pet_talk::converse(') &&
+  petWake.includes('json!({ "route": false, "id": id, "voiceEpoch": epoch })') &&
+  asrSrc.includes('pub fn voice_wait_ended(id: u64, timeout: std::time::Duration) -> bool') &&
+  asrSrc.includes('pub fn voice_busy() -> bool') &&
+  petApp.includes("case 'talk.wake': {") && petApp.includes("speakAloud(msg, 'talk.wake');") &&
+  settingsStore.includes('wake: { enabled: false, word:') && settingsStore.includes('function sanitizeVoiceWake(') &&
+  settingsView.includes('voice.wake.enabled') && settingsView.includes('voice.wake.word') &&
+  // R48：唐诗 / 宋词 / 儿歌 / 故事离线语料（include_str! 四份 JSON）→ talk.recite；按住说话与唤醒两条路径都直出。
+  mainRs.includes('mod pet_content;') &&
+  petContent.includes('const TANGSHI_JSON: &str = include_str!("../assets/corpus/tangshi.json");') &&
+  petContent.includes('const SONGCI_JSON: &str = include_str!("../assets/corpus/songci.json");') &&
+  petContent.includes('const ERGE_JSON: &str = include_str!("../assets/corpus/erge.json");') &&
+  petContent.includes('const GUSHI_JSON: &str = include_str!("../assets/corpus/gushi.json");') &&
+  petContent.includes('pub fn answer(heard: &str) -> Option<Piece>') && petContent.includes('pub fn recite_event(piece: &Piece, seq: u64) -> Value') &&
+  petContent.includes('fn title_keys(title: &str) -> Vec<String>') && petContent.includes('fn detect_author(text: &str) -> Option<String>') &&
+  petContent.includes('fn detect_sub(text: &str) -> Option<String>') && petContent.includes('fn wants_more(text: &str) -> bool') &&
+  petContent.includes('fn follow_up_words_continue_last_request()') &&
+  petTalk.includes('fn deliver_recite(') && petTalk.includes('crate::pet_ipc::notify("talk.recite"') &&
+  petWake.includes('crate::pet_content::answer(&clipped)') &&
+  petWake.includes('pub fn hold_quiet(ms: u64)') && petTalk.includes('crate::pet_wake::hold_quiet(') &&
+  petContent.includes('pub fn recite_wait_ms(chars: usize) -> u64') &&
+  petTalk.includes('crate::pet_wake::hold_quiet(crate::pet_content::recite_wait_ms(text.chars().count()))') &&
+  petWake.includes('quiet_sleep(wait.max(WAKE_QUIET_MS))') && petApp.includes('if (bubble.sticky) stopAloud();') &&
+  petApp.includes("case 'talk.recite': {") && petApp.includes('function speakRecite(') && petApp.includes('function reciteChunks('),
+  'talk_start/talk_stop 管道命令 → asr::voice_start/voice_stop(route:false) → 本机回环 LLM（pet 命名空间、人设 SYSTEM）→ talk.reply/talk.error；桌宠页按住 600ms 触发；R45 默认关的唤醒常听 → talk.wake 应答 + 一轮问答；R48 离线语料 → talk.recite');
 
 // TVBox（runtime=quickjs）：内核已支持 builtin + quickjs 两种运行时（rquickjs 跨平台），
 // 市场按 SUPPORTED_RUNTIMES 放行、对其它运行时提前判 blocked；宿主安装器/注册表能装载并重建脚本插件。
@@ -2655,7 +2756,7 @@ check('R13: playlist library stores source refs (not channels), temp opt-out, re
       playlist.includes('openLibraryEntry(entry)') &&
       probe.includes("lib/stores/playlistLibrary") &&
       probe.includes('M.normalizeLibrary(') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R13：playlistLibrary 存来源引用（m3u/local 路径、上限 20、去重排序、坏数据隔离、失效标记、重命名/移除只删记录）；PlaylistImport 默认保存 + 可取消勾选仅本次使用、拖入 File 仅本次提示、重启自动恢复最近一条、打开失败标「源不可用」不清当前列表、重新加载同步条数');
 
@@ -2701,7 +2802,7 @@ check('R14: playlist library supports URL subscriptions, sensitive-token opt-out
       net.includes('fn fetch_following_with<F>(') &&
       read('scripts/stores-probe.mjs').includes('isSensitivePlaylistUrl') &&
       read('scripts/stores-probe.mjs').includes('evicted') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R14：PlaylistImport/playlistLibrary 支持订阅地址（url 类型、名称取路径末段、敏感 token 默认仅本次、当前项标记与刷新、20 上限淘汰提示）；windows-shell m3u_url_import 走 WinHTTP + 内核同一 m3u 解析；浏览器预览同形 mock');
 
@@ -2742,7 +2843,7 @@ check('R15: playlist library backup export/merge import and settings-backup meta
       probe.includes('M.mergeLibraryEntries(') &&
       probe.includes('M.importPlaylistLibrary(') &&
       probe.includes('M.buildLibraryBackup(') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R15：playlistLibrary 备份/合并导入纯函数 + 落盘；PlaylistImport 面板导出/导入 fluxhub-playlists.json（256KB 限制、去重、不覆盖、不挤占）；settingsBackup 附带来源元数据且旧文件/坏字段兼容，SettingsView 确认后合并导入');
 
@@ -2778,8 +2879,8 @@ check('R16: playlist library backup export/restore confirmations and focus handl
       probe.includes('M.libraryReplaceImpact(') &&
       probe.includes('M.libraryRestoreNote(') &&
       probe.includes('M.sensitiveLibraryCount(') &&
-      read('README.md').includes('309 passed / 0 failed') &&
-      read('README.md').includes('143 项 ALL PASS');
+      read('README.md').includes('310 passed / 0 failed') &&
+      read('README.md').includes('158 项 ALL PASS');
   })(),
   'R16：库备份导出前敏感确认（token 明文）、覆盖恢复二次确认与移除数提示、读取备份禁用面板、确认条焦点回归与通知 role=status；纯函数 + 探针锁定');
 
@@ -3103,8 +3204,8 @@ check('R31: library panel closes on Escape, restores focus after rename/remove, 
       playlist.includes('.lib-undo {') &&
       playlist.includes('.lib-undo-text {') &&
       read('scripts/stores-probe.mjs').includes('移除后撤销恢复') &&
-      read('README.md').includes('309 passed / 0 failed') &&
-      read('README.md').includes('143 项 ALL PASS');
+      read('README.md').includes('310 passed / 0 failed') &&
+      read('README.md').includes('158 项 ALL PASS');
   })(),
   'R31：库面板 Esc 收起（先收确认条、再退出重命名）、重命名/移除后焦点交回相邻行、移除后 6 秒撤销条（按原时间戳恢复原槽位，满库或重复来源拒绝）、打开面板自动定位当前条目；纯函数 + 落盘入口 + 探针锁定');
 
@@ -3127,7 +3228,7 @@ check('R32: global search covers playlist-library sources and jumps to open them
       playlist.includes('我的播放列表里已没有「${j.name}」') &&
       playlist.includes('已定位当前来源「${entry.name}」') &&
       read('scripts/stores-probe.mjs').includes('来源库条目字段、副标题与动作') &&
-      read('README.md').includes('143 项 ALL PASS');
+      read('README.md').includes('158 项 ALL PASS');
   })(),
   'R32：全局搜索新增「我的播放列表」来源库分类（名称/路径/订阅地址/类型可搜，命中即独立成组）；点击结果走 library 跳转，在播放列表展开来源库并重新读取该来源，当前工作台已是它时只定位不重读；模型纯函数 + 探针锁定');
 
@@ -3147,7 +3248,7 @@ check('R33: EPG fling keeps per-frame work bounded and the now-line only spans t
       bench.includes("entryTypes: ['longtask']") &&
       bench.includes('const PAGE_CHECK = String.raw`') &&
       bench.includes('PAGE_SETUP') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R33：节目单极端 fling 的每帧工作量受控——横向渲染缓冲 HOUR_W/2 + 30px 分桶（常驻节目块 560→504），grid-inner 提升为独立合成层（Layerize 单次尖峰 40ms→2.5ms），「现在」竖线只画虚拟窗口高度、圆点独立固定在时间轴下方；scripts/bench-epg-fling.mjs 提供无头 Edge + CDP 的可复现基准与交互冒烟');
 
@@ -3170,8 +3271,8 @@ check('R34: global search keystroke path reuses index and precomputed lowercased
       app.includes('const globalScopeStats = $derived(gsearchView.stats);') &&
       read('package.json').includes('"bench:gsearch"') &&
       bench.includes('function legacySearchGlobal(') &&
-      read('README.md').includes('309 passed / 0 failed') &&
-      read('README.md').includes('143 项 ALL PASS');
+      read('README.md').includes('310 passed / 0 failed') &&
+      read('README.md').includes('158 项 ALL PASS');
   })(),
   'R34：顶栏全局搜索的按键路径收敛——索引条目预存小写标题（不再对 2.9 万条做 WeakMap 查找）+ 先用检索串判命中再读标题计分，searchGlobal 单次 7.30ms→3.53ms；App 侧「拼接索引数组 + 分类条数统计」按引用三键缓存（约 1.2ms/按键 → 0），整条按键路径 7.33ms→3.88ms；scripts/bench-gsearch.mjs 用冻结的旧实现做对照');
 
@@ -3200,7 +3301,7 @@ check('R35: windows shell has a one-way telemetry entry for boot timeline and th
       !bootMain.includes('messageHandlers') &&
       perf.includes("postTelemetry('perf.report'") &&
       !perf.includes('messageHandlers') &&
-      read('README.md').includes('309 passed / 0 failed');
+      read('README.md').includes('310 passed / 0 failed');
   })(),
   'R35：Windows 壳补上单向遥测入口 `ui_telemetry`——此前 `ui_first_frame` / `boot.report` / `perf.report` / `theme.report` 只发 webkit handler（Linux C shim 才有），Windows 上全部静默丢弃，boot.log 看不到 JS 启动分段与首帧、主题切换不留痕；现在前端统一走 `postTelemetry`（webkit 优先、Tauri 回落，fire-and-forget），宿主只落盘、不回包不进命令表');
 
@@ -3223,13 +3324,13 @@ check('R36: remote arrow keys move focus spatially and per-group; back/home walk
       spatial.includes('function focusFirstIn') &&
       spatial.includes('function domNeighbor') &&
       // App：方向键兜底 + Esc/返回共用一套逐层出口 + 视图返回栈。
-      app.includes("import { jumpFocusGroup, moveFocusSpatial, type Dir } from './lib/a11y/spatialFocus';") &&
+      app.includes("import { jumpFocusGroup, moveFocusSpatial, cycleFocusGroup, type Dir } from './lib/a11y/spatialFocus';") &&
       app.includes('const ARROW_DIR: Record<string, Dir | undefined>') &&
       app.includes('jumpFocusGroup(dir) || moveFocusSpatial(dir)') &&
       app.includes('moveFocusSpatial(dir) || jumpFocusGroup(dir)') &&
       app.includes('!event.defaultPrevented && !gsearchOpen') &&
       app.includes('let viewHistory = $state<ViewId[]>([])') &&
-      app.includes('function goBack(fromRemote = false): boolean') &&
+      app.includes('function goBack(fromRemote = false, synthComponents = fromRemote): boolean') &&
       app.includes('function goHome(): void') &&
       // 组件级浮层自己收 Esc：它们在 window 上注册得比 App 晚，App 不让路就会一按退两层。
       app.includes('function overlayVisible(): boolean') &&
@@ -3265,9 +3366,76 @@ check('R36: remote arrow keys move focus spatially and per-group; back/home walk
       read('src/lib/components/MarketView.svelte').includes('data-focus-group="market-grid"') &&
       read('src/lib/components/SourceManager.svelte').includes('data-focus-group="source-candidates"') &&
       read('src/lib/components/PlaylistImport.svelte').includes('data-focus-group="playlist-rows"') &&
-      read('README.md').includes('309 passed / 0 failed') &&
-      read('README.md').includes('143 项 ALL PASS');
+      read('README.md').includes('310 passed / 0 failed') &&
+      read('README.md').includes('158 项 ALL PASS');
   })(),
   'R36：遥控四方向键此前只有几个视图各自为战，其余页面按方向键毫无反应；「返回」在宿主已翻译成 back 却落到 apply 的 default 分支报「尚未落地」，「主页」只弹 OSD 不导航。现在：方向键走统一空间导航（`aria-modal` 浮层优先、组件处理过的不重复抢），←/→ 整组跳、↑/↓ 组内挪、到边再换组；返回/主页与 Esc 共用一套逐层出口（面板 → 搜索 → 抽屉 → 播放页 → 视图栈），遥控层只写 seq 请求、页面层才是真值');
+
+// R37/R38 快捷键扩容：新键必须在真值表里有展示、在 App 的按键层真有分支，且旧键的顺序与
+// 「输入态让路」的前后关系不能被打乱（顺序一乱，Esc / 方向键就会先被单键吃掉）。
+check('R37/R38 shortcuts expanded: view cycle / back / home / appearance / focus groups',
+  (() => {
+    const shortcuts = read('src/lib/shortcuts.ts');
+    const appSrc = read('src/App.svelte');
+    const spatial = read('src/lib/a11y/spatialFocus.ts');
+    // 顺序链：面板收口 → Ctrl 组合 → 输入态让路 → 方向键 → Esc → ? → 调试壳单键。
+    const order = [
+      'if (helpOpen) {',
+      'const jump = matchViewShortcut(event);',
+      'if (typing) return;',
+      'jumpFocusGroup(dir) || moveFocusSpatial(dir)',
+      "if (event.key === 'Escape' && !mod && !event.altKey && !event.shiftKey && !event.defaultPrevented)",
+      "event.code === 'Slash' && event.shiftKey",
+      "if (view !== 'debug') return;",
+    ];
+    const keptOrder = order.every((marker, i) => i === 0 || appSrc.indexOf(order[i - 1]) < appSrc.indexOf(marker));
+    return shortcuts.includes("{ keys: '[ / ]'") &&
+      shortcuts.includes("{ keys: 'Alt+←'") &&
+      shortcuts.includes("{ keys: 'Alt+Home'") &&
+      shortcuts.includes("{ keys: 'Ctrl+Shift+D'") &&
+      shortcuts.includes("{ keys: 'Ctrl+Shift+M'") &&
+      shortcuts.includes("{ keys: 'Alt+= / Alt+-'") &&
+      shortcuts.includes("{ keys: 'Alt+0'") &&
+      shortcuts.includes("{ keys: '? / F1'") &&
+      // 桌宠 Ctrl+Alt+W 早就注册在壳体里，面板一直漏列；这次补齐。
+      shortcuts.includes("{ keys: 'Ctrl+Alt+W'") &&
+      appSrc.includes('function cycleView(delta: 1 | -1): void') &&
+      appSrc.includes("event.code === 'BracketRight'") &&
+      appSrc.includes("event.key === 'ArrowLeft'") &&
+      appSrc.includes("event.key === 'Home'") &&
+      appSrc.includes('function setTextScale(next: (typeof TEXT_SCALES)[number]): void') &&
+      appSrc.includes('function stepTextScale(delta: 1 | -1): void') &&
+      appSrc.includes('function toggleDensity(): void') &&
+      appSrc.includes('function toggleMotion(): void') &&
+      appSrc.includes("event.key === 'F1'") &&
+      // Alt+← 也走逐层返回：组件浮层只认自己的 keydown，这一路必须补合成 Esc。
+      appSrc.includes('goBack(false, true);') &&
+      appSrc.includes('if (synthComponents) dispatchEscapeToComponents();') &&
+      appSrc.includes("import { getSettings, setSettings } from './lib/stores/settingsStore'") &&
+      // 外观键只走设置唯一写入点：自己改 dataset 就会出现「设置页与快捷键各写一份」。
+      !appSrc.includes('documentElement.dataset.density') &&
+      !appSrc.includes('documentElement.dataset.textScale') &&
+      // 不抢 WebView2 自带加速键（Ctrl+ +/- / Ctrl+0 缩放、F5 / Ctrl+R 刷新）。
+      !appSrc.includes("event.key === 'r' || event.key === 'R'") &&
+      // R38 焦点跳转：真值表 1 行 + 组间循环函数 + 无标记视图的兜底分组；组内不另设键。
+      shortcuts.includes("{ keys: 'F6 / Shift+F6'") &&
+      spatial.includes('export function cycleFocusGroup(delta: 1 | -1): boolean') &&
+      spatial.includes('function autoGroups(scope: HTMLElement): HTMLElement[]') &&
+      spatial.includes('const auto = autoGroups(scope);') &&
+      spatial.includes('return auto.length >= 2 ? auto : list;') &&
+      appSrc.includes("import { jumpFocusGroup, moveFocusSpatial, cycleFocusGroup, type Dir }") &&
+      appSrc.includes("event.key === 'F6' && !mod && !event.altKey") &&
+      appSrc.includes('cycleFocusGroup(event.shiftKey ? -1 : 1)') &&
+      // 键位要精简：组内不再占用 Ctrl+↑/↓（Tab 与方向键已经够用）。
+      !shortcuts.includes("{ keys: 'Ctrl+↑ / Ctrl+↓'") &&
+      !appSrc.includes('stepFocusInGroup') &&
+      !spatial.includes('export function stepFocusInGroup') &&
+      // 四方向的空间导航不变：←/→ 整组跳、↑/↓ 组内挪，一次按键只移动一次。
+      appSrc.includes('jumpFocusGroup(dir) || moveFocusSpatial(dir)') &&
+      keptOrder &&
+      read('README.md').includes('310 passed / 0 failed') &&
+      read('README.md').includes('158 项 ALL PASS');
+  })(),
+  'R37/R38：主窗口原只有 7 条全局键，导航只能靠 Ctrl+数字硬记、外观只能在设置页点、焦点分组只有遥控的几何整组跳。R37 补到 14 条（`[` / `]` 循环视图、Alt+← 逐层返回、Alt+Home 回主页、F1 等同 `?`、Ctrl+Shift+D / M 切密度与减少动效、Alt+= / Alt+- / Alt+0 文字缩放——避开 WebView2 的整页缩放加速键，桌宠补列 Ctrl+Alt+W）；R38 再加 F6 / Shift+F6 做焦点分组跳转（按 DOM 顺序循环、首尾绕回），并给没有 `[data-focus-group]` 的视图加「视图根顶层块」兜底分组；组内移动不另设键（Tab 与四方向已够用，键位保持精简）；外观键只经 setSettings 写，旧键顺序不变');
 
 finish();

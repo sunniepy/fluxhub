@@ -86,15 +86,21 @@ async function loadIntoPlayer(items: PlaylistItem[], item: PlaylistItem): Promis
   const title = displayTitle(item.title, item.url);
   // X1′：在播时换台是直播频道切换 → watch_history 不写（audio_session 照旧记录）；顺带复位续播位。
   setPlayerContext({ startMs: 0, watch: 'none' });
+  // 队列先换、再发 load：宿主在 load 处理过程中就 emit `player:track`，而事件与 RPC 回包走同一条
+  // 通道、回包未必先到。等回包再写队列，播放页就会拿旧队列（往往是上一个片的队列）算台号 →
+  // 找不到新 URL → 调台横幅不弹。失败时回滚队列，不留「队列换了、人没切台」。
+  const list = ordered(items);
+  const pos = Math.max(0, list.findIndex((it) => it.index === item.index));
+  const prev = get(playQueue);
+  setPlayQueue(queueOf(list), pos);
   try {
     await bridge.sendCommand('player_cmd', { action: 'load', path: item.url, title: item.title || title });
   } catch (e) {
+    if (prev) setPlayQueue(prev.items, prev.index);
+    else clearPlayQueue();
     return { ok: false, code: 'failed', message: errText(e), count: items.length };
   }
   setLastPlayed(item.url, item.title);
-  const list = ordered(items);
-  const pos = Math.max(0, list.findIndex((it) => it.index === item.index));
-  setPlayQueue(queueOf(list), pos);
   return { ok: true, how: 'load', title, url: item.url, ch: item.index + 1, count: items.length };
 }
 

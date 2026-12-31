@@ -1490,6 +1490,9 @@ fn start_mpv(
                         "video-format" => {
                             let fmt = data.as_str().map(str::to_string);
                             drop(s);
+                            // R46：内置播放页出现视频轨（直播 / 本地文件 / 点播）→ 让桌宠让开画面；
+                            // 纯音频（`fmt=None`，如电台）不出画，立刻回位。
+                            crate::pet_ipc::playback_hide(fmt.is_some());
                             push_engine_event(
                                 &engine_events,
                                 EngineEvent::VideoReconfig {
@@ -1508,6 +1511,8 @@ fn start_mpv(
             // already running），页面也收不到任何终态。这里记日志、发既有 `player:error`
             // 并释放槽位与视频宿主（关闭动作与 stop_locked 同序，不另造锁序）。
             if !stop.load(Ordering::SeqCst) {
+                // R46：引擎意外退出也等同于停播，桌宠必须回位。
+                crate::pet_ipc::playback_hide(false);
                 crate::audio_session::end(audio_sid.lock().ok().and_then(|g| g.clone()).as_deref());
                 push_engine_event(
                     &engine_events,
@@ -1587,6 +1592,8 @@ fn stop_locked(app: &AppHandle, slot: &mut Slot) -> bool {
             p.host.close();
             // 中继进程随播放会话存活：停播即收掉 ffmpeg 并清临时目录（幂等）。
             crate::relay::stop();
+            // R46：播放会话结束 → 撤掉播放让位，桌宠回到用户偏好位置。
+            crate::pet_ipc::playback_hide(false);
             crate::audio_session::end(p.audio_sid.lock().ok().and_then(|g| g.clone()).as_deref());
             fluxhub::elog!("[player] 已停止（引擎={ENGINE_ID}）");
             emit(app, "player:closed", json!({}));
@@ -1781,6 +1788,8 @@ pub fn play_open(app: &AppHandle, args: &Value) -> Result<Value, String> {
     let component = admission
         .component
         .unwrap_or_else(|| "core.player.view".into());
+    // R46：新一轮起播先撤掉上一轮的播放让位；是否有视频轨由随后的 `video-format` 重新判定。
+    crate::pet_ipc::playback_hide(false);
 
     let raw = args.get("path").and_then(Value::as_str).unwrap_or("");
     let media: PathBuf = if raw.is_empty() {

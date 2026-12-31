@@ -104,3 +104,8 @@ required-features = ["platform-linux"]
 name = "s2d_player_gate"
 path = "tests/s2d_player_gate.rs"
 required-features = ["platform-linux"]
+
+[[example]]
+name = "s2d_capture"
+path = "examples/s2d_capture.rs"
+required-features = ["platform-linux"]

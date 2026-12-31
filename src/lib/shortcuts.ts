@@ -41,14 +41,32 @@ export function matchViewShortcut(e: KeyboardEvent): ViewId | null {
   return SHORTCUT_VIEWS[idx] ?? null;
 }
 
-/** 全局快捷键（主窗口内生效；面板按此顺序展示）。 */
+/**
+ * 全局快捷键（主窗口内生效；面板按此顺序展示）。
+ *
+ * 分三组：导航 → 外观 → 面板。`[` / `]` 与 Alt+← / Alt+Home 走的是和遥控同一套
+ * 视图栈与逐层出口（R36），外观三键只经 `setSettings` 写（R37），不在按键层碰 DOM。
+ * F6 / Shift+F6 是焦点分组跳转（R38）：按 DOM 顺序在分组之间循环、首尾绕回；
+ * 组内不另设键——Tab / Shift+Tab 是原生线性移动，←↑↓→ 是本仓库的空间导航（遥控同一条路径）。
+ * 分组优先取 `[data-focus-group]`，没打标记的视图按"视图根顶层块"兜底。
+ * 刻意避开 WebView2 自带加速键（Ctrl+ +/- / Ctrl+0 缩放、F5 / Ctrl+R 刷新、Ctrl+F 查找）——
+ * 那些页面拦不住，抢同一组键只会出现「按一下缩两次」。
+ */
 export const GLOBAL_SHORTCUTS: { keys: string; label: string }[] = [
   { keys: 'Ctrl+1 … 9', label: '切换前 9 个视图（时间轴 → 阅读器）' },
   { keys: 'Ctrl+Shift+1 … 4', label: '切换 状态记忆 / 主题 / 设置 / 调试壳' },
+  { keys: '[ / ]', label: '上一个 / 下一个视图（按左栏顺序循环）' },
+  { keys: 'Alt+←', label: '返回上一层（浮层 → 抽屉 → 视图栈）' },
+  { keys: 'Alt+Home', label: '回到时间轴主页' },
+  { keys: 'F6 / Shift+F6', label: '切换焦点分组（按页面顺序，首尾循环）' },
+  { keys: 'Ctrl+Shift+T', label: '循环主题 A → B → C' },
+  { keys: 'Ctrl+Shift+D', label: '切换密度（单档 / 紧凑）' },
+  { keys: 'Ctrl+Shift+M', label: '减少动效开关' },
+  { keys: 'Alt+= / Alt+-', label: '放大 / 缩小文字（100% → 120% → 150%）' },
+  { keys: 'Alt+0', label: '文字缩放复位 100%' },
   { keys: 'Ctrl+K', label: '聚焦视图搜索（设置页内为搜索设置项）' },
   { keys: 'Ctrl+,', label: '打开设置' },
-  { keys: 'Ctrl+Shift+T', label: '循环主题 A → B → C' },
-  { keys: '?', label: '打开 / 关闭本快捷键面板' },
+  { keys: '? / F1', label: '打开 / 关闭本快捷键面板' },
   { keys: 'Esc', label: '关闭浮层 / 抽屉 / 清空搜索' },
 ];
 
@@ -60,6 +78,7 @@ export const PET_SHORTCUTS: { keys: string; label: string }[] = [
   { keys: 'Ctrl+Alt+V', label: '语音提示开关' },
   { keys: 'Ctrl+Alt+B', label: '气泡提示开关' },
   { keys: 'Ctrl+Alt+S', label: '切换果果大小（小 / 中 / 大）' },
+  { keys: 'Ctrl+Alt+W', label: '桌面漫步开关' },
 ];
 
-export const SHORTCUT_NOTE = '输入框内不触发单键提示；Ctrl 组合键在搜索框内同样生效，组字中不抢键。';
+export const SHORTCUT_NOTE = '输入框内不触发单键提示；Ctrl / Alt 组合在搜索框内同样生效，组字中不抢键。';

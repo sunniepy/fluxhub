@@ -2152,6 +2152,45 @@ fn next_voice_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+/// R45：当前是否有会话（含刚被看门狗收尾、结果还没被取走的那一轮）。
+///
+/// 唤醒循环每轮起录前用它让路：别人在录、或别人刚录完还没取结果时都不插队——
+/// 后者若被 `voice_start` 顶掉，按住说话那一轮的结果就永远取不到了。
+pub fn voice_busy() -> bool {
+    voice_cell()
+        .lock()
+        .map(|g| g.as_ref().is_some())
+        .unwrap_or(false)
+}
+
+/// R45：等指定会话被壳侧看门狗收尾（与 `voice.ended` 同源，只是改成同步轮询）。
+///
+/// 唤醒循环是单线程同步等待：等到 `ended` 再 `voice_stop` 取文本即可，不必订阅事件。
+/// 会话被换走 / 被回收 / 锁中毒都按「没等到」返回，调用方随后取消，绝不悬挂。
+pub fn voice_wait_ended(id: u64, timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        {
+            let Ok(cell) = voice_cell().lock() else {
+                return false;
+            };
+            match cell.as_ref() {
+                Some(sess) if sess.id == id => {
+                    if sess.ended {
+                        return true;
+                    }
+                }
+                // 会话已被 `voice_stop` / `voice_cancel` 取走，或看门狗过宽限期回收。
+                _ => return false,
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 /// P0-A：语音键的**独立纪元**（不复用 `live_state` 的换台代次）。
 ///
 /// `voice_cancel` / `shutdown` 先递增：取消后旧纪元里在途的识别、语义兜底与迟到回包全部失效；
