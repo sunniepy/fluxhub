@@ -4,7 +4,7 @@
 >
 > 当前基线（2026-12-31，R62 后实测）：`npm run check` 通过（svelte-check 0 errors）；`probe:playlist` ALL PASS；`probe:stores` 162 项 ALL PASS；`probe:pet` 27/27；`probe:win` 316/316；`probe:sync` ALL PASS；`fluxhub` 内核库 349 passed / 0 failed（Windows 上须 `--lib --no-default-features`，否则会拉 X11/libc 的 Linux 特性）；全部非 Linux 集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --tests --offline`）全部 0 failed（`s9_gate` Linux 真跑 1 ignored）；`market_gate` 14 passed、`host_contract_gate` 24 passed；`windows-shell` 431 passed / 0 failed / 15 ignored（**须 `--test-threads=1`**：`ai_derived` 的 6 条用例共用全局计数，并行跑会互相踩）；`pet-shell` 14 passed / 0 failed；桌宠 `ipc::tests` 2/2。
 >
-> 最近提交：`acacc80`（R35）；本清单 R36–R62 各节对应改动仍在工作区，待提交推送。
+> 最近提交：`3fee42b`（R58–R62，0.6.139；含前序 `1a7b466` R36–R57），已推送 `origin/main`，工作区干净；MSI 已按 0.6.139 重生成，验收归档见 [`docs/acceptance-0.6.139-2026-12-31.md`](acceptance-0.6.139-2026-12-31.md)。
 
 ## 一、已完成清单
 
@@ -946,4 +946,10 @@ cargo build --release --manifest-path pet-shell/Cargo.toml
   - `npm run check` 通过（svelte-check 0 errors）；`probe:win` **316/316**（R60–R62 新增 3 项：视频区移动唤醒、DPI 事件强制重报、缓存三档）；`probe:stores` 162 项、`probe:pet` 27/27、`probe:playlist`、`probe:sync`、`verify:pet-tts-assets` 全通过。
   - `windows-shell` **431 passed / 0 failed / 15 ignored**（新增 1 条移动节流单测；缓存参数单测扩三档；全量 release 构建通过）。
   - **未做真机复核**：桌面壳起播后在视频区上移动鼠标应唤回控制条、静止 3 秒淡出（点击/双击/滚轮/右键语义不变）；双屏不同缩放比例间拖动主窗，播放中视频子窗不偏位；rtmp/rtsp 源首帧与 HTTP HLS 缓冲档位按预期生效（日志可对照 `play_open` 参数）。
-- **版本与安装**：升到 **0.6.139**（`VERSION` 单源同步 10 处清单），`npm run check` / `build:pet` 后重打双壳覆盖安装：`fluxhub.exe`（19,731,968 B，`4BF4FFBB…BEE508BD`）、`fluxhub-pet.exe`（10,236,928 B，`76DADEE6…70CB839`），安装版与产物 SHA256 一致；8 秒冒烟三进程拉起、停宿主残留 0。
+- **版本与安装**：升到 **0.6.139**（`VERSION` 单源同步 10 处清单），`npm run check` / `build:pet` 后重打双壳覆盖安装；随后 `npx --no-install tauri build --bundles msi` 生成 MSI 时 Tauri 对 `fluxhub.exe` 写入 bundle type 信息并重新落盘，已将该产物再次覆盖安装：`fluxhub.exe`（19,729,920 B，`FBA2FEFE…C377D17576`）、`fluxhub-pet.exe`（10,236,928 B，`76DADEE6…70CB839`），安装版与产物 SHA256 一致；8 秒冒烟三进程拉起、停宿主残留 0。
+
+## 五十六、工程流程收尾：MSI 重生成与验收归档（2026-12-31，0.6.139）
+
+- **MSI 重生成**：在 `windows-shell/` 执行 `npx --no-install tauri build --bundles msi`（WiX 3.14.1 本机缓存命中），产出 `windows-shell/target/release/bundle/msi/FluxHub_0.6.139_x64_en-US.msi`（135,049,216 B / 128.79 MiB，SHA256 `77BD288C544A3B6CFCAAE2359B93A2F8A4CB34589BCF35123AD960130A55242B`）；Tauri 打包时对 `fluxhub.exe` 写入 bundle type 信息导致二进制哈希变化，已重新覆盖安装并复核 SHA256 一致（`FBA2FEFE…C377D17576`），8 秒冒烟三进程拉起、停宿主残留 0。
+- **验收归档**：新增 [`docs/acceptance-0.6.139-2026-12-31.md`](acceptance-0.6.139-2026-12-31.md)，汇总 0.6.139 的构建产物哈希、自动化门禁实测（`npm run check`、`probe:win` 316/316、`probe:stores` 162、`probe:pet` 27/27、`probe:playlist` / `probe:sync`、`verify:pet-tts-assets`、`windows-shell` 431、`pet-shell` 14、内核库 349 与集成套件 R57 全量口径）、R58–R62 功能证据与 16 组待人工真机验收索引（含 Xtream 真账号与 Linux 平台门禁两项环境边界）及复现命令。
+- **提交推送**：`git add -A && git commit`（`3fee42b`，R58–R62）+ `git push origin main`（推送时临时经系统代理 `127.0.0.1:7897`，未改 git 配置）；工作区干净，`main` 与 `origin/main` 同步。
