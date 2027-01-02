@@ -160,6 +160,19 @@ export interface RefreshReport {
    * 正常不该出现（上限已按中枢最坏情况倒推），一旦出现就说明中枢的条目数或线路数被调到了上限之外。
    */
   catalogOverflow: boolean;
+  /**
+   * R89：本次刷新后离开清单的线路地址（排序去重，最多 80 条）。
+   *
+   * 收藏与最近播放按 `url` 存，中枢撤掉一条线路后它们就指向死链：用户点开播不出来，
+   * 还得自己猜是订阅源坏了还是网络问题。有了这份地址，界面才说得清
+   * 「本次下线 M 条，其中 2 个在你的收藏里」。
+   *
+   * 空数组有两种来源，界面不要混：**这次没有下线**，以及**本次是整包替换**
+   * （首次 / `reset` / 快照超限重打 —— 那是「以这份为准」，不是「中枢说下架了」）。
+   */
+  catalogRemoved: string[];
+  /** R89：下线地址超上限被截掉的条数（界面说「另有 N 条」）。 */
+  catalogRemovedMore?: number;
   sources: SourceReportEntry[];
   elapsedMs: number;
   published: boolean;

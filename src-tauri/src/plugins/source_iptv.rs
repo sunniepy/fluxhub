@@ -1180,6 +1180,19 @@ pub struct RefreshReport {
     /// 混在一起会让人以为中枢回了一次 reset。超限正常不该发生（见 `SNAPSHOT_MAX_LINES`），
     /// 一旦出现就说明有人把中枢的条目数或线路数调到了上限之外。
     pub catalog_overflow: bool,
+    /// 本次刷新后**离开了清单**的线路地址（R89），按地址去重排序，最多 [`CATALOG_REMOVED_MAX`] 条。
+    ///
+    /// 收藏与最近播放按 `url` 存，中枢撤掉一条线路（整组下线、或某台线路数变少）之后
+    /// 它们就指向死链：用户点开收藏、播不出来，还得自己猜是订阅源坏了还是网络问题。
+    /// 有了这份地址，界面才能说「本次下线 M 条，其中 2 个在你的收藏里」。
+    ///
+    /// **只提示，绝不自动清理**——源抖动也会造成下线，自动删收藏等于替用户做不可逆的决定。
+    ///
+    /// 整包替换（首次同步 / `reset` / 快照超限重打）**不报**：那是「以这份为准」，
+    /// 不是「中枢告诉你下架了」，报出来只是噪音。
+    pub catalog_removed: Vec<String>,
+    /// 下线地址超过上限被截掉的条数；大于 0 时界面要说「另有 N 条」。
+    pub catalog_removed_more: u32,
     pub sources: Vec<SourceReport>,
     pub elapsed_ms: u64,
     pub published: bool,
@@ -1600,6 +1613,10 @@ pub struct CatalogFieldNote {
 /// 但也不能让报告体无限长：一次整包替换最多能带出几千条变更。
 pub const CATALOG_FIELD_NOTE_MAX: usize = 80;
 
+/// 下线地址最多给多少条（R89）。与字段说明同一个量级：界面只用来点收藏，
+/// 一次下线几千条时全量回传既撑大报告，也没人看得完。
+pub const CATALOG_REMOVED_MAX: usize = 80;
+
 /// 把中枢的字段级说明投影成可序列化列表（R87）。
 ///
 /// 排序按 `id`：中枢的 `changes` 顺序是「日志里的顺序」，对用户没有意义；按 id 排
@@ -1760,6 +1777,12 @@ pub fn refresh(
             let (notes, more) = to_field_notes(&rep.fields);
             report.catalog_fields = notes;
             report.catalog_fields_more = more;
+            // R89：下线地址跨源累加，最后统一截断（一台设备可能配了多个 catalog 源）。
+            for u in &rep.removed {
+                if !report.catalog_removed.iter().any(|x| x == u) {
+                    report.catalog_removed.push(u.clone());
+                }
+            }
             report.catalog_overflow = rep.overflow;
             report.catalog_replaced = rep.replaced;
         }
@@ -2145,6 +2168,18 @@ pub fn refresh(
                 level,
                 source_ids: newly,
             });
+        }
+    }
+
+    // R89：下线地址统一排序 + 截断。跨源累加之后才定序，否则同一份报告里
+    // 两个源的地址会按「源的先后」而不是按地址排，每次刷新顺序都可能不一样。
+    if !outcome.report.catalog_removed.is_empty() {
+        outcome.report.catalog_removed.sort();
+        outcome.report.catalog_removed.dedup();
+        if outcome.report.catalog_removed.len() > CATALOG_REMOVED_MAX {
+            outcome.report.catalog_removed_more =
+                (outcome.report.catalog_removed.len() - CATALOG_REMOVED_MAX) as u32;
+            outcome.report.catalog_removed.truncate(CATALOG_REMOVED_MAX);
         }
     }
 

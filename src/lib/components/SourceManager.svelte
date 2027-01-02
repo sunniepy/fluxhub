@@ -43,6 +43,10 @@
   } from '../stores/sourceStore';
   // R87：中枢目录变更明细的人话化（身份键解回标题、8 维字段名翻译、超限折「另有 N 条」）。
   import { summarizeChanges } from '../stores/catalogChange';
+  // R89：中枢下线的线路若正好在收藏 / 最近播放里，要说出来并给出清理入口（不自动删）。
+  import { hitsOffline, offlineHitCount, offlineNotice } from '../stores/offlineLink';
+  import { favorites, removeFavorite } from '../stores/favoritesStore';
+  import { watchHistory } from '../stores/watchStore';
   import {
     STAGE_LABEL,
     DISCOVERY_KINDS,
@@ -1168,6 +1172,35 @@
                 {/if}
               </ul>
             {/if}
+            <!-- R89：下线联动。中枢撤掉的线路若正好在收藏 / 最近播放里，它们就是死链了。
+                 只在这里说清并给按钮，**绝不自动删除**：源抖动也会下线，
+                 自动删收藏等于替用户做一个不可逆的决定。 -->
+            {#if ($sourceReport.catalogRemoved?.length ?? 0) > 0}
+              {@const offline = hitsOffline($favorites, $watchHistory, $sourceReport.catalogRemoved)}
+              {@const offlineCount = offlineHitCount(offline)}
+              {#if offlineCount > 0}
+                <p class="offline-note">
+                  {offlineNotice(
+                    offline,
+                    $sourceReport.catalogRemoved.length,
+                    $sourceReport.catalogRemovedMore ?? 0
+                  )}
+                </p>
+                <ul class="offline-list">
+                  {#each [...offline.favorites, ...offline.recent] as hit (hit.url)}
+                    <li><span class="off-name">{hit.title}</span> · {hit.url}</li>
+                  {/each}
+                </ul>
+                {#if offline.favorites.length > 0}
+                  <button
+                    class="btn-ghost offline-clear"
+                    onclick={() => offline.favorites.forEach((f) => removeFavorite(f.url))}
+                  >
+                    清理这 {offline.favorites.length} 个失效收藏
+                  </button>
+                {/if}
+              {/if}
+            {/if}
           {/if}
         </details>
       </div>
@@ -1318,6 +1351,16 @@
   .ch-name { color: var(--text-1); }
   .ch-group { color: var(--text-3); }
   .ch-more { color: var(--text-3); font-style: italic; }
+  /* R89：下线联动。用 warn 色而不是错误色——下线本身不是错误（源本来就会变），
+     只有「你的收藏里有」这一层才需要人管。 */
+  .offline-note {
+    margin: 6px 0 0;
+    color: var(--warn-fg);
+    font-size: var(--fs-12);
+  }
+  .offline-list { margin: 4px 0 0; padding-left: 18px; font-size: var(--fs-12); }
+  .offline-list .off-name { color: var(--text-2); }
+  .offline-clear { margin-top: 6px; font-size: var(--fs-12); }
   .report.bad { border-color: var(--err-fg); background: var(--err-soft); }
   .report details { color: var(--text-2); }
   .report ul { margin: 4px 0 0; padding-left: 18px; }

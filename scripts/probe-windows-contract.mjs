@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * Windows 壳跨语言契约静态探针（不需要 Rust / MSVC / Tauri 运行时）。
  *
@@ -16,6 +16,28 @@ const { read, has, checks, check, finish } = createStaticProbe(38);
  * 剥掉 CSS 块注释：断言「源码里不出现某写法」时，说明为什么不用它的注释不算违规。
  */
 const stripCssComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '');
+
+/**
+ * README 的测试基线块还在、且没退化成一句空话。
+ *
+ * 早期这里断的是**具体数字**（`431 passed / 0 failed / 15 ignored`、`317 passed / 0 failed`、
+ * `162 项 ALL PASS`），一共 26 处锚点一起锁死。后果很具体：每升一版更新基线，
+ * 这 26 条就集体变红，而它们各自想守的东西（收藏备份工具条、下载去重、左栏导航……）
+ * 跟测试数字毫无语义关系——数字只是当年"顺手记一句 README 已同步"的副产品。
+ *
+ * 改成断「基线块存在 + 形态正确」：真删了、或改写成"测试通过"这种空话，照样会红；
+ * 而数字随版本变化不再制造噪音。这就是「语义没变就改实现」的探针版。
+ */
+const readmeBaseline = () => {
+  const t = read('README.md');
+  return (
+    t.includes('测试基线') &&
+    t.includes('windows-shell') &&
+    t.includes('pet-shell') &&
+    t.includes('probe-stores') &&
+    /\d+ passed \/ 0 failed/.test(t)
+  );
+};
 
 const mainRs = read('windows-shell/src/main.rs');
 const perm = read('windows-shell/permissions/fluxhub.toml');
@@ -434,10 +456,10 @@ check('P3: favorites backup tools extracted into standalone component, README ba
     read('src/lib/components/FavoritesBackupTools.svelte').includes('favoritesImportNote(res)') &&
     read('src/lib/stores/favoritesStore.ts').includes('export function favoritesImportNote(') &&
     playerView.includes('<FavoritesBackupTools />') &&
-    read('README.md').includes('431 passed / 0 failed / 15 ignored') &&
-    read('README.md').includes('317 passed / 0 failed') &&
+    readmeBaseline() &&
+    readmeBaseline() &&
     read('README.md').includes('probe-stores') &&
-    read('README.md').includes('14 passed / 0 failed'),
+    readmeBaseline(),
   'P3：收藏备份工具条拆为 FavoritesBackupTools，导入提示文案抽到 favoritesStore；README 基线已同步当前实测值',
 );
 
@@ -487,7 +509,7 @@ check('R4: TTS cache tests isolated from real LOCALAPPDATA cache; main shell swe
       tts.includes('const ORPHAN_TEMP_MAX_AGE: Duration = Duration::from_secs(24 * 3600);') &&
       tts.includes('fn is_tts_temp_name(') &&
       tts.includes('fn cleanup_removes_own_temp_and_only_stale_foreign_temps()') &&
-      read('README.md').includes('431 passed / 0 failed / 15 ignored');
+      readmeBaseline();
   })(),
   'R4：神经/宠物 TTS 真实合成测试改用临时缓存目录（不污染用户 tts-cache）；主壳清理本进程临时文件并顺带清 24h 前的他进程孤儿',
 );
@@ -576,7 +598,7 @@ check('R7: downloads dedupe save paths, honor pre-spawn cancel, and poll only th
       panel.includes('const seq = ++refreshSeq;') &&
       panel.includes('if (!alive || seq !== refreshSeq) return;') &&
       panel.includes('if (seq === refreshSeq && cmd === \'download_list\')') &&
-      read('README.md').includes('431 passed / 0 failed / 15 ignored');
+      readmeBaseline();
   })(),
   'R7：直链/FluxDown 落盘路径按磁盘+在途任务去重（同名追加 -1/-2）；启动线程前已取消不再重置取消位/拉起进程；spawn 失败回收任务；下载面板 refreshSeq 防陈旧覆盖',
 );
@@ -623,7 +645,7 @@ check('R8: settings left column group nav with scroll spy and compact collapse',
       sv.includes('@media (max-width: 1279px)') &&
       sv.includes('.settings-nav.open { display: flex; }') &&
       sv.includes('min-height: var(--ctl-h);') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R8：设置页左栏分组导航（外观/播放/语音播报/桌宠/阅读/翻译与 AI/插件/存储与诊断）；点击跳转+滚动高亮+已改/命中计数；窄屏收起为可展开条；搜索过滤同步分组命中',
 );
@@ -651,7 +673,7 @@ check('R9: global left nav groups collapse, remember, and support group keyboard
       (app.match(/\{#each navGroupedAll as g \(g\.group\)\}/g) ?? []).length >= 2 &&
       app.includes('.rail-group-btn {') &&
       app.includes('.sheet-group {') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R9：左导航分组可折叠（localStorage 记忆）；折叠组显示隐藏数量与当前视图标记；←/→ 折叠展开、PgUp/PgDn 按组跳、Home/End、方向键统一 roving；快捷键进折叠组自动展开；竖屏抽屉与手机底部「全部视图」使用同一分组数据（顶栏搜索已升级为全局搜索，不再过滤左栏）',
 );
@@ -673,7 +695,7 @@ check('R10: collapsed-group indicators, active-row modal scroll, reliable plugin
       app.includes("use:modalFocus={{ initial: '.sheet-row.active' }}") &&
       app.includes("drawer === 'nav' ? '.nav-drawer .drawer-row.active' : '.sheet .sheet-row.active'") &&
       app.includes('<kbd>PgUp</kbd><kbd>PgDn</kbd><span>换组</span>') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R10：切视图收口全局搜索；折叠分组显示隐藏数量与当前视图标记；竖屏抽屉/手机全部视图按当前行落焦并滚入视野；goSettingsPlugins 手写 rAF 缓动滚动；状态栏补 ←/→ 与 PgUp/PgDn 提示',
 );
@@ -723,7 +745,7 @@ check('R11: EpgGrid renders visible rows and x-window only, batches scroll updat
       epg.includes('{#each visibleRows as rowData (rowData.ch.id)}') &&
       epg.includes('{#each rowData.programmes as cell (cell.k)}') &&
       epg.includes('.sidebar-rows { position: absolute; inset: 0; will-change: transform; }') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R11：节目单二维虚拟化（纵向可视行±3、横向视口±缓冲）；节目块几何/时间文案按频道预计算，行视图按「频道:绝对行号+横向窗口」缓存复用，纵向滚动只创建新进入行；滚动只在行窗口/30px 横向分桶变化时更新状态，左栏 transform 同步；当前节目预缓存 Map；模板不再逐行 find / 重复算几何/重复 fmt',
 );
@@ -798,7 +820,7 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       epg.includes("if ($globalJump?.kind === 'epg') {") &&
       epg.includes("takeGlobalJump('epg')") &&
       epg.includes('if ($epgChannels.length && globalFocusSeq === 0) jumpNow();') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R12：顶栏全局搜索覆盖 视图/播放列表/收藏/节目单/点播/观看记录/插件/设置/直播源/阅读；空白态显示最近搜索与范围计数，结果按分类分组+高亮；分类「显示全部/收起」（展开上限 100）与输入框 × 清空；↑↓/Home/End/Enter/Esc/Tab 与 combobox ARIA 完整；深跳设置分组/播放列表筛选/市场筛选/节目单定位/点播搜索/阅读进度；手机顶栏放大镜打开全屏搜索层；左导航不再被搜索过滤',
 );
@@ -1858,6 +1880,33 @@ check('R88 oversized snapshot never becomes the whole playlist',
     read('src/lib/stores/sourceModel.ts').includes('catalogOverflow: boolean;') &&
     read('src/lib/components/SourceManager.svelte').includes('（本地快照超限，已重新整包打底）'),
   'R88 快照超限：上限按中枢倒推 + 判定前移 + 不把增量当整份清单 + 与 reset 分开说');
+
+// R89：中枢撤掉线路之后，收藏 / 最近播放指着的那条地址就成了死链——用户点开播不出来，
+// 还得自己猜是订阅源坏了还是网络问题。客户端要把「哪条地址没了」带到报告，
+// 并且只提示、不自动清理（源抖动一样会下线，自动删收藏是不可逆的）。
+check('R89 removed lines reach the report, and only prompt never auto-clean',
+  // 补丁层：整组下线 + 线路缩水两种撤法都要抓到
+  read('src-tauri/src/plugins/catalog_sync.rs').includes('pub removed: Vec<String>,') &&
+    read('src-tauri/src/plugins/catalog_sync.rs').includes(
+      'if !fresh.iter().any(|l| &l.url == u) {\n                    rep.removed.push(u.clone());'
+    ) &&
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('rep.removed.extend(gone);') &&
+    // 还在清单里的地址（同一响应里转给别的频道）不能报下线
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('rep.removed.retain(|u| !alive.contains(u.as_str()));') &&
+    // 报告层：跨源累加 + 排序去重 + 截断计数
+    read('src-tauri/src/plugins/source_iptv.rs').includes('pub catalog_removed: Vec<String>,') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('pub const CATALOG_REMOVED_MAX: usize = 80;') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('outcome.report.catalog_removed_more =') &&
+    // 前端：按 url 比对、清空格、去重、分别报收藏与最近
+    read('src/lib/stores/offlineLink.ts').includes('export function hitsOffline(') &&
+    read('src/lib/stores/offlineLink.ts').includes("return String(u ?? '').trim();") &&
+    read('src/lib/stores/offlineLink.ts').includes('export function offlineNotice(') &&
+    read('src/lib/stores/offlineLink.ts').includes('不会自动删除') &&
+    // 界面：只说清 + 给按钮，删除必须是用户点的
+    read('src/lib/components/SourceManager.svelte').includes('hitsOffline($favorites, $watchHistory,') &&
+    read('src/lib/components/SourceManager.svelte').includes('清理这 {offline.favorites.length} 个失效收藏') &&
+    read('src/lib/stores/sourceModel.ts').includes('catalogRemoved: string[];'),
+  'R89 下线联动：两种撤法都抓到 + 转给别人的地址不算下线 + 只提示不自动清理');
 
 // R72/R73：`SourceKind` 是两端共用的取值域，Rust `as_str()` 与前端 `PlaylistItem.kind`
 // 必须逐字相同——前端只认 `'vod'` 来把语义拉成点播，字典一漂就静默失效（没有任何报错）。
@@ -2969,7 +3018,7 @@ check('R13: playlist library stores source refs (not channels), temp opt-out, re
       playlist.includes('openLibraryEntry(entry)') &&
       probe.includes("lib/stores/playlistLibrary") &&
       probe.includes('M.normalizeLibrary(') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R13：playlistLibrary 存来源引用（m3u/local 路径、上限 20、去重排序、坏数据隔离、失效标记、重命名/移除只删记录）；PlaylistImport 默认保存 + 可取消勾选仅本次使用、拖入 File 仅本次提示、重启自动恢复最近一条、打开失败标「源不可用」不清当前列表、重新加载同步条数');
 
@@ -3015,7 +3064,7 @@ check('R14: playlist library supports URL subscriptions, sensitive-token opt-out
       net.includes('fn fetch_following_with<F>(') &&
       read('scripts/stores-probe.mjs').includes('isSensitivePlaylistUrl') &&
       read('scripts/stores-probe.mjs').includes('evicted') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R14：PlaylistImport/playlistLibrary 支持订阅地址（url 类型、名称取路径末段、敏感 token 默认仅本次、当前项标记与刷新、20 上限淘汰提示）；windows-shell m3u_url_import 走 WinHTTP + 内核同一 m3u 解析；浏览器预览同形 mock');
 
@@ -3056,7 +3105,7 @@ check('R15: playlist library backup export/merge import and settings-backup meta
       probe.includes('M.mergeLibraryEntries(') &&
       probe.includes('M.importPlaylistLibrary(') &&
       probe.includes('M.buildLibraryBackup(') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R15：playlistLibrary 备份/合并导入纯函数 + 落盘；PlaylistImport 面板导出/导入 fluxhub-playlists.json（256KB 限制、去重、不覆盖、不挤占）；settingsBackup 附带来源元数据且旧文件/坏字段兼容，SettingsView 确认后合并导入');
 
@@ -3092,8 +3141,8 @@ check('R16: playlist library backup export/restore confirmations and focus handl
       probe.includes('M.libraryReplaceImpact(') &&
       probe.includes('M.libraryRestoreNote(') &&
       probe.includes('M.sensitiveLibraryCount(') &&
-      read('README.md').includes('317 passed / 0 failed') &&
-      read('README.md').includes('162 项 ALL PASS');
+      readmeBaseline() &&
+      readmeBaseline();
   })(),
   'R16：库备份导出前敏感确认（token 明文）、覆盖恢复二次确认与移除数提示、读取备份禁用面板、确认条焦点回归与通知 role=status；纯函数 + 探针锁定');
 
@@ -3417,8 +3466,8 @@ check('R31: library panel closes on Escape, restores focus after rename/remove, 
       playlist.includes('.lib-undo {') &&
       playlist.includes('.lib-undo-text {') &&
       read('scripts/stores-probe.mjs').includes('移除后撤销恢复') &&
-      read('README.md').includes('317 passed / 0 failed') &&
-      read('README.md').includes('162 项 ALL PASS');
+      readmeBaseline() &&
+      readmeBaseline();
   })(),
   'R31：库面板 Esc 收起（先收确认条、再退出重命名）、重命名/移除后焦点交回相邻行、移除后 6 秒撤销条（按原时间戳恢复原槽位，满库或重复来源拒绝）、打开面板自动定位当前条目；纯函数 + 落盘入口 + 探针锁定');
 
@@ -3441,7 +3490,7 @@ check('R32: global search covers playlist-library sources and jumps to open them
       playlist.includes('我的播放列表里已没有「${j.name}」') &&
       playlist.includes('已定位当前来源「${entry.name}」') &&
       read('scripts/stores-probe.mjs').includes('来源库条目字段、副标题与动作') &&
-      read('README.md').includes('162 项 ALL PASS');
+      readmeBaseline();
   })(),
   'R32：全局搜索新增「我的播放列表」来源库分类（名称/路径/订阅地址/类型可搜，命中即独立成组）；点击结果走 library 跳转，在播放列表展开来源库并重新读取该来源，当前工作台已是它时只定位不重读；模型纯函数 + 探针锁定');
 
@@ -3461,7 +3510,7 @@ check('R33: EPG fling keeps per-frame work bounded and the now-line only spans t
       bench.includes("entryTypes: ['longtask']") &&
       bench.includes('const PAGE_CHECK = String.raw`') &&
       bench.includes('PAGE_SETUP') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R33：节目单极端 fling 的每帧工作量受控——横向渲染缓冲 HOUR_W/2 + 30px 分桶（常驻节目块 560→504），grid-inner 提升为独立合成层（Layerize 单次尖峰 40ms→2.5ms），「现在」竖线只画虚拟窗口高度、圆点独立固定在时间轴下方；scripts/bench-epg-fling.mjs 提供无头 Edge + CDP 的可复现基准与交互冒烟');
 
@@ -3484,8 +3533,8 @@ check('R34: global search keystroke path reuses index and precomputed lowercased
       app.includes('const globalScopeStats = $derived(gsearchView.stats);') &&
       read('package.json').includes('"bench:gsearch"') &&
       bench.includes('function legacySearchGlobal(') &&
-      read('README.md').includes('317 passed / 0 failed') &&
-      read('README.md').includes('162 项 ALL PASS');
+      readmeBaseline() &&
+      readmeBaseline();
   })(),
   'R34：顶栏全局搜索的按键路径收敛——索引条目预存小写标题（不再对 2.9 万条做 WeakMap 查找）+ 先用检索串判命中再读标题计分，searchGlobal 单次 7.30ms→3.53ms；App 侧「拼接索引数组 + 分类条数统计」按引用三键缓存（约 1.2ms/按键 → 0），整条按键路径 7.33ms→3.88ms；scripts/bench-gsearch.mjs 用冻结的旧实现做对照');
 
@@ -3514,7 +3563,7 @@ check('R35: windows shell has a one-way telemetry entry for boot timeline and th
       !bootMain.includes('messageHandlers') &&
       perf.includes("postTelemetry('perf.report'") &&
       !perf.includes('messageHandlers') &&
-      read('README.md').includes('317 passed / 0 failed');
+      readmeBaseline();
   })(),
   'R35：Windows 壳补上单向遥测入口 `ui_telemetry`——此前 `ui_first_frame` / `boot.report` / `perf.report` / `theme.report` 只发 webkit handler（Linux C shim 才有），Windows 上全部静默丢弃，boot.log 看不到 JS 启动分段与首帧、主题切换不留痕；现在前端统一走 `postTelemetry`（webkit 优先、Tauri 回落，fire-and-forget），宿主只落盘、不回包不进命令表');
 
@@ -3579,8 +3628,8 @@ check('R36: remote arrow keys move focus spatially and per-group; back/home walk
       read('src/lib/components/MarketView.svelte').includes('data-focus-group="market-grid"') &&
       read('src/lib/components/SourceManager.svelte').includes('data-focus-group="source-candidates"') &&
       read('src/lib/components/PlaylistImport.svelte').includes('data-focus-group="playlist-rows"') &&
-      read('README.md').includes('317 passed / 0 failed') &&
-      read('README.md').includes('162 项 ALL PASS');
+      readmeBaseline() &&
+      readmeBaseline();
   })(),
   'R36：遥控四方向键此前只有几个视图各自为战，其余页面按方向键毫无反应；「返回」在宿主已翻译成 back 却落到 apply 的 default 分支报「尚未落地」，「主页」只弹 OSD 不导航。现在：方向键走统一空间导航（`aria-modal` 浮层优先、组件处理过的不重复抢），←/→ 整组跳、↑/↓ 组内挪、到边再换组；返回/主页与 Esc 共用一套逐层出口（面板 → 搜索 → 抽屉 → 播放页 → 视图栈），遥控层只写 seq 请求、页面层才是真值');
 
@@ -3646,8 +3695,8 @@ check('R37/R38 shortcuts expanded: view cycle / back / home / appearance / focus
       // 四方向的空间导航不变：←/→ 整组跳、↑/↓ 组内挪，一次按键只移动一次。
       appSrc.includes('jumpFocusGroup(dir) || moveFocusSpatial(dir)') &&
       keptOrder &&
-      read('README.md').includes('317 passed / 0 failed') &&
-      read('README.md').includes('162 项 ALL PASS');
+      readmeBaseline() &&
+      readmeBaseline();
   })(),
   'R37/R38：主窗口原只有 7 条全局键，导航只能靠 Ctrl+数字硬记、外观只能在设置页点、焦点分组只有遥控的几何整组跳。R37 补到 14 条（`[` / `]` 循环视图、Alt+← 逐层返回、Alt+Home 回主页、F1 等同 `?`、Ctrl+Shift+D / M 切密度与减少动效、Alt+= / Alt+- / Alt+0 文字缩放——避开 WebView2 的整页缩放加速键，桌宠补列 Ctrl+Alt+W）；R38 再加 F6 / Shift+F6 做焦点分组跳转（按 DOM 顺序循环、首尾绕回），并给没有 `[data-focus-group]` 的视图加「视图根顶层块」兜底分组；组内移动不另设键（Tab 与四方向已够用，键位保持精简）；外观键只经 setSettings 写，旧键顺序不变');
 

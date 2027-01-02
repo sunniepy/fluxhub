@@ -44,6 +44,8 @@ const { load, cleanup } = bundleTsModule(
     // R87：中枢目录变更明细的人话化（身份键解标题、字段名翻译、空 fields 的两种含义、
     // 截断后「另有 N 条」要把中枢侧超限的也算进去）。
     `export * from '${src}/lib/stores/catalogChange';`,
+    // R89：中枢下线的线路若正好在收藏 / 最近播放里，要说出来（不自动删）。
+    `export * from '${src}/lib/stores/offlineLink';`,
   ].join('\n'),
 );
 
@@ -1201,6 +1203,43 @@ try {
     check('空列表不报「另有」', M.summarizeChanges([], 0).more, 0);
     check('undefined 不炸', M.summarizeChanges(undefined).rows.length, 0);
     check('limit=0 时一行不给、全算另有', M.summarizeChanges(many, 0, 0).more, 8);
+
+    // ---- R89：下线联动（收藏 / 最近播放指向死链） ----
+    section('R89 下线联动：哪些收藏真的失效了');
+    const favs = [
+      { url: 'http://a/1.m3u8', title: '一台' },
+      { url: ' http://b/2.m3u8 ', title: ' 二台 ' },
+      { url: 'http://c/3.m3u8', title: '' },
+    ];
+    const recents = [
+      { url: 'http://a/1.m3u8', title: '一台' },
+      { url: 'http://d/4.m3u8', title: '四台' },
+      { url: 'http://d/4.m3u8', title: '四台（重复）' },
+    ];
+    const hit = M.hitsOffline(favs, recents, ['http://b/2.m3u8', 'http://d/4.m3u8', 'http://x/9.m3u8']);
+    check('收藏命中一条（前后空格也要认）', hit.favorites.length, 1);
+    check('空格被清掉再比', hit.favorites[0].url, 'http://b/2.m3u8');
+    check('标题去掉空格', hit.favorites[0].title, '二台');
+    check('没下线的收藏不报', hit.favorites.some((f) => f.url.includes('/1.m3u8')), false);
+    check('最近播放命中且去重', hit.recent.length, 1);
+    check('命中总数 = 收藏 + 最近', M.offlineHitCount(hit), 2);
+    check('没被任何清单引用的下线地址单独计数', hit.orphans, 1);
+
+    section('R89 下线联动：四种空集不炸、不说谎');
+    check('没有下线 → 三处都空', M.offlineHitCount(M.hitsOffline(favs, recents, [])), 0);
+    check('没有下线 → 不给文案', M.offlineNotice(M.hitsOffline(favs, recents, [])), '');
+    check('清单为空也不炸', M.offlineHitCount(M.hitsOffline([], [], ['u'])) , 0);
+    check('undefined 全兜住', M.hitsOffline(undefined, undefined, undefined).orphans, 0);
+
+    section('R89 下线联动：文案说清「不会自动删」');
+    const note = M.offlineNotice(hit, 3, 0);
+    check('有收藏时提示不会自动删除', note.includes('不会自动删除'), true);
+    check('条数取报告总数（不是只算命中）', note.includes('本次下线 3 条线路'), true);
+    check('收藏与最近分别报', note.includes('收藏 1 个') && note.includes('最近播放 1 个'), true);
+    check('被截断的下线地址要交代', M.offlineNotice(hit, 3, 9).includes('另有 9 条'), true);
+    const onlyRecent = M.hitsOffline([], recents, ['http://d/4.m3u8']);
+    check('只命中最近播放时也说清', M.offlineNotice(onlyRecent, 1).includes('最近播放'), true);
+
 
   }
 } catch (e) {

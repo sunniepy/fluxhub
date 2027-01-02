@@ -258,6 +258,18 @@ pub struct PatchReport {
     pub replaced: bool,
     /// 快照超限，整份被丢弃、这次补丁没有生效（R88）。调用方必须改走全量。
     pub overflow: bool,
+    /// 这次补丁之后**真的离开了清单**的线路地址（R89）。
+    ///
+    /// 收两处：`deleted` 里整组移除的；`upsert` 里旧组有、新组没有的（中枢把某条备线撤了）。
+    /// 只报「打完补丁仍然不在清单里」的地址——同一份响应里把 A 的旧地址转给 B，
+    /// 那个地址还在，不该报「你的收藏失效了」。
+    ///
+    /// 用途很具体：收藏与最近播放按 `url` 存，中枢下线一条线路后它们就指向死链。
+    /// 报告给了这条线索，界面才能说「这次下线 M 条，其中 2 个在你的收藏里」，
+    /// 而不是让用户点开收藏、播不出来、再自己猜是不是订阅源坏了。
+    ///
+    /// **只提示，不自动清理**：源抖动也会导致下线，自动删收藏等于替用户做不可逆的决定。
+    pub removed: Vec<String>,
 }
 
 /// 把增量打到快照上。
@@ -301,8 +313,20 @@ pub fn patch(snap: &mut CatalogSnapshot, d: &Delta) -> PatchReport {
     } else if !d.up_to_date {
         for (id, lines) in &d.entries {
             // 就地替换：先记下旧组首个位置，删掉旧组，再把新组插回原位。
+            // R89：删之前留一份旧地址，用来算「换完之后哪条线路不见了」。
+            let old: Vec<String> = snap
+                .lines
+                .iter()
+                .filter(|l| &l.id == id)
+                .map(|l| l.url.clone())
+                .collect();
             let at = remove_group(snap, id);
             let mut fresh: Vec<SnapLine> = lines.iter().map(to_line).collect();
+            for u in &old {
+                if !fresh.iter().any(|l| &l.url == u) {
+                    rep.removed.push(u.clone());
+                }
+            }
             match at {
                 Some(pos) if pos <= snap.lines.len() => {
                     let tail = snap.lines.split_off(pos);
@@ -314,10 +338,28 @@ pub fn patch(snap: &mut CatalogSnapshot, d: &Delta) -> PatchReport {
             rep.upserted += 1;
         }
         for id in &d.deleted {
+            // R89：整组下线，先把地址留下再删。
+            let gone: Vec<String> = snap
+                .lines
+                .iter()
+                .filter(|l| &l.id == id)
+                .map(|l| l.url.clone())
+                .collect();
             if remove_group(snap, id).is_some() {
                 rep.deleted += 1;
+                rep.removed.extend(gone);
             }
         }
+    }
+    // R89：只报「补丁打完仍然不在清单里」的地址。
+    // 同一份响应里把 A 的旧地址转给 B 的情形真实存在（换源后同一条地址换了归属），
+    // 那个地址还在清单里、还能播，报「你的收藏失效了」就是假警报。
+    if !rep.removed.is_empty() {
+        let alive: std::collections::HashSet<&str> =
+            snap.lines.iter().map(|l| l.url.as_str()).collect();
+        rep.removed.retain(|u| !alive.contains(u.as_str()));
+        rep.removed.sort();
+        rep.removed.dedup();
     }
     // 状态在结构落定之后统一写：整包与新插的组都能挂上，且不参与「保位置」的计算。
     for (id, st) in &d.status {
@@ -704,6 +746,71 @@ mod tests {
             SNAPSHOT_MAX_LINES >= 15_000,
             "快照上限必须容得下中枢最坏情况：{SNAPSHOT_MAX_LINES}"
         );
+    }
+
+    #[test]
+    fn removed_urls_cover_deleted_groups_and_shrunk_ones() {
+        // R89：收藏与最近播放按 `url` 存，中枢撤掉一条线路后它们就指向死链。
+        // 两种撤法都要被抓到：整组 `deleted`，以及 `upsert` 之后线路变少。
+        let mut snap = CatalogSnapshot {
+            rev: 4,
+            base: "x".into(),
+            lines: vec![
+                SnapLine { id: "rh:A|G".into(), url: "a1".into(), ..Default::default() },
+                SnapLine { id: "rh:A|G".into(), url: "a2".into(), ..Default::default() },
+                SnapLine { id: "rh:B|G".into(), url: "b1".into(), ..Default::default() },
+            ],
+        };
+        let d = parse_delta(
+            r#"{"protocol":"relay.catalog.v1","rev":5,"full":false,"since":4,
+                "changed":[{"id":"rh:A|G","title":"A","group":"G","url":"a1","hint_kind":"live","status":"ok"}],
+                "deleted":["rh:B|G"]}"#,
+        )
+        .unwrap();
+        let rep = patch(&mut snap, &d);
+        assert_eq!(rep.deleted, 1);
+        // a2 被中枢从 A 里撤了（A 从两条线变一条）、b1 整组下线。
+        assert_eq!(rep.removed, vec!["a2".to_string(), "b1".to_string()]);
+        // a1 留下（A 缩成一条线）、B 整组没了 → 1 行。
+        assert_eq!(snap.lines.len(), 1);
+    }
+
+    #[test]
+    fn a_url_handed_to_another_channel_is_not_reported_as_removed() {
+        // 同一份响应里把 A 的旧地址转给 B：地址还在清单里、还能播。
+        // 报「你的收藏失效了」就是假警报 —— 用户点清理，删掉一个还在用的收藏。
+        let mut snap = CatalogSnapshot {
+            rev: 1,
+            base: "x".into(),
+            lines: vec![SnapLine { id: "rh:A|G".into(), url: "shared".into(), ..Default::default() }],
+        };
+        let d = parse_delta(
+            r#"{"protocol":"relay.catalog.v1","rev":2,"full":false,"since":1,
+                "changed":[{"id":"rh:A|G","title":"A","group":"G","url":"a9","hint_kind":"live","status":"ok"},
+                           {"id":"rh:B|G","title":"B","group":"G","url":"shared","hint_kind":"live","status":"ok"}]}"#,
+        )
+        .unwrap();
+        let rep = patch(&mut snap, &d);
+        assert!(rep.removed.is_empty(), "还在清单里的地址不能报下线：{:?}", rep.removed);
+    }
+
+    #[test]
+    fn full_replacement_reports_no_removed_lines() {
+        // 整包替换是「以这份为准」，不是「中枢告诉你下架了」。若也报下线，
+        // 首次同步或 reset 之后用户会收到一堆「你的收藏失效了」的噪音。
+        let mut snap = CatalogSnapshot {
+            rev: 1,
+            base: "x".into(),
+            lines: vec![SnapLine { id: "rh:A|G".into(), url: "a1".into(), ..Default::default() }],
+        };
+        let d = parse_delta(
+            r#"{"protocol":"relay.catalog.v1","rev":2,"full":true,"count":1,
+                "index":[{"id":"rh:Z|G","title":"Z","group":"G","url":"z1","hint_kind":"live","status":"ok"}]}"#,
+        )
+        .unwrap();
+        let rep = patch(&mut snap, &d);
+        assert!(rep.replaced);
+        assert!(rep.removed.is_empty());
     }
 
     #[test]
