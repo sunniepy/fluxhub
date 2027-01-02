@@ -1733,6 +1733,15 @@ check('R73 stream kind reaches playback semantics (vod only)',
   read('src/lib/stores/channelSwitch.ts').includes("watch: 'none', kind: item.kind") &&
   read('src/App.svelte').includes('relay, kind: undefined'),
   'kind 从订阅解析 → 列表 → 队列 → 上下文 → 播放语义一条不丢');
+// R72/R73：`SourceKind` 是两端共用的取值域，Rust `as_str()` 与前端 `PlaylistItem.kind`
+// 必须逐字相同——前端只认 `'vod'` 来把语义拉成点播，字典一漂就静默失效（没有任何报错）。
+check('R72 SourceKind values agree across Rust and TS',
+  read('src-tauri/src/seam/mod.rs').includes('SourceKind::Live => "live"') &&
+  read('src-tauri/src/seam/mod.rs').includes('SourceKind::Vod => "vod"') &&
+  read('src-tauri/src/seam/mod.rs').includes('SourceKind::Book => "book"') &&
+  read('src-tauri/src/seam/mod.rs').includes('SourceKind::File => "file"') &&
+  read('src/lib/stores/playlistModel.ts').includes("kind?: 'live' | 'vod' | 'book' | 'file'"),
+  'seam::SourceKind::as_str 与 playlistModel.PlaylistItem.kind 取值域一致');
 // 时间轴重新设计 v0.3（docs/change-note-2026-12-25-0.6.92.md）：
 // ① 直播轨单频道（71 频道叠在同一轨是「太乱」首因）；② 页头/控制条各一行，快捷入口收进弹层；
 // ③ 轨道名即显隐开关；④ 焦点详情并入右栏；⑤ 时间轴满幅单屏（main.flush + .chrono flex）。
