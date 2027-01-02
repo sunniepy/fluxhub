@@ -63,6 +63,7 @@ impl Playlist {
                 .map(|(index, item)| serde_json::json!({
                     "index": index,
                     "id": item.id,
+                    "kind": item.kind.as_str(),
                     "title": item.title,
                     "url": item.url,
                     "group": item.group.clone().unwrap_or_else(|| UNGROUPED.to_string()),

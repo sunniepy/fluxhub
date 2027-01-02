@@ -13,6 +13,14 @@ export interface PlaylistItem {
   /** 后端 m3u 位置（0 起），排序 / 分组过滤后仍保留，用于「原始 #n」。 */
   index: number;
   id: string;
+  /**
+   * 条目类型（v2.19 起由后端 `kind` 字段给出）。
+   *
+   * 来源是中枢出口的 `fluxhub-kind` / `hint_kind`：`epg` 这类不可播条目在解析层就被丢掉，
+   * 不会出现在这里；`music` 落成 `vod`（内核没有独立音频类型）。**老数据可能没有这个字段**
+   * （后端升级前写入的播放列表），所以是可选的，缺省按 `live` 理解——这也是客户端一直以来的口径。
+   */
+  kind?: 'live' | 'vod' | 'book' | 'file';
   title: string;
   url: string;
   group: string;

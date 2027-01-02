@@ -1171,6 +1171,10 @@ struct NormLine {
     group: Option<String>,
     logo: Option<String>,
     url: String,
+    /// 入口解析层给的流类型（v2.19）。**不参与合并键**：键必须只由 id / 标题决定，
+    /// 把类型塞进键会让同一频道在"中枢说有类型 / 第三方没说"时裂成两条。
+    /// 这里只是把它一路带到发布环节，让重拼出的 M3U 与播放列表不丢类型。
+    kind: crate::seam::SourceKind,
     priority: u8,
     source_url: String,
     content_ok: bool,
@@ -1307,6 +1311,15 @@ pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
     let mut out: Vec<SourceItem> = Vec::with_capacity(arr.len() * 2);
     for e in arr {
         let Some(url) = str_of(e, "url") else { continue };
+        // v2.19：中枢在 `hint_kind` 里声明流类型（live / vod / music / epg / other）。
+        // `epg` 整条跳过——它是节目单文件，不是可播条目；进清单只会变成一个点开就播 XML 的频道。
+        let kind = match e.get("hint_kind").and_then(Value::as_str) {
+            Some(h) => match SourceKind::from_hint(h) {
+                Some(k) => k,
+                None => continue,
+            },
+            None => SourceKind::Live,
+        };
         let title = str_of(e, "title").unwrap_or_else(|| url.clone());
         // id 缺失时与 m3u 同规则回落哈希，保证同一条线路两次解析得到同一个 id。
         let id = str_of(e, "id").unwrap_or_else(|| format!("m3u-{:x}", fxhash(&url)));
@@ -1314,7 +1327,7 @@ pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
         let logo = str_of(e, "logo");
         out.push(SourceItem {
             id: id.clone(),
-            kind: SourceKind::Live,
+            kind,
             title: title.clone(),
             url: url.clone(),
             group: group.clone(),
@@ -1329,7 +1342,7 @@ pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
                 }
                 out.push(SourceItem {
                     id: id.clone(),
-                    kind: SourceKind::Live,
+                    kind,
                     title: title.clone(),
                     url: a.to_string(),
                     group: group.clone(),
@@ -1599,6 +1612,7 @@ pub fn refresh(
                         group: it.group.clone(),
                         logo: it.logo.clone(),
                         url: it.url.clone(),
+                        kind: it.kind,
                         priority: src.priority,
                         source_url: src.url.clone(),
                         content_ok: true,
@@ -1726,6 +1740,9 @@ pub fn refresh(
         title: String,
         group: Option<String>,
         logo: Option<String>,
+        /// 频道类型取排序后第一条线路的类型。同一频道内各路线的类型天然一致
+        /// （中枢按同一把键聚合，同键必同 kind），所以取首条不是"猜"，也没有歧义。
+        kind: crate::seam::SourceKind,
         lines: Vec<NormLine>,
         pinned: bool,
     }
@@ -1776,6 +1793,7 @@ pub fn refresh(
             title: best.title.clone(),
             group: best.group.clone(),
             logo: best.logo.clone(),
+            kind: best.kind,
             lines: kept,
             pinned: false,
         });
@@ -1852,6 +1870,9 @@ pub fn refresh(
                 if let Some(g) = &c.group {
                     attrs.push_str(&format!(" group-title=\"{g}\""));
                 }
+                // 发布物是 M3U 文本，类型位只有 `fluxhub-kind` 能承载。不写回去，
+                // 下游 `playlist::from_bytes` 重新解析时类型就丢了——这条链上 type 会连着丢四次。
+                attrs.push_str(&format!(" fluxhub-kind=\"{}\"", c.kind.as_str()));
                 m3u.push_str(&format!("#EXTINF:-1{attrs},{}\n{}\n", c.title, l.url));
             }
         }

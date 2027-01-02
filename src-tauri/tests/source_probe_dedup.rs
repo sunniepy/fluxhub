@@ -1142,7 +1142,7 @@ fn catalog_json_expands_alt_urls_into_same_id_lines() {
     );
     assert!(
         items.iter().all(|i| i.kind == SourceKind::Live),
-        "一律 Live：与 m3u 路径同构，避免两条导入路径出两套类型"
+        "这两条 hint_kind 都是 live → 仍是 Live（v2.19 起类型由 hint_kind 决定，不再一律写死 Live）"
     );
     let first: Vec<_> = items
         .iter()
@@ -1206,6 +1206,45 @@ fn catalog_json_tolerates_missing_id_and_bad_payload() {
     );
 }
 
+/// v2.19：catalog 的 `hint_kind` 决定条目类型，`epg` 整条不进清单。
+///
+/// 在此之前这两条约束都不成立：类型一律写死 `Live`，于是音乐流被当成直播信号
+/// 套上断流恢复逻辑；节目单 `.xml` 地址则变成"点开就播一段 XML"的假频道。
+#[test]
+fn catalog_json_kind_follows_hint_kind_and_drops_epg() {
+    let doc = r#"{"items":[
+{"id":"rh:音乐|音乐","title":"音乐","url":"http://a/m.flac","hint_kind":"music"},
+{"id":"rh:电影|点播","title":"电影","url":"http://a/v.mp4","alt_urls":["http://b/v.mp4"],"hint_kind":"vod"},
+{"id":"rh:节目单|元数据","title":"节目单","url":"http://a/e.xml","hint_kind":"epg"},
+{"id":"rh:不明|其它","title":"不明","url":"http://a/o.m3u8","hint_kind":"other"},
+{"id":"rh:没声明|其它","title":"没声明","url":"http://a/n.m3u8"}]}"#;
+    let items = parse_catalog_json(doc);
+    let seen: Vec<(&str, &str)> = items
+        .iter()
+        .map(|i| (i.id.as_str(), i.kind.as_str()))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("rh:音乐|音乐", "vod"),
+            ("rh:电影|点播", "vod"),
+            ("rh:电影|点播", "vod"),
+            ("rh:不明|其它", "live"),
+            ("rh:没声明|其它", "live"),
+        ],
+        "music / vod → vod，epg 丢弃，other 与缺省 → live"
+    );
+    // 备选线路跟随主线路：同一频道的主备不能分成两套类型。
+    let movie: Vec<_> = items.iter().filter(|i| i.id == "rh:电影|点播").collect();
+    assert_eq!(movie.len(), 2, "主地址 + 备选地址");
+    assert!(movie.iter().all(|i| i.kind == SourceKind::Vod));
+    // epg 的地址一条都不能漏进来。
+    assert!(
+        !items.iter().any(|i| i.url.ends_with("e.xml")),
+        "节目单地址不得进入源清单: {items:?}"
+    );
+}
+
 #[test]
 fn refresh_accepts_catalog_kind_source_and_merges_lines_into_channels() {
     // 锁死 R68 修的断层：源 kind 为 catalog 时必须真的走 JSON 解析。
@@ -1255,6 +1294,61 @@ fn refresh_accepts_catalog_kind_source_and_merges_lines_into_channels() {
         .count();
     assert_eq!(c1, 2, "第一频道 = 主线路 + 备选线路共 2 条：{arr:?}");
     assert_eq!(c2, 1, "无 alt_urls 的频道只有 1 条：{arr:?}");
+}
+
+/// v2.19：类型必须穿过 refresh 的「合并 → 重拼 M3U → 重新解析 → to_json」整段。
+///
+/// 只测入口 `parse_catalog_json` 是不够的：这条链上有四处都会把 kind 丢掉
+/// （`NormLine`、`Merged`、重拼的 M3U、`Playlist::to_json`）。任何一处漏了，
+/// 前端拿到的条目就还是看不出类型，前面几层白做。
+#[test]
+fn refresh_publishes_kind_into_m3u_and_playlist() {
+    let url = "http://relay.example/sub/catalog.json?key=k";
+    let body = r#"{"items":[
+{"id":"rh:音乐台|音乐","title":"音乐台","group":"音乐","url":"http://a.example/m1.flac","hint_kind":"music","status":"ok"},
+{"id":"rh:电影|点播","title":"电影","group":"点播","url":"http://a.example/v1.mp4","hint_kind":"vod","status":"ok"},
+{"id":"rh:节目单|元数据","title":"节目单","group":"元数据","url":"http://a.example/e.xml","hint_kind":"epg","status":"ok"}]}"#;
+    let mut t = Stub::new()
+        .ok200(url, body)
+        .ok("http://a.example/m1.flac", 206, "")
+        .ok("http://a.example/v1.mp4", 206, "");
+    let mut cfg = SourceConfig::default();
+    cfg.sources = vec![SourceEntry {
+        kind: "catalog".into(),
+        ..source("s-cat", url)
+    }];
+
+    let mut events: Vec<SourceEvent> = Vec::new();
+    let outcome = {
+        let mut emit = collect_events(&mut events);
+        refresh(&mut t, &mut cfg, None, &mut emit)
+    };
+    let rep = &outcome.report;
+    // 三条线路进清单（epg 那条在解析层就被丢掉了，所以不是 3 条频道）。
+    assert_eq!(rep.items, 2, "epg 条目不得进入发布物：{rep:?}");
+
+    // ① 重拼出的 M3U 必须带类型——否则下一步 `from_bytes` 重新解析时又回落成直播。
+    let m3u = outcome.m3u.as_ref().expect("发布时应有 M3U 文本");
+    assert!(
+        m3u.contains("fluxhub-kind=\"vod\""),
+        "重拼的 M3U 应保留类型: {m3u}"
+    );
+    assert!(
+        !m3u.contains("e.xml"),
+        "节目单地址不得出现在发布物里: {m3u}"
+    );
+
+    // ② 最终回给前端的播放列表条目也要带 kind（这一层是 to_json）。
+    let pl = rep.playlist.as_ref().expect("发布时附播放列表");
+    let arr = pl
+        .get("items")
+        .and_then(|v| v.as_array())
+        .expect("playlist.items");
+    assert_eq!(arr.len(), 2, "{arr:?}");
+    assert!(
+        arr.iter().all(|i| i["kind"] == json!("vod")),
+        "音乐与电影都应落成 vod（不是 live）: {arr:?}"
+    );
 }
 
 #[test]

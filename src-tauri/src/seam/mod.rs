@@ -42,6 +42,30 @@ impl SourceKind {
             SourceKind::File => "file",
         }
     }
+
+    /// 把中枢出口声明的流类型翻成内核 kind（v2.19 起两端共用一套取值）。
+    ///
+    /// 中枢在两个出口都带类型：m3u 的 `fluxhub-kind` 属性与 catalog 的 `hint_kind`，
+    /// 取值 `live` / `vod` / `music` / `epg` / `other`（空串表示上游没声明）。
+    ///
+    /// 返回 `None` 的含义是**这条不该进源清单**：
+    /// - `epg` 是节目单文件而非可播内容。以前它会被当成一个频道进播放列表，
+    ///   点开就是一段 XML——既播不了，还会在健康检查里长期挂着一条失败。
+    ///
+    /// 其余映射口径：
+    /// - `music` 落 `Vod`。内核没有独立的音频 kind，而这里真正要断的是"它不是直播"，
+    ///   别被套上直播断流恢复；分不分出音频轨是界面层的取舍，不该靠架构缝扩张来表达。
+    /// - 空 / `other` / 未知一律 `Live`：上游没声明类型时沿用客户端一直以来的口径
+    ///   （m3u 条目默认直播），**不在这一层猜**。第三方清单永远不会带这些属性，
+    ///   所以旧行为逐字节不变。
+    pub fn from_hint(raw: &str) -> Option<SourceKind> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "epg" | "xmltv" | "节目单" => None,
+            "vod" | "video" | "movie" | "film" | "点播" | "电影" => Some(SourceKind::Vod),
+            "music" | "audio" | "mv" | "音乐" => Some(SourceKind::Vod),
+            _ => Some(SourceKind::Live),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
