@@ -1173,6 +1173,13 @@ pub struct RefreshReport {
     pub catalog_fields_more: u32,
     /// 本次是整包替换（首次同步 / 中枢回 `reset`）。
     pub catalog_replaced: bool,
+    /// 快照曾超限被丢弃、本次已重新整包打底（R88）。
+    ///
+    /// 与 `catalog_replaced` 分开：那个是「中枢要求的整包」（首次 / `reset`），
+    /// 这个是「本地快照自己不合格、被迫重打」。两者对用户是两句话，
+    /// 混在一起会让人以为中枢回了一次 reset。超限正常不该发生（见 `SNAPSHOT_MAX_LINES`），
+    /// 一旦出现就说明有人把中枢的条目数或线路数调到了上限之外。
+    pub catalog_overflow: bool,
     pub sources: Vec<SourceReport>,
     pub elapsed_ms: u64,
     pub published: bool,
@@ -1533,8 +1540,11 @@ fn sync_catalog(
     use super::catalog_sync as cs;
     if let Some(base) = cs::base_url(&src.url) {
         // 源没换过才认旧 rev；换了中枢/换了 key，旧版本号对不上对面的日志。
-        let same = memo.base == base;
-        let since = if same { memo.rev } else { 0 };
+        // **快照超限也归到「不可信」这一档**（R88）：判定必须前移到发请求之前。
+        // 放在 `patch` 里判已经太晚——那时增量响应已经拿到，只能拿它去并一份空快照，
+        // 并出来的是「只剩本次变更的那几条」，而它随后会被当成整份清单返回。
+        let trust = memo.base == base && memo.lines.len() <= cs::SNAPSHOT_MAX_LINES;
+        let since = if trust { memo.rev } else { 0 };
         if let Some(url) = cs::delta_url(&src.url, since) {
             if let Ok(text) = fetch_text(transport, &url, &cfg.limits.user_agent) {
                 if text.len() <= cfg.limits.max_bytes_per_source {
@@ -1543,6 +1553,13 @@ fn sync_catalog(
                         // 不拿半截结果去覆盖快照，直接走全量兜底。
                         if since > 0 || d.full {
                             let rep = cs::patch(memo, &d);
+                            if rep.overflow {
+                                // 前移到请求之前判定之后，这里不该走到；留作最后一道防线：
+                                // 宁可整包重拉，也不能把「几条」当整份清单交出去。
+                                let f = fetch_items(transport, &src.url, &src.kind, cfg)?;
+                                *memo = Default::default();
+                                return Ok((f, Some(rep)));
+                            }
                             if d.rev > 0 {
                                 memo.rev = d.rev;
                             }
@@ -1743,6 +1760,7 @@ pub fn refresh(
             let (notes, more) = to_field_notes(&rep.fields);
             report.catalog_fields = notes;
             report.catalog_fields_more = more;
+            report.catalog_overflow = rep.overflow;
             report.catalog_replaced = rep.replaced;
         }
         match fetched {
@@ -2404,6 +2422,41 @@ mod catalog_sync_tests {
         // 中枢若不回 op（老日志形状），不能凭空当「下线」——那会让界面把活着的频道写成已下线。
         let (out, _) = to_field_notes(&[note("rh:A|G", "", &["title"])]);
         assert_eq!(out[0].op, "upsert");
+    }
+
+    #[test]
+    fn an_oversized_snapshot_forces_a_full_request() {
+        // R88：超限判定必须**前移到发请求之前**。放在 `patch` 里判已经太晚 ——
+        // 那时增量响应已经拿到，只能把它并进一份空快照，并出来的是「只剩本次变更的几条」，
+        // 随后被当成整份清单返回。
+        let mut cfg = cfg_with("http://h:1/sub/catalog.json?key=k");
+        let src = cfg.sources[0].clone();
+        let mut memo = crate::plugins::catalog_sync::CatalogSnapshot {
+            rev: 9,
+            base: "http://h:1/api/v1/catalog?key=k".to_string(),
+            lines: (0..(crate::plugins::catalog_sync::SNAPSHOT_MAX_LINES + 1))
+                .map(|i| crate::plugins::catalog_sync::SnapLine {
+                    id: format!("id{i}"),
+                    title: format!("T{i}"),
+                    url: format!("u{i}"),
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        let mut stub = Stub {
+            replies: vec![(
+                "http://h:1/api/v1/catalog?key=k&since=0".to_string(),
+                full(11),
+            )],
+            seen: Vec::new(),
+        };
+        let (f, _) = sync_catalog(&mut stub, &mut cfg, &src, &mut memo).expect("超限应回全量");
+        assert_eq!(
+            stub.seen[0], "http://h:1/api/v1/catalog?key=k&since=0",
+            "带着旧 rev 去问，回来的增量并进空快照就只剩几条"
+        );
+        assert_eq!(memo.rev, 11);
+        assert_eq!(f.items.len(), 3, "重新打底后应是整包，不是几条");
     }
 
 }

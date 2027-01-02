@@ -152,6 +152,14 @@ export interface RefreshReport {
   catalogFieldsMore?: number;
   /** R85：本次整包替换（首次同步 / 中枢回 `reset`）。 */
   catalogReplaced: boolean;
+  /**
+   * R88：本地快照超限被丢弃、本次已重新整包打底。
+   *
+   * 与 `catalogReplaced` 分开：那个是「中枢要求的整包」（首次 / `reset`），
+   * 这个是「本地快照自己不合格、被迫重打」。混在一起会让人以为中枢回了一次 reset。
+   * 正常不该出现（上限已按中枢最坏情况倒推），一旦出现就说明中枢的条目数或线路数被调到了上限之外。
+   */
+  catalogOverflow: boolean;
   sources: SourceReportEntry[];
   elapsedMs: number;
   published: boolean;

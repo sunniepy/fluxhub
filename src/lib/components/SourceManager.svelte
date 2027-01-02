@@ -1135,7 +1135,7 @@
               中枢目录{#if ($sourceReport.catalogRev ?? 0) > 0} v{$sourceReport.catalogRev}{/if}
               · 本地快照 {$sourceReport.catalogLines} 条线路 ·
               {#if ($sourceReport.catalogDelta ?? 0) > 0}
-                本次增量{$sourceReport.catalogReplaced ? '（整包替换）' : ''}：
+                本次增量{#if $sourceReport.catalogOverflow}（本地快照超限，已重新整包打底）{:else if $sourceReport.catalogReplaced}（整包替换）{/if}：
                 改 {$sourceReport.catalogUpserted} 条 / 删 {$sourceReport.catalogDeleted} 条
                 {#if ($sourceReport.catalogFields?.length ?? 0) > 0}
                   · 变动明细见下

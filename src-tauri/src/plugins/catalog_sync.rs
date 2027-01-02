@@ -32,11 +32,18 @@ use super::source_iptv::parse_catalog_entry;
 /// 或者压根不是 Relay），此时必须回退全量，而不是硬按 v1 解释。
 pub const PROTOCOL: &str = "relay.catalog.v1";
 
-/// 快照行数上限：超过就当「没有快照」处理（回退全量）。
+/// 快照行数上限：超过就当「没有快照」处理（回退全量重打）。
 ///
-/// 6000 覆盖中枢默认的 5000 条上限还留了余量（一条目多线路时行数大于条目数）。
-/// 设上限是为了防止一份异常巨大的目录把配置文件撑爆——快照是**加速器**，不是数据源。
-pub const SNAPSHOT_MAX_LINES: usize = 6000;
+/// **20000 是按中枢的上限倒推出来的**（R88）：中枢 `QUERY_HARD_CAP = 5000` 条目，
+/// `RELAY_SUB_MAX_LINKS_PER_CHANNEL` 默认 3，最坏 5 000 × 3 = 15 000 行。取 20 000 留余量。
+///
+/// R87 之前这里是 6000，理由写的是「覆盖中枢默认的 5000 条还留了余量」——**单位混了**：
+/// 中枢的 5000 是**条目数**，这里的上限是**行数**，一条目带 3 条线路就是 3 行。
+/// 6000 的真实含义是「2000 个带备线的频道」，一份 3000 频道的目录就会撞上，
+/// 撞上之后的降级是**每次刷新都整包重拉**——增量等于关掉了，而且没有任何提示。
+///
+/// 设上限仍然必要：快照是**加速器**，不是数据源；一份异常巨大的目录不该拖垮每次刷新。
+pub const SNAPSHOT_MAX_LINES: usize = 20_000;
 
 /// 由订阅源 URL 派生增量入口的**基地址**（不含 `since`）。
 ///
@@ -249,6 +256,8 @@ pub struct PatchReport {
     pub fields: Vec<FieldNote>,
     /// 是否整包替换（`full` / `reset`）。
     pub replaced: bool,
+    /// 快照超限，整份被丢弃、这次补丁没有生效（R88）。调用方必须改走全量。
+    pub overflow: bool,
 }
 
 /// 把增量打到快照上。
@@ -264,10 +273,21 @@ pub fn patch(snap: &mut CatalogSnapshot, d: &Delta) -> PatchReport {
         fields: d.fields.clone(),
         ..Default::default()
     };
-    if snap.lines.len() > SNAPSHOT_MAX_LINES {
-        // 快照已经超限：当作没有，交给调用方走全量重建。
+    // 超限只对**增量**有意义（R88）：`full` / `reset` 是整包替换，旧快照有多大都不影响结果。
+    // 早期版本在 `full` 之前就判超限并 `return`，等于把「中枢让你整包重来」也一起拒了——
+    // 调用方只能再去拉一次全量接口，白跑一趟。
+    if !(d.full || d.reset) && snap.lines.len() > SNAPSHOT_MAX_LINES {
+        // 快照已经超限：整份不可信。
+        //
+        // **不能接着把这次增量并进去**（R88）。旧实现是清空之后继续走下面的增量分支，
+        // 结果是快照变成「只剩本次变更的那几条」；`sync_catalog` 再拿它当全量清单返回，
+        // `refresh` 就把"这几条"当成本次刷出来的全部频道——用户看到的是频道成片消失，
+        // 而且没有任何报错。清空后立刻返回，把「这次补丁没生效」如实告诉调用方。
         snap.lines.clear();
         snap.rev = 0;
+        rep.overflow = true;
+        rep.lines = 0;
+        return rep;
     }
     if d.full || d.reset {
         snap.lines.clear();
@@ -611,8 +631,79 @@ mod tests {
         };
         let d = parse_delta(r#"{"protocol":"relay.catalog.v1","rev":6,"full":false,"since":5,"changed":[]}"#)
             .unwrap();
-        patch(&mut snap, &d);
+        let rep = patch(&mut snap, &d);
+        assert!(rep.overflow, "超限必须如实报出来，不能只清空装没事");
         assert_eq!(snap.lines.len(), 0, "超限即丢弃，交给全量重建");
+        assert_eq!(snap.rev, 0, "版本号也要归零，否则下次还拿旧 rev 去问");
+        assert_eq!(rep.upserted, 0, "这次补丁没生效，别报告成「更新了 N 条」");
+    }
+
+    #[test]
+    fn oversized_snapshot_does_not_turn_delta_into_the_whole_list() {
+        // R88 修的正是这条：清空之后若继续走增量分支，快照会变成「只剩本次变更的那两条」，
+        // 而 `sync_catalog` 会把它当**整份清单**交给 refresh —— 用户看到频道成片消失，
+        // 且没有任何报错。旧测试只断到「清空了」，等于没走完"之后怎么办"。
+        let mut snap = CatalogSnapshot {
+            rev: 5,
+            base: "x".into(),
+            lines: (0..(SNAPSHOT_MAX_LINES + 1))
+                .map(|i| SnapLine {
+                    id: format!("id{i}"),
+                    title: format!("T{i}"),
+                    url: format!("u{i}"),
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        let d = parse_delta(
+            r#"{"protocol":"relay.catalog.v1","rev":6,"full":false,"since":5,
+                "changed":[{"id":"rh:A|G","title":"A","group":"G","url":"u1","hint_kind":"live","status":"ok"},
+                           {"id":"rh:B|G","title":"B","group":"G","url":"u2","hint_kind":"live","status":"ok"}]}"#,
+        )
+        .unwrap();
+        let rep = patch(&mut snap, &d);
+        assert!(rep.overflow);
+        assert_eq!(snap.lines.len(), 0, "绝不能把这两条当成新快照");
+        assert_eq!(rep.lines, 0);
+    }
+
+    #[test]
+    fn full_replacement_ignores_an_oversized_snapshot() {
+        // 整包替换是「以这份为准」，旧快照多大都不影响结果。超限判定挡在前面，
+        // 等于把中枢要求的整包重来一起拒了，调用方还得多跑一趟全量接口。
+        let mut snap = CatalogSnapshot {
+            rev: 5,
+            base: "x".into(),
+            lines: (0..(SNAPSHOT_MAX_LINES + 1))
+                .map(|i| SnapLine {
+                    id: format!("id{i}"),
+                    title: format!("T{i}"),
+                    url: format!("u{i}"),
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        let d = parse_delta(
+            r#"{"protocol":"relay.catalog.v1","rev":6,"full":true,"count":1,
+                "index":[{"id":"rh:A|G","title":"A","group":"G","url":"u1","hint_kind":"live","status":"ok"}]}"#,
+        )
+        .unwrap();
+        let rep = patch(&mut snap, &d);
+        assert!(!rep.overflow, "整包替换不该被判超限");
+        assert_eq!(snap.lines.len(), 1);
+        assert!(rep.replaced);
+        assert_eq!(snap.rev, 6);
+    }
+
+    #[test]
+    fn snapshot_cap_is_derived_from_relay_limits() {
+        // 中枢 `QUERY_HARD_CAP` = 5000 条目，`RELAY_SUB_MAX_LINKS_PER_CHANNEL` 默认 3，
+        // 最坏 5000 × 3 = 15000 行。上限低于它就会常态化地「每次刷新都整包重拉」——
+        // 增量等于被关掉，而且没有任何提示（R87 之前是 6000，正好踩这个坑）。
+        assert!(
+            SNAPSHOT_MAX_LINES >= 15_000,
+            "快照上限必须容得下中枢最坏情况：{SNAPSHOT_MAX_LINES}"
+        );
     }
 
     #[test]

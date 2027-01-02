@@ -112,12 +112,12 @@ cargo test --offline         # installer_gate：往返/全装/篡改拒装/防�
   unbound 有 handler / 命名空间归一（禁 vendor.*）/ 装 profile 后核心动作 diff=0 /
   设备断开注销零残留 / 抢占链 E_KERNEL_INVARIANT（K-008）/ 真实 .fxp 安装默认禁用
 
-测试基线（2026-12-31 本机 `stable-x86_64-pc-windows-gnu` 实测，0.6.140）：
+测试基线（2027-01-02 本机 `stable-x86_64-pc-windows-gnu` 实测，0.6.141）：
 
-- `fluxhub` 内核库（`--no-default-features --lib`）：**349 passed / 0 failed**；全部非 Linux 集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --tests --offline`）**0 failed**（`s9_gate` 里 Linux 真跑 `scripts/verify-hwdec.sh` 1 条在 Windows 上 ignored）
-- `windows-shell`（`--bin fluxhub -- --test-threads=1`）：**431 passed / 0 failed / 15 ignored**（含神经语音磁盘缓存/LRU/音色隔离、孤儿临时文件清理，以及下载同名路径避让、启动前取消、订阅地址导入、Relay 探测计数、视频区移动唤醒节流、按协议选 mpv 缓存档位与任务层边界单测；release 构建 0 warning）
+- `fluxhub` 内核库与全部集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features`，34 个套件汇总）：**793 passed / 0 failed / 1 ignored**（`s9_gate` 里 Linux 真跑 `scripts/verify-hwdec.sh` 1 条在 Windows 上 ignored）
+- `windows-shell`（`-- --test-threads=1`）：**437 passed / 0 failed / 17 ignored**（含神经语音磁盘缓存/LRU/音色隔离、孤儿临时文件清理，以及下载同名路径避让、启动前取消、订阅地址导入、Relay 探测计数、视频区移动唤醒节流、按协议选 mpv 缓存档位与任务层边界单测；release 构建 0 warning）
 - `pet-shell`：**14 passed / 0 failed**（含 `ipc` 日志轮转、语音参数契约、TTS 缓存前缀隔离与损坏重建单测）
-- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / **svelte-check --threshold error** / vite build）通过，svelte-check **0 errors**；`probe-windows-contract.mjs` **317 passed / 0 failed**、`windows-shell/verify.ps1` **17 pass / 0 fail / 1 unsupported / 0 skipped**、`probe-pet.mjs` 27 passed / 0 failed、`probe-playlist` ALL PASS、`probe-stores` **162 项 ALL PASS**、`settings-sync-probe` ALL PASS
+- 前端/契约：`npm run check` 等价步骤（version:check / tsc --noEmit / **svelte-check --threshold error** / vite build）通过，svelte-check **0 errors / 321 warnings**；`probe-windows-contract.mjs` **337 passed / 1 failed**（唯一失败是既有的 `media drawer` 抽屉列表用例，与源订阅链无关）、`windows-shell/verify.ps1` **17 pass / 0 fail / 1 unsupported / 0 skipped**、`probe-pet.mjs` 27 passed / 0 failed、`probe-playlist` ALL PASS、`probe-stores` **251 项 ALL PASS**、`settings-sync-probe` ALL PASS
 - 工具基线：`npm run bench:playlist`（5000/10000 条纯模型基准，10000 条全场景 < 6ms）；`npm run bench:epg`（无头 Edge + CDP：200 频道 × 96 节目，极端 fling 200 行 / 2.5s，节点 504 块、长任务 0–1 次、可 `--check` 跑交互冒烟）；`npm run bench:gsearch`（10000 播放列表 + 19000 节目单：顶栏按键路径 7.33ms → 3.88ms/按键）；`npm run verify:pet-tts-assets`（含 `--installed` 校验）通过
 
 > 下方各历史章节里的测试数字记录的是当时里程碑；当前总量以本基线为准。

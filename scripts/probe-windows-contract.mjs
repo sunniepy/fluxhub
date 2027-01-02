@@ -1803,7 +1803,7 @@ check('R85 catalog delta is consumed with a snapshot, not a hollow log',
     read('src-tauri/src/plugins/catalog_sync.rs').includes('if d.full || d.reset {') &&
     // 接线：catalog 源走 sync_catalog，且回退时把快照清掉（不留「版本号说有、内容对不上」）。
     read('src-tauri/src/plugins/source_iptv.rs').includes('fn sync_catalog(') &&
-    read('src-tauri/src/plugins/source_iptv.rs').includes('let since = if same { memo.rev } else { 0 };') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('let since = if trust { memo.rev } else { 0 };') &&
     read('src-tauri/src/plugins/source_iptv.rs').includes('*memo = Default::default();') &&
     // 口径出到报告与界面：字段明细为空时要说「不可知」，不能说成「无变化」。
     read('src/lib/components/SourceManager.svelte').includes('变动明细不可知（中枢说改了，但没给字段）'),
@@ -1838,6 +1838,26 @@ check('R87 catalog change notes are structured and humanized',
     !read('src/lib/components/SourceManager.svelte').includes('· 变动明细 {$sourceReport.catalogFields}'),
   'R87 目录变更明细：结构化 + 身份键解人话 + 空 fields 三态分开 + 截断折「另有 N 条」');
 
+
+check('R88 oversized snapshot never becomes the whole playlist',
+  // 上限按中枢最坏情况倒推：5000 条目 × 默认 3 线路 = 15000 行，取 20000。
+  // 低于它就会常态化「每次刷新都整包重拉」—— 增量被关掉且毫无提示（R87 之前是 6000）。
+  read('src-tauri/src/plugins/catalog_sync.rs').includes('pub const SNAPSHOT_MAX_LINES: usize = 20_000;') &&
+    // 判定前移到发请求之前：带着旧 rev 去问，增量并进空快照就只剩几条。
+    read('src-tauri/src/plugins/source_iptv.rs').includes(
+      'let trust = memo.base == base && memo.lines.len() <= cs::SNAPSHOT_MAX_LINES;'
+    ) &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('let since = if trust { memo.rev } else { 0 };') &&
+    // 超限早退必须发生在 full/reset 判断之后——整包替换跟旧快照多大无关。
+    read('src-tauri/src/plugins/catalog_sync.rs').includes(
+      'if !(d.full || d.reset) && snap.lines.len() > SNAPSHOT_MAX_LINES {'
+    ) &&
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('rep.overflow = true;') &&
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('rep.lines = 0;\n        return rep;') &&
+    // 报告与界面：超限是「本地快照不合格、被迫重打」，不能与「中枢要求整包」混成一句。
+    read('src/lib/stores/sourceModel.ts').includes('catalogOverflow: boolean;') &&
+    read('src/lib/components/SourceManager.svelte').includes('（本地快照超限，已重新整包打底）'),
+  'R88 快照超限：上限按中枢倒推 + 判定前移 + 不把增量当整份清单 + 与 reset 分开说');
 
 // R72/R73：`SourceKind` 是两端共用的取值域，Rust `as_str()` 与前端 `PlaylistItem.kind`
 // 必须逐字相同——前端只认 `'vod'` 来把语义拉成点播，字典一漂就静默失效（没有任何报错）。
