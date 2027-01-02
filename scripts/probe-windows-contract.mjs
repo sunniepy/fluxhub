@@ -265,16 +265,17 @@ check('live judgement is decided by file type / protocol (isLiveSource)',
   'liveRecovery.ts: 网络 .m3u8/.flv/.ts 或 rtsp/rtmp 流=直播，常见点播扩展/本地路径=点播');
 
 check('live/vod is decided once by playbackKind (declared vod wins over URL)',
-  liveRecoveryTs.includes('export function playbackKind(url: string, vodDeclared = false): PlaybackKind') &&
+  liveRecoveryTs.includes('export function playbackKind(url: string, vodDeclared = false, itemKind?: string | null): PlaybackKind') &&
+  liveRecoveryTs.includes('export function kindDeclaresVod(itemKind?: string | null): boolean') &&
   !liveRecoveryTs.includes('export function isLiveUrl(') &&
   playerView.includes('function isLivePlayback(url: string = activeUrl): boolean') &&
-  playerView.includes("return playbackKind(url, ctx.watch === 'vod') === 'live';") &&
+  playerView.includes("return playbackKind(url, ctx.watch === 'vod', ctx.kind) === 'live';") &&
   playerView.includes("if (isLivePlayback(activeUrl)) liveFault('直播线路已中断');") &&
   playerView.includes('if (isLivePlayback(activeUrl)) liveFault(message);') &&
   playerView.includes('if (!payload.underrun || !isLivePlayback(activeUrl) || !ready || recovering) return;') &&
   playerView.includes('const liveNow = $derived(isLivePlayback(activeUrl));') &&
   !playerView.includes('isLiveUrl') && !playerView.includes('const isLive = $derived'),
-  'PlayerView + liveRecovery：eof/error/欠载/进度行同一口径；声明点播优先于扩展名');
+  'PlayerView + liveRecovery：eof/error/欠载/进度行同一口径；声明点播优先于扩展名，上游类型只往点播拉');
 
 const clipboardTs = read('src/lib/clipboard.ts');
 check('shared clipboard helper: Clipboard API with execCommand fallback',
@@ -1709,6 +1710,29 @@ check('R71 epg channel matches playlist by identity key first',
   !homeFeed.includes('.find((c) => matchItem(c.name, items))') &&
   read('src/lib/stores/epgMatch.ts').includes('matchPlaylistById(channel.id, items) ?? matchPlaylistByName(channel.name, items)'),
   'homeFeed.ts 走 epgMatch.ts：id 精确命中优先，名字仅作兜底');
+// R73：中枢出口的 `fluxhub-kind` / catalog 的 `hint_kind` 落到界面层，开始影响播放语义。
+// 口径是**只往点播拉**：`vod` 能压过扩展名（HLS 点播的地址恒为 .m3u8，扩展名这一层永远判不出来），
+// 而 `live` 不推翻地址判断——误判方向不对称，把点播当直播会播完重播+恢复乱跳，比播完就停更烦人。
+// 判型本身抽到 watchKind.ts 在 stores-probe 里真跑；这里只钉「接线一条不丢」：
+// 订阅解析 → 列表条目 → 播放队列（逐条带 kind）→ 上下文 → 播放语义/观看记录。
+check('R73 stream kind reaches playback semantics (vod only)',
+  read('src/lib/stores/watchKind.ts').includes('export function watchKindForUrl(url: string, itemKind?: string | null)') &&
+  read('src/lib/stores/watchStore.ts').includes("export { watchKindForUrl } from './watchKind';") &&
+  read('src/lib/stores/playerContext.ts').includes('kind?: string') &&
+  read('src/lib/stores/playQueue.ts').includes('kind?: string') &&
+  read('src/lib/components/PlaylistImport.svelte').includes('watch: watchKindForUrl(item.url, item.kind),') &&
+  read('src/lib/components/PlaylistImport.svelte').includes('kind: item.kind,') &&
+  read('src/lib/components/PlaylistImport.svelte').includes('url: v.url, kind: v.kind') &&
+  playerView.includes('const nextWatch = watchKindForUrl(next.url, next.kind);') &&
+  playerView.includes('watch: nextWatch, kind: next.kind') &&
+  playerView.includes("return playbackKind(url, ctx.watch === 'vod', ctx.kind) === 'live';") &&
+  playerView.includes("return c.watch === 'vod' || kindDeclaresVod(c.kind);") &&
+  // 换台两条路都会重写上下文：在播时换台只写 startMs/watch，必须同时把 kind 换掉，
+  // 否则沿用上一个台的类型；新会话起点（openPlayer）则要显式清空，不能继承。
+  read('src/lib/stores/channelSwitch.ts').includes('ch: it.index + 1, kind: it.kind') &&
+  read('src/lib/stores/channelSwitch.ts').includes("watch: 'none', kind: item.kind") &&
+  read('src/App.svelte').includes('relay, kind: undefined'),
+  'kind 从订阅解析 → 列表 → 队列 → 上下文 → 播放语义一条不丢');
 // 时间轴重新设计 v0.3（docs/change-note-2026-12-25-0.6.92.md）：
 // ① 直播轨单频道（71 频道叠在同一轨是「太乱」首因）；② 页头/控制条各一行，快捷入口收进弹层；
 // ③ 轨道名即显隐开关；④ 焦点详情并入右栏；⑤ 时间轴满幅单屏（main.flush + .chrono flex）。
@@ -2091,7 +2115,7 @@ check('vod p1b: PlayerView is the only writer guarded by ctx.watch === vod',
   read('src/lib/stores/playerContext.ts').includes('startMs?: number') &&
   chronoRail.includes("target.track === 'vod' ? 'vod' : 'none'") &&
   read('src/lib/components/DownloadPanel.svelte').includes("watch: 'vod'") &&
-  read('src/lib/components/PlaylistImport.svelte').includes('watchKindForUrl(item.url)') &&
+  read('src/lib/components/PlaylistImport.svelte').includes('watchKindForUrl(item.url, item.kind)') &&
   read('src/lib/stores/channelSwitch.ts').includes("watch: 'none'") &&
   !read('src/lib/stores/channelSwitch.ts').includes("watch: 'vod'"),
   'X1′：起播点声明 + 5s 节流/边沿/去重/close 500ms race');

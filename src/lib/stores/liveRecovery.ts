@@ -35,12 +35,28 @@ export function lineHealthScore(entry: LineHealthEntry | undefined): number {
 export type PlaybackKind = 'live' | 'vod';
 
 /**
- * 播放语义的唯一判定入口：起播方显式声明点播（`playerContext.watch === 'vod'`）时一律按点播，
- * 否则按协议/扩展名（`isLiveSource`）。故障恢复、eof/error/欠载分支只认它，
+ * 上游声明的条目类型能否直接定成点播（v2.19 起中枢在出口带 `fluxhub-kind`，catalog 带 `hint_kind`）。
+ *
+ * 只认明确的 `'vod'`，依据是**误判方向不对称**：
+ * - 把点播当直播 → 播完立刻重播、断流恢复乱跳，用户以为播放器坏了；
+ * - 把直播当点播 → 播完就停，点一下重开，损失可见也可控。
+ *
+ * 所以 `kind` 只允许把条目**往点播拉**；`'live'` 不推翻按地址的判定——`.m3u8` 绝大多数仍是直播，
+ * 拿"上游说是 live"去压地址判断不会带来任何收益，只会多一条可能出错的路。
+ *
+ * `'epg'` 这类不可播条目在解析层就被丢了（`SourceKind::from_hint` 返回 `None`），到不了这里。
+ */
+export function kindDeclaresVod(itemKind?: string | null): boolean {
+  return itemKind === 'vod';
+}
+
+/**
+ * 播放语义的唯一判定入口：起播方显式声明点播（`playerContext.watch === 'vod'`）或上游 type
+ * 明确是 vod 时按点播，否则按协议/扩展名（`isLiveSource`）。故障恢复、eof/error/欠载分支只认它，
  * 不再按「是否 http(s)」一刀切——否则点播 m3u8 / http mp4 播完会被当成断流重播。
  */
-export function playbackKind(url: string, vodDeclared = false): PlaybackKind {
-  return !vodDeclared && isLiveSource(url) ? 'live' : 'vod';
+export function playbackKind(url: string, vodDeclared = false, itemKind?: string | null): PlaybackKind {
+  return !(vodDeclared || kindDeclaresVod(itemKind)) && isLiveSource(url) ? 'live' : 'vod';
 }
 
 /**

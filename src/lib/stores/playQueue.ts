@@ -12,6 +12,13 @@ export interface QueueItem {
   url: string;
   /** 频道号（播放列表原始序号，1 起）：遥控数字键/频道键写队列时带上，供 OSD 回显与定位。 */
   ch?: number;
+  /**
+   * 条目类型（v2.19，来自播放列表 `PlaylistItem.kind`）。
+   *
+   * 切上/下一条时播放页要用**新条目自己的**类型重新判型：不同条目可以是不同类型，
+   * 沿用旧条目的类型会让「从点播切到直播」继续按点播判定。缺省（拿不到类型）时退回归扩展名判型。
+   */
+  kind?: string;
 }
 
 export interface PlayQueue {

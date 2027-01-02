@@ -7,6 +7,8 @@
  */
 import { writable } from 'svelte/store';
 import { bridge } from '../bridge';
+// 判型逻辑抽到 `watchKind.ts`（纯函数、可在 node 里真跑断言），这里只做 re-export 保持调用点不变。
+export { watchKindForUrl } from './watchKind';
 
 export interface WatchItem {
   id: string;
@@ -74,12 +76,6 @@ export function resumeMs(item: Pick<WatchItem, 'positionMs' | 'durationMs' | 'fi
 
 /** 点播源（vodhub）条目判定不受扩展名影响；P1 起播点按目标地址判型（X1′）。 */
 export type WatchDeclare = 'vod' | 'none' | 'unknown';
-
-/** 播放列表里的点播判型（X1′）：只认常见视频扩展名 → `'vod'`，其余 `'unknown'`（判不出不猜）。 */
-const VIDEO_URL_RE = /\.(mp4|mkv|avi|mov|flv|wmv|webm|ts)(?:$|[?#])/i;
-export function watchKindForUrl(url: string): 'vod' | 'unknown' {
-  return VIDEO_URL_RE.test(String(url ?? '').trim()) ? 'vod' : 'unknown';
-}
 
 /** 拉取最近观看记录（新 → 旧）；失败保留旧值并置已加载（不伪造成功）。 */
 export async function loadWatchHistory(limit = 30): Promise<void> {

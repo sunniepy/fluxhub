@@ -965,10 +965,17 @@
       if (seq === playSeq) playSlow = true;
     }, PLAY_SLOW_MS);
     try {
-      // X1′：m3u 直播/点播混排，按扩展名判型（视频扩展名 → 'vod'，其余 'unknown' 不猜）。
+      // X1′：m3u 直播/点播混排。v2.19 起条目自带 `kind`（中枢 export 的 tvg 类型），
+      // 有类型就以它为准——HLS 点播是 `.m3u8`，扩展名永远判不出来；没类型才退回扩展名判型。
       // 只在内置形态写上下文（外置不挂播放页）；写 url 前先于 play_open，App 收到 player:opened 后浅合并保留 watch。
       if (embedded) {
-        setPlayerContext({ title: item.title, url: item.url, startMs: 0, watch: watchKindForUrl(item.url) });
+        setPlayerContext({
+          title: item.title,
+          url: item.url,
+          startMs: 0,
+          watch: watchKindForUrl(item.url, item.kind),
+          kind: item.kind,
+        });
       }
       // P0-A：点播起播前先取消在听的语音（本地作废 + 壳侧 cancel）；壳侧 play_open 也兜底。
       await cancelVoiceForPlayback();
@@ -978,8 +985,9 @@
       setLastPlayed(item.url, item.title);
       if (embedded) {
         // 当前筛选（分组 + 搜索 + 排序）后的完整结果入队；不是可见窗口。
+        // 每条带自己的 `kind`：切上/下一条要按新条目的类型重新判型。
         const list = visible;
-        const items = list.map((v) => ({ title: v.title, url: v.url }));
+        const items = list.map((v) => ({ title: v.title, url: v.url, kind: v.kind }));
         const pos = Math.max(0, list.findIndex((v) => v.index === item.index));
         setPlayQueue(items, pos);
       } else {

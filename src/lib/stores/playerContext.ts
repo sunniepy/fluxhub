@@ -34,6 +34,15 @@ export interface PlayerContext {
   startMs?: number;
   /** 观看记录声明（X1′）：缺省不猜（等同不写）；直播 `'none'`、点播 `'vod'`、判不出 `'unknown'`。 */
   watch?: WatchKind;
+  /**
+   * 起播条目的上游类型（v2.19：中枢出口的 `fluxhub-kind` / catalog 的 `hint_kind`，经内核
+   * `SourceKind` 落成 `'live'` / `'vod'` / `'book'` / `'file'`）。
+   *
+   * 只用于「这条是不是直播」的判定：`'vod'` 会把播放语义与观看记录一起拉成点播。
+   * 其余取值不改变既有按地址判定的结果——`'live'` 也不会推翻扩展名判断（见 `kindDeclaresVod`）。
+   * 起播方拿不到类型时不写，判别方式与升级前一致。
+   */
+  kind?: string;
   /* 以下为 P2 点播源（vodhub）经上下文带入的归属字段，P1b 仅透传、缺省不写（宿主落 `unknown`/null）。 */
   source?: string;
   sourceId?: string;

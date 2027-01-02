@@ -38,6 +38,7 @@
   import { setPlayerContext } from '../stores/playerContext';
   import {
     isLiveStalled,
+    kindDeclaresVod,
     playbackKind,
     LIVE_LOAD_TIMEOUT_MS,
     recoveryCandidates,
@@ -191,11 +192,11 @@
   let fullscreen = $state(false);
   /**
    * 直播判定：恢复/eof/error/欠载/进度行与通道徽标共用一个口径——起播方声明点播
-   * （`playerContext.watch === 'vod'`）时一律按点播，其余按协议/扩展名（`playbackKind`）。
-   * 直播没有时长/可定位进度，控制条进度行整行不渲染。
+   * （`playerContext.watch === 'vod'`）或上游条目类型明确是 vod 时按点播，
+   * 其余按协议/扩展名（`playbackKind`）。直播没有时长/可定位进度，控制条进度行整行不渲染。
    */
   function isLivePlayback(url: string = activeUrl): boolean {
-    return playbackKind(url, ctx.watch === 'vod') === 'live';
+    return playbackKind(url, ctx.watch === 'vod', ctx.kind) === 'live';
   }
   /** 画中画置顶小窗（壳 `player_cmd { action:'pip' }`）：状态以壳 `player:pip` 事件 / 命令回包为准。 */
   let pipOn = $state(false);
@@ -368,7 +369,11 @@
     { id: 'favorites', label: '收藏' },
     { id: 'recent', label: '最近观看' },
   ];
-  type DrawerItem = { url: string; title: string; sub?: string; startMs?: number; watch?: 'vod' | 'none' };
+  /**
+   * 抽屉条目。`kind` 是条目自己的类型（v2.19，来自播放列表 `PlaylistItem.kind`）；
+   * 抽屉里能拿到类型的只有「频道」页签（最近/收藏/本地文件都没有），拿不到就不写。
+   */
+  type DrawerItem = { url: string; title: string; sub?: string; startMs?: number; watch?: 'vod' | 'none'; kind?: string };
   const LOCAL_DIR_KEY = 'fluxhub.player.localDir';
   const DRAWER_TAB_KEY = 'fluxhub.player.drawerTab';
   function readDrawerTabPref(): DrawerTab {
@@ -965,7 +970,7 @@
   function activatePanelRow(): void {
     if (drawerTab === 'channels') {
       const it = drawerChannels[listIdx];
-      if (it) void playFromDrawer({ url: it.url, title: it.title || it.url, watch: 'none' });
+      if (it) void playFromDrawer({ url: it.url, title: it.title || it.url, watch: 'none', kind: it.kind });
     } else if (drawerTab === 'local') {
       const it = localShown[listIdx];
       if (it) void playFromDrawer(it);
@@ -1100,13 +1105,15 @@
     const ep = loadEpoch;
     watchEnd(false);
     const startMs = Math.max(0, Math.floor(item.startMs ?? 0));
-    const watchKind = item.watch ?? (watchKindForUrl(item.url) === 'vod' ? 'vod' : 'none');
+    // 条目自带类型（频道页签）时按它判型：HLS 点播的地址就是 .m3u8，扩展名判不出来。
+    // `item.watch` 仍是最高的显式声明（直播频道 `'none'`），这里只补 URL 判不出的那部分。
+    const watchKind = item.watch ?? (watchKindForUrl(item.url, item.kind) === 'vod' ? 'vod' : 'none');
     try {
       await cancelVoiceForPlayback();
       await bridge.sendCommand('player_cmd', { action: 'load', path: item.url, title: item.title });
       if (disposed || ep !== loadEpoch) return;
       activeUrl = item.url;
-      setPlayerContext({ title: item.title, url: item.url, startMs, watch: watchKind });
+      setPlayerContext({ title: item.title, url: item.url, startMs, watch: watchKind, kind: item.kind });
       watchBegin(item.url, item.title, watchKind === 'vod', startMs);
       setLastPlayed(item.url, item.title);
       pendingResumeMs = startMs;
@@ -1278,16 +1285,16 @@
     switching = true;
     resetRecovery();
     const ep = loadEpoch;
-    // #5 切集：旧条先按当前进度 ended；新条按新条目重新判型（X1′），起播位复位 0。
+    // #5 切集：旧条先按当前进度 ended；新条按**新条目自己的**类型重新判型（X1′），起播位复位 0。
     watchEnd(false);
-    const nextWatch = watchKindForUrl(next.url);
+    const nextWatch = watchKindForUrl(next.url, next.kind);
     pendingResumeMs = 0;
     try {
       await cancelVoiceForPlayback(); // P0-A：换片先取消在听的语音（壳侧同样兜底）
       await bridge.sendCommand('player_cmd', { action: 'load', path: next.url, title: next.title });
       if (disposed || ep !== loadEpoch) return;
       activeUrl = next.url;
-      setPlayerContext({ url: next.url, startMs: 0, watch: nextWatch });
+      setPlayerContext({ url: next.url, startMs: 0, watch: nextWatch, kind: next.kind });
       watchBegin(next.url, next.title, nextWatch === 'vod', 0);
       stepQueueIndex(dir);
       setLastPlayed(next.url, next.title);
@@ -1442,8 +1449,14 @@
      #0 前置守卫：起播方未显式声明 watch: 'vod' 时 #1–#7 全部跳过（不写、不发命令）。 */
 
   /** X1′：上下文此刻是否声明为点播观看——只认 `'vod'`；缺省 / `'none'` / `'unknown'` 一律不写（未知不猜）。 */
+  /**
+   * 本次播放是否进观看记录（X1′）。起播方的 `watch` 仍是最高声明：明确 `'none'` 一律不记，
+   * 不会被上游条目类型覆盖；`'vod'` 照旧记；都没明确说时才看上游类型（v2.19 `kind`）。
+   */
   function watchDeclared(): boolean {
-    return get(playerContext).watch === 'vod';
+    const c = get(playerContext);
+    if (c.watch === 'none') return false;
+    return c.watch === 'vod' || kindDeclaresVod(c.kind);
   }
 
   /** 上下文携带的归属字段（P2 vodhub 经上下文带入；P1 通常为空，由宿主落默认值）。 */
@@ -2108,8 +2121,9 @@
 
   onMount(() => {
     activeUrl = urlProp ?? ctx.url;
-    // #1 挂载首写（P0-1）：只有发起方声明 watch === 'vod' 才落库；startMs 是本次的续播起播位。
-    watchBegin(activeUrl, title, ctx.watch === 'vod', Number(ctx.startMs ?? 0));
+    // #1 挂载首写（P0-1）：起播方声明 watch === 'vod'，或上游条目类型明确是 vod 才落库；
+    // 起播方说 'none' 的最高优先（不会被类型覆盖）。startMs 是本次的续播起播位。
+    watchBegin(activeUrl, title, watchDeclared(), Number(ctx.startMs ?? 0));
     offArea = installAreaSync();
     window.addEventListener('keydown', onKey);
     // 断点/指针能力：自动隐藏只对桌面精细指针生效；窄屏抽屉改浮层并临时隐藏视频子窗。
@@ -2512,7 +2526,7 @@
                             class="md-row focus-corner"
                             class:on={it.url === activeUrl}
                             class:kb={panelZone === 'list' && listIdx === i}
-                            onclick={() => { panelZone = 'list'; drawerKeyMode = true; listIdx = i; void playFromDrawer({ url: it.url, title: it.title || it.url, watch: 'none' }); }}
+                            onclick={() => { panelZone = 'list'; drawerKeyMode = true; listIdx = i; void playFromDrawer({ url: it.url, title: it.title || it.url, watch: 'none', kind: it.kind }); }}
                             title={it.url}
                           >
                             <span class="md-num num">{it.index + 1}</span>

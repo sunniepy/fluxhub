@@ -1215,7 +1215,8 @@
     if (!player) playerReturnFocus = (document.activeElement as HTMLElement | null) ?? null;
     beforePlayer = view;
     // 上下文写 store：插槽渲染本组件时不传 props，靠 store 拿「在播什么」。
-    setPlayerContext({ title, url, onClose: closePlayer, relay });
+    // `kind` 显式清空：这是新会话的起点，绝不能沿用上一个会话残留的条目类型去判直播/点播。
+    setPlayerContext({ title, url, onClose: closePlayer, relay, kind: undefined });
     player = { title, url, component, plugin };
   }
 

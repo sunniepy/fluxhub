@@ -68,7 +68,9 @@ function displayTitle(title: string, url: string): string {
 }
 
 function queueOf(items: PlaylistItem[]): QueueItem[] {
-  return items.map((it) => ({ title: it.title, url: it.url, ch: it.index + 1 }));
+  // 逐条带 `kind`（v2.19）：播放页 step() 换台后要按新条目自己的类型重新判型，
+  // 沿用旧条目的类型会让「点播台切到直播台」继续按点播判定。
+  return items.map((it) => ({ title: it.title, url: it.url, ch: it.index + 1, kind: it.kind }));
 }
 
 /**
@@ -85,7 +87,8 @@ export function channelItem(items: PlaylistItem[], n: number): PlaylistItem | nu
 async function loadIntoPlayer(items: PlaylistItem[], item: PlaylistItem): Promise<TuneOutcome> {
   const title = displayTitle(item.title, item.url);
   // X1′：在播时换台是直播频道切换 → watch_history 不写（audio_session 照旧记录）；顺带复位续播位。
-  setPlayerContext({ startMs: 0, watch: 'none' });
+  // `kind` 必须跟着换：不写就会沿用上一个台的类型，播放页会把点播台当成直播台（或反过来）。
+  setPlayerContext({ startMs: 0, watch: 'none', kind: item.kind });
   // 队列先换、再发 load：宿主在 load 处理过程中就 emit `player:track`，而事件与 RPC 回包走同一条
   // 通道、回包未必先到。等回包再写队列，播放页就会拿旧队列（往往是上一个片的队列）算台号 →
   // 找不到新 URL → 调台横幅不弹。失败时回滚队列，不留「队列换了、人没切台」。
@@ -110,9 +113,10 @@ async function openItem(items: PlaylistItem[], item: PlaylistItem): Promise<Tune
   const embedded = get(playerMode) === 'embedded';
   const relay = get(settings).playback.relay;
   // X1′：直播频道起播 → 声明不写观看记录（PlayerView 只认 watch === 'vod'）。
+  // `kind` 照写：它只影响「这条是不是直播」的判定，不影响记不记录（`watch: 'none'` 优先级最高）。
   // 只在内置形态写上下文：外置播放不挂播放页，写 url 会让 embeddedPlayerOpen() 误判内置页已开。
   if (embedded) {
-    setPlayerContext({ title: item.title || title, url: item.url, startMs: 0, watch: 'none' });
+    setPlayerContext({ title: item.title || title, url: item.url, startMs: 0, watch: 'none', kind: item.kind });
   }
   try {
     await bridge.sendCommand('play_open', {

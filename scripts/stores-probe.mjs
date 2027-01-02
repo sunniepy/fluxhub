@@ -33,6 +33,9 @@ const { load, cleanup } = bundleTsModule(
     `export * from '${src}/lib/a11y/spatialFocus';`,
     // R71：EPG ↔ 播放列表的匹配是纯函数，能在这里真跑而不是只读源码字符串。
     `export * from '${src}/lib/stores/epgMatch';`,
+    // R73：观看记录判型（含上游类型优先）是纯函数，必须真跑。`watchStore` 本身在模块级
+    // `createBridge()` 要 `window`，node 里加载不了，所以判型抽到了 `watchKind.ts`。
+    `export * from '${src}/lib/stores/watchKind';`,
   ].join('\n'),
 );
 
@@ -684,6 +687,30 @@ try {
       M.playbackKind('https://a/ch.m3u8', false),
     ],
     ['vod', 'vod', 'live']);
+  check('R73 上游类型：明确 vod 时 HLS/无扩展名也按点播；live 不推翻地址判断',
+    [
+      M.playbackKind('https://a/movie.m3u8', false, 'vod'),
+      M.playbackKind('https://a/stream/123', false, 'vod'),
+      // 反过来不成立：上游说是直播，也不会把「扩展名判不出来」变成直播
+      M.playbackKind('https://a/ch.m3u8', false, 'live'),
+      M.playbackKind('https://a/x', false, 'live'),
+      // 没有类型信息时与升级前完全一致
+      M.playbackKind('https://a/stream/123', false, undefined),
+    ],
+    ['vod', 'vod', 'live', 'live', 'live']);
+  check('R73 类型换算只认归一后的 vod（music/other/空都不算点播）',
+    [M.kindDeclaresVod('vod'), M.kindDeclaresVod('live'), M.kindDeclaresVod('music'),
+      M.kindDeclaresVod('other'), M.kindDeclaresVod(''), M.kindDeclaresVod(undefined)],
+    [true, false, false, false, false, false]);
+  check('R73 观看记录判型：上游 vod 优先于扩展名，无类型时退回旧口径',
+    [
+      M.watchKindForUrl('https://a/movie.m3u8', 'vod'),
+      M.watchKindForUrl('https://a/stream/123', 'vod'),
+      M.watchKindForUrl('https://a/movie.m3u8'),
+      M.watchKindForUrl('https://a/movie.mp4'),
+      M.watchKindForUrl('https://a/ch.m3u8', 'live'),
+    ],
+    ['vod', 'vod', 'unknown', 'vod', 'unknown']);
 
   section('视频区上报：归一化取整、变化判据与同帧合并');
   check('矩形归一化到 0.5px（吸收亚像素抖动）',
