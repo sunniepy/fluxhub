@@ -1084,6 +1084,32 @@ try {
     // 空 id / 不在列表：不凭空造备线（宁可只用这一条，也不要切到别的台去）。
     check('空 id 只回自己', order(M.fallbackLines(blank, blank[0])), [0]);
     check('不在列表只回自己', order(M.fallbackLines(multi, line(99, 'rh:Z|g', 'Z', 'http://z'))), [99]);
+
+    // R82：播放列表视图也折成一台一行。行键仍取条目 index（该台第一条），所以
+    // `data-row` / `selectedIndex` / 虚拟滚动全部还是原来那套坐标，不引入第二套映射。
+    section('R82 视图折叠：一台一行、保持调用方给的排序、行键取首条 index');
+    const view = M.foldView(multi);
+    check('折成 2 行', view.length, 2);
+    check('行键是第一台的 0 和第二台的 2', view.map((r) => r.key), [0, 2]);
+    check('同台线路归到同一行', view[0].lines.map((l) => l.index), [0, 1, 3]);
+    check('行里的主条目就是那条线的条目本身', view[0].main, multi[0]);
+    // 折叠不能重排：按名称排序后 B 在前，折完还必须 B 在前（`foldChannels` 会按 index 重排，
+    // 所以视图折叠才单独写成 `foldView`，两件事不能互相顶替）。
+    check('保持输入顺序（不按 index 重排）', M.foldView([multi[2], multi[0], multi[1]]).map((r) => r.key), [2, 0]);
+    check('空 id 各自独立成行', M.foldView(blank).length, 3);
+    check('空列表折成空', M.foldView([]), []);
+    // 选中值可能是备线的 index：必须能收敛到该台行键，否则详情条按行键找不到人。
+    check('备线 index → 本台行键', M.rowKeyOf(view, 3), 0);
+    check('主线路 index → 自己的行键', M.rowKeyOf(view, 2), 2);
+    check('不在结果里的 index → null', M.rowKeyOf(view, 99), null);
+
+    // R82：播放队列项只有 id / url，不是 PlaylistItem，要用 fallbackFor 回查备线顺序。
+    section('R82 队列换台的备线回查：先认 url、再认 id、都不是就不造备线');
+    check('按 url 命中备线 → 它自己第一', order(M.fallbackFor(multi, { url: 'http://a/2.m3u8' })), [1, 0, 3]);
+    check('按 url 命中主线 → 主线第一', order(M.fallbackFor(multi, { url: 'http://a/1.m3u8' })), [0, 1, 3]);
+    check('只有 id → 本台主线第一', order(M.fallbackFor(multi, { id: 'rh:A|g' })), [0, 1, 3]);
+    check('url 不在列表、id 也在不认识 → 空（只试它自己）', M.fallbackFor(multi, { url: 'http://nope', id: 'rh:Z|g' }), []);
+    check('空引用 → 空', M.fallbackFor(multi, {}), []);
   }
 } catch (e) {
   boom = e;

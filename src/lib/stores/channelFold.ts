@@ -95,6 +95,24 @@ export function fallbackLines(items: PlaylistItem[], item: PlaylistItem): Playli
 }
 
 /**
+ * 按「引用」找起播尝试顺序：给播放队列项用（队列项只有 `id` / `url`，不是 `PlaylistItem`）。
+ *
+ * 查找优先级：**先按 `url` 精确命中条目**（最可靠——队列里存的就是真实线路地址），
+ * 命中后走 `fallbackLines`；没命中再按 `id` 找该台的主线路排第一。
+ * 都找不到返回空数组，调用方只管试它自己那一条，不要凭空造备线（列表可能已经换了）。
+ */
+export function fallbackFor(items: PlaylistItem[], ref: { id?: string; url?: string }): PlaylistItem[] {
+  const url = ref.url?.trim();
+  const hit = url ? items.find((it) => it.url === url) : undefined;
+  if (hit) return fallbackLines(items, hit);
+  const key = (ref.id ?? '').trim();
+  if (!key) return [];
+  const row = foldChannels(items).find((r) => r.id.trim() === key);
+  if (!row) return [];
+  return [row.main, ...row.lines.filter((line) => line.index !== row.main.index)];
+}
+
+/**
  * 条目 → 它所属频道的号。给「从 EPG 选台」「按 URL 定位在播台」这类落点用。
  *
  * 有 id 按 id 匹配；空 id 按 `index` 匹配（空 id 的条目在折叠里各自独立成行，`main` 就是它自己）。

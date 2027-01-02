@@ -83,9 +83,11 @@
     baseName,
     buildPlaylistView,
     createHighlighter,
+    foldView,
     isHiddenRecentPath,
     itemInitial,
     planFavoriteJump,
+    rowKeyOf,
     splitPath,
     splitTerms,
     SORT_LABELS,
@@ -95,6 +97,7 @@
     type PlaylistItem,
     type PlaylistSort,
   } from '../stores/playlistModel';
+  import { channelCount, channelNoOf } from '../stores/channelFold';
 
   let { onGoPlugins = () => {} }: { onGoPlugins?: () => void } = $props();
 
@@ -225,35 +228,54 @@
   const view = $derived(
     data
       ? buildPlaylistView(data.items, data.groups, group, queryApplied, sortBy, favOnly ? favUrls : null)
-      : { visible: [] as Item[], allHits: 0, groups: [] },
+      : { visible: [] as Item[], allMatches: [] as Item[], allHits: 0, groups: [] },
   );
   const visible = $derived(view.visible);
+  /**
+   * 视图行：一台一行（R82）。`visible` 仍是条目级（搜索命中、队列都按条目算），
+   * 只把**渲染与选中**折到行上；行键取主线路 `index`，所以 `data-row` / roving tabindex
+   * 仍是一套坐标，不用引入第二套映射。
+   */
+  const rowsView = $derived(foldView(visible));
   const terms = $derived(splitTerms(queryApplied));
   // 正则只按「当前搜索词」编译一次；渲染每行每个字段都复用它。
   const highlight = $derived(createHighlighter(terms));
   const groupsShown = $derived(view.groups);
-  const total = $derived(data?.count ?? 0);
+  /** 当前结果里有几台（折叠后），与条目数的区别：同台多条线路只算一台。 */
+  const rowCount = $derived(rowsView.length);
+  /** 当前结果里几条线路被折掉了（＝条目数 − 台数），有的话在页头如实说明一句。 */
+  const foldedLines = $derived(visible.length - rowsView.length);
   const selected = $derived(
-    selectedIndex === null ? null : visible.find((i) => i.index === selectedIndex) ?? null,
+    selectedIndex === null ? null : rowsView.find((r) => r.key === selectedIndex)?.main ?? null,
   );
-  const selectedPos = $derived(selected ? visible.indexOf(selected) + 1 : 0);
-  const win = $derived(visibleWindow(visible.length, scrollTop, viewportH, rowH, 6));
-  const rendered = $derived(visible.slice(win.start, win.end));
+  const selectedRow = $derived(
+    selectedIndex === null ? null : rowsView.find((r) => r.key === selectedIndex) ?? null,
+  );
+  const selectedPos = $derived(selectedRow ? rowsView.indexOf(selectedRow) + 1 : 0);
+  const win = $derived(visibleWindow(rowsView.length, scrollTop, viewportH, rowH, 6));
+  const rendered = $derived(rowsView.slice(win.start, win.end));
   /** roving tabindex 的不动点：选中行可 Tab 进入；选中行滚出虚拟窗口时用窗口首行兜底。 */
   const rowTabStop = $derived(
-    rendered.some((v) => v.index === selectedIndex) ? selectedIndex : (rendered[0]?.index ?? -1),
+    rendered.some((r) => r.key === selectedIndex) ? selectedIndex : (rendered[0]?.key ?? -1),
   );
-  const baseTotal = $derived(favOnly ? favCount : total);
+  /**
+   * 计数口径跟随视图：**按台算**（一台一行，说「命中 3/12」时 12 是台数）。
+   * 导入诊断（`data.count` / `data.total` 那些「共 N 条」）仍按条目——那是文件的真实行数。
+   */
+  const chTotal = $derived(data ? channelCount(data.items) : 0);
+  const chFav = $derived(favOnly && data ? foldView(data.items.filter((it) => favUrls.has(it.url))).length : 0);
+  const chAllHits = $derived(foldView(view.allMatches).length);
+  const baseTotal = $derived(favOnly ? chFav : chTotal);
   const hitLabel = $derived(
     queryApplied.trim()
-      ? `命中 ${visible.length}/${baseTotal}`
+      ? `命中 ${rowCount}/${baseTotal} 台`
       : group !== null
-        ? `组内 ${visible.length}`
+        ? `组内 ${rowCount} 台`
         : favOnly
-          ? `收藏 ${visible.length}`
-          : `命中 ${visible.length}/${total}`,
+          ? `收藏 ${rowCount} 台`
+          : `共 ${rowCount} 台`,
   );
-  const groupAllCount = $derived(queryApplied.trim() || favOnly ? view.allHits : total);
+  const groupAllCount = $derived(queryApplied.trim() || favOnly ? chAllHits : chTotal);
   const currentGroupName = $derived(group ?? '全部');
   const driverOff = $derived($pluginStore.some((p) => p.playDriver && !p.enabled));
   const recents = $derived($settings.playlist.recents);
@@ -303,9 +325,17 @@
       if (selectedIndex !== null) selectedIndex = null;
       return;
     }
-    if (selectedIndex !== null && visible.some((i) => i.index === selectedIndex)) return;
+    if (selectedIndex !== null) {
+      // 选中值可能是**备线**的 index（上次播的是第二条线、收藏定位命中备线）：
+      // 收敛到该台行键，否则详情条按行键找不到人，界面上等于「没选中」。
+      const k = rowKeyOf(rowsView, selectedIndex);
+      if (k !== null) {
+        if (k !== selectedIndex) selectedIndex = k;
+        return;
+      }
+    }
     if (deselected) return;
-    selectedIndex = visible[0].index;
+    selectedIndex = rowsView[0]?.key ?? null;
   });
 
   function measure(): void {
@@ -327,6 +357,7 @@
     void group;
     void sortBy;
     void visible.length;
+    void rowsView.length;
     void hasGroups;
     void $settings.appearance.textScale;
     void tick().then(measure);
@@ -360,8 +391,10 @@
             selectedIndex = target;
             void (async () => {
               await tick();
-              const pos = visible.findIndex((it) => it.index === target);
-              if (pos >= 0) await focusRow(target, pos);
+              // 命中的可能是**备线**：行键只有主线路那一个，所以先按行找键，再滚到那一行。
+              const key = rowKeyOf(rowsView, target) ?? target;
+              const pos = rowsView.findIndex((r) => r.key === key);
+              if (pos >= 0) await focusRow(key, pos);
             })();
           } else {
             selectedIndex = null;
@@ -985,10 +1018,17 @@
       setLastPlayed(item.url, item.title);
       if (embedded) {
         // 当前筛选（分组 + 搜索 + 排序）后的完整结果入队；不是可见窗口。
+        // 一台一项（R82，与遥控队列同口径）：同台多条线路只占一项，失败时按 `id` 回查备线。
         // 每条带自己的 `kind`：切上/下一条要按新条目的类型重新判型。
-        const list = visible;
-        const items = list.map((v) => ({ title: v.title, url: v.url, kind: v.kind }));
-        const pos = Math.max(0, list.findIndex((v) => v.index === item.index));
+        const list = rowsView;
+        const items = list.map((row) => ({
+          title: row.main.title,
+          url: row.main.url,
+          id: row.main.id,
+          ch: channelNoOf(data?.items ?? [], row.main) ?? undefined,
+          kind: row.main.kind,
+        }));
+        const pos = Math.max(0, list.findIndex((row) => row.lines.some((l) => l.index === item.index)));
         setPlayQueue(items, pos);
       } else {
         clearPlayQueue();
@@ -1482,18 +1522,18 @@
     const keys = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'];
     if (!keys.includes(e.key)) return;
     e.preventDefault();
-    const pos = visible.findIndex((v) => v.index === item.index);
-    if (pos < 0 || visible.length === 0) return;
+    const pos = rowsView.findIndex((r) => r.key === item.index);
+    if (pos < 0 || rowsView.length === 0) return;
     const page = Math.max(1, Math.floor(viewportH / (rowH || 1)) - 1);
     const delta =
       e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : e.key === 'PageDown' ? page : e.key === 'PageUp' ? -page : 0;
     const nextPos =
-      e.key === 'Home' ? 0 : e.key === 'End' ? visible.length - 1 : Math.max(0, Math.min(visible.length - 1, pos + delta));
-    const next = visible[nextPos];
-    if (!next || next.index === selectedIndex) return;
+      e.key === 'Home' ? 0 : e.key === 'End' ? rowsView.length - 1 : Math.max(0, Math.min(rowsView.length - 1, pos + delta));
+    const next = rowsView[nextPos];
+    if (!next || next.key === selectedIndex) return;
     deselected = false;
-    selectedIndex = next.index;
-    void focusRow(next.index, nextPos);
+    selectedIndex = next.key;
+    void focusRow(next.key, nextPos);
   }
 
   /** 滚到目标行（改 scrollTop 触发虚拟窗口重算）后把焦点落到该行。 */
@@ -2151,16 +2191,17 @@
             </div>
           {:else}
             <div class="rows-inner" style={`padding-top:${win.topPad}px;padding-bottom:${win.bottomPad}px`}>
-              {#each rendered as item, i (item.index)}
+              {#each rendered as row, i (row.key)}
+                {@const item = row.main}
                 {@const displayPos = win.start + i + 1}
                 {@const fav = favUrls.has(item.url)}
                 <div
                   class="row v-row"
-                  data-row={item.index}
-                  class:on={selectedIndex === item.index}
+                  data-row={row.key}
+                  class:on={selectedIndex === row.key}
                   role="option"
-                  aria-selected={selectedIndex === item.index}
-                  tabindex={rowTabStop === item.index ? 0 : -1}
+                  aria-selected={selectedIndex === row.key}
+                  tabindex={rowTabStop === row.key ? 0 : -1}
                   title={titleIsUrl(item) ? '' : item.title}
                   onclick={() => selectItem(item)}
                   ondblclick={(e) => onRowDblClick(e, item)}
@@ -2168,14 +2209,14 @@
                 >
                   <span class="idx">{displayPos}</span>
                   <span class="lg">
-                    {#if item.logo && !logoFailed[item.index]}
+                    {#if item.logo && !logoFailed[row.key]}
                       <img
                         src={item.logo}
                         alt=""
                         loading="lazy"
                         decoding="async"
                         onerror={() => {
-                          logoFailed[item.index] = true;
+                          logoFailed[row.key] = true;
                         }}
                       />
                     {:else}
@@ -2188,7 +2229,8 @@
                         <b class="mono-title" title={item.url}>
                           {#each highlight(item.url) as part, k (k)}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
                         </b>
-                        {#if $lastPlayed?.url === item.url}<span class="v-tag pill accent">上次</span>{/if}
+                        {#if row.lines.length > 1}<span class="chip alt" title={`同台 ${row.lines.length} 条线路：起播失败会自动换线`}>{row.lines.length} 线</span>{/if}
+                        {#if row.lines.some((l) => l.url === $lastPlayed?.url)}<span class="v-tag pill accent">上次</span>{/if}
                         {#if hasGroups && group === null}<span class="chip">{item.group}</span>{/if}
                       </span>
                     {:else}
@@ -2196,7 +2238,8 @@
                         <b title={item.title}>
                           {#each highlight(item.title) as part, k (k)}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}
                         </b>
-                        {#if $lastPlayed?.url === item.url}<span class="v-tag pill accent">上次</span>{/if}
+                        {#if row.lines.length > 1}<span class="chip alt" title={`同台 ${row.lines.length} 条线路：起播失败会自动换线`}>{row.lines.length} 线</span>{/if}
+                        {#if row.lines.some((l) => l.url === $lastPlayed?.url)}<span class="v-tag pill accent">上次</span>{/if}
                         {#if hasGroups && group === null}<span class="chip">{item.group}</span>{/if}
                       </span>
                       <span class="url" title={item.url}>
@@ -2222,12 +2265,12 @@
                     </button>
                     <button
                       class="v-btn sm ghost pbtn"
-                      class:on={selectedIndex === item.index}
+                      class:on={selectedIndex === row.key}
                       onclick={(e) => { e.stopPropagation(); void play(item); }}
                       onkeydown={onPlayBtnKey}
                       disabled={playing !== null}
                       aria-label={`播放 ${item.title || item.url}`}
-                      title={playing !== null ? '正在起播另一条，请稍候或取消' : `播放（队列 ${visible.length} 条）`}
+                      title={playing !== null ? '正在起播另一条，请稍候或取消' : `播放（队列 ${rowCount} 台）`}
                     >{#if playing === item.index}…{:else if phone}<UiIcon name="play" size={13} />{:else}播放{/if}</button>
                   </span>
                 </div>
@@ -2253,7 +2296,11 @@
                 {/if}
                 {#if $lastPlayed?.url === selected.url}<span class="v-tag pill accent">上次</span>{/if}
                 {#if hasGroups}<span class="chip">{selected.group}</span>{/if}
-                {#if selected.index + 1 !== selectedPos}<span class="orig">原始 #{selected.index + 1}</span>{/if}
+                {#if selectedRow && selectedRow.lines.length > 1}
+                  <span class="orig" title={`该台在列表里共 ${selectedRow.lines.length} 条线路，起播失败按顺序换线`}>#{selected.index + 1} 起 · {selectedRow.lines.length} 线</span>
+                {:else if selected.index + 1 !== selectedPos}
+                  <span class="orig">原始 #{selected.index + 1}</span>
+                {/if}
               </div>
               {#if !noTitle}
                 <div class="d2" title={selected.url}>
@@ -2272,7 +2319,7 @@
                 class="v-btn sm primary"
                 onclick={playSelected}
                 disabled={playing !== null}
-                title={playing !== null ? '正在起播另一条，请稍候或取消' : `播放（队列 ${visible.length} 条）`}
+                title={playing !== null ? '正在起播另一条，请稍候或取消' : `播放（队列 ${rowCount} 台）`}
               >{playing === selected.index ? '起播…' : '播放'}</button>
             </div>
           {:else}
@@ -2606,6 +2653,8 @@
     text-overflow: ellipsis; max-width: 120px;
   }
   .row.on .chip { background: var(--surface-3); color: var(--text-1); }
+  /* 同台多线路徽标（R82）：与分组键名同用 .chip，靠颜色区分「这是线路数，不是组名」。 */
+  .chip.alt { background: var(--chip-bg); color: var(--accent-weak); font-variant-numeric: tabular-nums; }
   .racts { justify-self: end; display: inline-flex; align-items: center; gap: 4px; }
   /* 收藏星标：每条频道右侧常显（已收藏实心高亮），不随 hover 出现，状态一眼可见。 */
   .fav-btn {

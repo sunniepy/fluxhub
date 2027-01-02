@@ -10,7 +10,13 @@ import { writable, get } from 'svelte/store';
 export interface QueueItem {
   title: string;
   url: string;
-  /** 频道号（播放列表原始序号，1 起）：遥控数字键/频道键写队列时带上，供 OSD 回显与定位。 */
+  /**
+   * 稳定频道键（`PlaylistItem.id`，`rh:{归一标题}|{归一分组}`）。R82 起带上：
+   * 播放页/遥控沿队列换台时，起播失败要能回到播放列表里找**同台备线**重试，
+   * 只有 `url` 时若队列存的是备线地址也能按 url 命中，但空 id 的条目与「按台重排」都靠它。
+   */
+  id?: string;
+  /** 频道号（**全表按台编号**，折叠后的，1 起）：遥控数字键/频道键写队列时带上，供 OSD 回显与定位。 */
   ch?: number;
   /**
    * 条目类型（v2.19，来自播放列表 `PlaylistItem.kind`）。

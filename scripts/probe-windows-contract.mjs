@@ -763,7 +763,7 @@ check('R12: global search spans views, playlist, favorites, EPG, VOD, history, p
       app.includes("case 'favorite':") &&
       app.includes('requestGlobalJump({ kind: \'playlist\', query: action.title, url: action.url });') &&
       playlist.includes('const plan = planFavoriteJump(data?.items ?? null, j.url, j.query);') &&
-      playlist.includes('if (pos >= 0) await focusRow(target, pos);') &&
+      playlist.includes('if (pos >= 0) await focusRow(key, pos);') &&
       app.includes('async function goSettingsGroup(groupId: string): Promise<void> {') &&
       app.includes("requestGlobalJump({ kind: 'epg', channelId: action.channelId, startMs: action.startMs })") &&
       app.includes('void runVodSearch(action.query);') &&
@@ -1741,7 +1741,8 @@ check('R73 stream kind reaches playback semantics (vod only)',
   read('src/lib/stores/playQueue.ts').includes('kind?: string') &&
   read('src/lib/components/PlaylistImport.svelte').includes('watch: watchKindForUrl(item.url, item.kind),') &&
   read('src/lib/components/PlaylistImport.svelte').includes('kind: item.kind,') &&
-  read('src/lib/components/PlaylistImport.svelte').includes('url: v.url, kind: v.kind') &&
+  read('src/lib/components/PlaylistImport.svelte').includes('url: row.main.url,') &&
+  read('src/lib/components/PlaylistImport.svelte').includes('kind: row.main.kind,') &&
   playerView.includes('const nextWatch = watchKindForUrl(next.url, next.kind);') &&
   playerView.includes('watch: nextWatch, kind: next.kind') &&
   playerView.includes("return playbackKind(url, ctx.watch === 'vod', ctx.kind) === 'live';") &&
@@ -1752,6 +1753,28 @@ check('R73 stream kind reaches playback semantics (vod only)',
   read('src/lib/stores/channelSwitch.ts').includes("watch: 'none', kind: item.kind") &&
   read('src/App.svelte').includes('relay, kind: undefined'),
   'kind 从订阅解析 → 列表 → 队列 → 上下文 → 播放语义一条不丢');
+
+// R82：播放列表视图折成一台一行（R80 只折了频道号，这一轮把渲染也折了）。
+// 关键不变式：**行键仍是条目 index**（该台在当前结果里的第一条），所以 `data-row`、
+// `selectedIndex`、roving tabindex 与虚拟滚动全是原来那套坐标，不引入第二套映射；
+// 折叠只发生在渲染层，用户选的排序（原始/名称/分组）原样保留。
+check('R82 playlist view folds to one row per channel, row key stays an item index',
+  read('src/lib/stores/playlistModel.ts').includes('export function foldView(items: PlaylistItem[]): ViewRow[]') &&
+    read('src/lib/stores/playlistModel.ts').includes('export function rowKeyOf(rows: ViewRow[], index: number): number | null') &&
+    read('src/lib/stores/playlistModel.ts').includes('allMatches: PlaylistItem[];') &&
+    read('src/lib/components/PlaylistImport.svelte').includes('const rowsView = $derived(foldView(visible));') &&
+    read('src/lib/components/PlaylistImport.svelte').includes('{#each rendered as row, i (row.key)}') &&
+    read('src/lib/components/PlaylistImport.svelte').includes('data-row={row.key}') &&
+    read('src/lib/components/PlaylistImport.svelte').includes('tabindex={rowTabStop === row.key ? 0 : -1}') &&
+    read('src/lib/components/PlaylistImport.svelte').includes('logoFailed[row.key] = true;') &&
+    // 选中值可能是备线 index（上次播的是第二条线 / 收藏命中的是备线地址）→ 收敛到台行键，
+    // 否则详情条按行键找不到人，界面上等于「没选中」。
+    read('src/lib/components/PlaylistImport.svelte').includes('const k = rowKeyOf(rowsView, selectedIndex);') &&
+    // 队列一台一项，并带 id 供换台起播失败时回查备线（R82 同时补上 stepChannel 的在播分支）。
+    read('src/lib/stores/channelSwitch.ts').includes('id: row.main.id,') &&
+    read('src/lib/stores/channelSwitch.ts').includes('const lines = fallbackFor(items, target);'),
+  '视图一行一台（行键=台首条 index）、选中收敛备线、队列带 id 可回查备线');
+
 // R72/R73：`SourceKind` 是两端共用的取值域，Rust `as_str()` 与前端 `PlaylistItem.kind`
 // 必须逐字相同——前端只认 `'vod'` 来把语义拉成点播，字典一漂就静默失效（没有任何报错）。
 check('R72 SourceKind values agree across Rust and TS',

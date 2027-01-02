@@ -22,7 +22,7 @@ import { playerContext, setPlayerContext } from './playerContext';
 import { playerMode } from './playerMode';
 import { settings } from './settingsStore';
 import { baseName, type PlaylistItem } from './playlistModel';
-import { channelByNo, channelCount, channelNoOf, fallbackLines, foldChannels } from './channelFold';
+import { channelByNo, channelCount, channelNoOf, fallbackFor, fallbackLines, foldChannels } from './channelFold';
 
 export type TuneOutcome =
   | {
@@ -84,9 +84,11 @@ function queueOf(items: PlaylistItem[]): QueueItem[] {
   // 一台一项（R80）：同一频道的多条线路只占一个号，队列项带主线路地址。
   // 逐条带 `kind`（v2.19）：播放页 step() 换台后要按新条目自己的类型重新判型，
   // 沿用旧条目的类型会让「点播台切到直播台」继续按点播判定。
+  // 带 `id`（R82）：队列换台起播失败时按它回查同台备线重试。
   return foldChannels(items).map((row) => ({
     title: row.main.title,
     url: row.main.url,
+    id: row.main.id,
     ch: row.no,
     kind: row.main.kind,
   }));
@@ -214,7 +216,8 @@ export async function switchToChannel(n: number): Promise<TuneOutcome> {
 /**
  * 上一个 / 下一个频道（遥控媒体键与频道键共用）。
  *
- * - 在播且有队列：沿当前队列步进（首尾循环，遥控换台习惯）；
+ * - 在播且有队列：沿当前队列步进（首尾循环，遥控换台习惯）；起播失败按同台备线重试（R82，
+ *   复用 R81 的选路口径——队列项带 `id` 之后才查得到备线）；
  * - 未在播：以 `lastPlayed` 定位当前频道，沿整张播放列表步进；没有在播记录时从第一台/最后一台起播。
  */
 export async function stepChannel(dir: -1 | 1): Promise<TuneOutcome> {
@@ -223,22 +226,36 @@ export async function stepChannel(dir: -1 | 1): Promise<TuneOutcome> {
   if (embeddedPlayerOpen() && q && q.items.length > 0) {
     const next = (q.index + dir + q.items.length) % q.items.length;
     const target = q.items[next];
-    const title = displayTitle(target.title, target.url);
-    try {
-      await bridge.sendCommand('player_cmd', { action: 'load', path: target.url, title: target.title || title });
-    } catch (e) {
-      return { ok: false, code: 'failed', message: errText(e), count: q.items.length };
+    // 队列项只有 id / url，不是 PlaylistItem，所以按引用回查（先 url、后 id）。
+    const lines = fallbackFor(items, target);
+    if (lines.length === 0) {
+      // 查不到（列表已换 / 空 id 条目）：只试队列里这一条，不凭空造备线。
+      const only = displayTitle(target.title, target.url);
+      try {
+        await bridge.sendCommand('player_cmd', { action: 'load', path: target.url, title: target.title || only });
+      } catch (e) {
+        return { ok: false, code: 'failed', message: errText(e), count: q.items.length, tried: 1 };
+      }
+      setLastPlayed(target.url, target.title);
+      playQueue.set({ ...q, index: next });
+      return { ok: true, how: 'load', title: only, url: target.url, ch: target.ch ?? null, count: q.items.length, tried: 1 };
     }
-    setLastPlayed(target.url, target.title);
-    playQueue.set({ ...q, index: next });
-    return {
-      ok: true,
-      how: 'load',
-      title,
-      url: target.url,
-      ch: target.ch ?? null,
-      count: q.items.length,
-    };
+    let last: TuneOutcome | null = null;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const title = displayTitle(line.title, line.url);
+      try {
+        await bridge.sendCommand('player_cmd', { action: 'load', path: line.url, title: line.title || title });
+      } catch (e) {
+        last = { ok: false, code: 'failed', message: errText(e), count: q.items.length, tried: i + 1 };
+        continue;
+      }
+      setLastPlayed(line.url, line.title);
+      // 队列仍停在这一台（一台一项），换的只是这一台的线路。
+      playQueue.set({ ...q, index: next });
+      return { ok: true, how: 'load', title, url: line.url, ch: target.ch ?? null, count: q.items.length, tried: i + 1 };
+    }
+    return last ?? { ok: false, code: 'failed', message: '没有可用线路', count: q.items.length };
   }
   if (items.length === 0) {
     return { ok: false, code: 'no-playlist', message: '尚未导入播放列表，请先在「播放列表」页导入', count: 0 };

@@ -233,7 +233,9 @@ export function sortItems(
 export interface PlaylistView {
   /** 当前分组 + 搜索 + 排序后的完整结果（播放队列与可见窗口都基于它）。 */
   visible: PlaylistItem[];
-  /** 仅按搜索词（跨分组）的命中数：侧栏「全部」与「命中 x/y」用。 */
+  /** 仅按搜索词（跨分组）的命中条目：侧栏「全部」与「命中 x/y」用。 */
+  allMatches: PlaylistItem[];
+  /** 仅按搜索词（跨分组）的命中数：等于 `allMatches.length`，保留是为了既有调用点不改。 */
   allHits: number;
   groups: GroupHit[];
 }
@@ -269,9 +271,70 @@ export function buildPlaylistView(
   const visible = sortItems(scoped, sort, groups.map((g) => g.name));
   return {
     visible,
+    allMatches,
     allHits: allMatches.length,
     groups: assembleGroupHits(items, groups, counts, hasTerms, !!favoriteUrls),
   };
+}
+
+/**
+ * 播放列表视图行：把「一条线路一行」折成「一个频道一行」后的那一行（R82）。
+ *
+ * 与 `channelFold.ChannelRow` 的区别（两者不合并，因为口径不同）：
+ * - `ChannelRow.no` 是**全表**按台编号（遥控数字键用），与筛选无关；
+ * - `ViewRow.key` 是**行键**，取该台在当前可见结果里的第一条的 `index`，用来替代原来的
+ *   `data-row={item.index}` / `selectedIndex`——行键仍然是条目 `index`，所以虚拟滚动、
+ *   收藏定位、roving tabindex 全部不用引入第二套坐标。
+ *
+ * 为什么取「当前排序下的第一条」而不是「全表 index 最小那条」：同一频道的各条线路
+ * `title` 与 `group` 相同，三种排序下它们必然彼此相邻、且同台内按 `index` 升序
+ * （`compareName` 相等时回落 `index`，`按分组` 与 `原始顺序` 亦然），所以取第一条
+ * 就等于取 index 最小的那条。这样折叠只需一次线性归并，不重排、不打乱用户选的排序。
+ */
+export interface ViewRow {
+  /** 行键 = 该台在可见结果里第一条的 `index`。 */
+  key: number;
+  /** 主线路：标题 / 分组 / logo / 地址 / 播放都取它。 */
+  main: PlaylistItem;
+  /** 该台在可见结果里的全部线路（含 main），按输入顺序（同 `index` 升序）。 */
+  lines: PlaylistItem[];
+}
+
+/**
+ * 折成视图行：**保持输入顺序**（不排序，排序是调用方的事），按 `id` 首现归并。
+ *
+ * - 空 `id` 不合并：判不出「是不是同一个台」时宁可多一行，也不要把两个台并成一个。
+ * - 复杂度 O(n)，一次遍历 + 一张 `id → 行` 的 Map。
+ */
+export function foldView(items: PlaylistItem[]): ViewRow[] {
+  const rows: ViewRow[] = [];
+  const byId = new Map<string, ViewRow>();
+  for (const item of items) {
+    const key = item.id.trim();
+    const hit = key ? byId.get(key) : undefined;
+    if (hit) {
+      hit.lines.push(item);
+      continue;
+    }
+    const row: ViewRow = { key: item.index, main: item, lines: [item] };
+    rows.push(row);
+    if (key) byId.set(key, row);
+  }
+  return rows;
+}
+
+/**
+ * 条目 `index` → 它所在行的行键。命中备线时返回该台主线路的 `index`。
+ *
+ * 什么时候需要它：`selectedIndex` / `planFavoriteJump` / `lastPlayed` 拿到的可能是
+ * **备线**的 `index`（上次播的就是第二条线、收藏的是备线地址），而行键只有主线路那一个。
+ * 找不到（不在当前结果里）返回 `null`，调用方自己决定回落，不要瞎猜一个行键。
+ */
+export function rowKeyOf(rows: ViewRow[], index: number): number | null {
+  for (const row of rows) {
+    if (row.lines.some((line) => line.index === index)) return row.key;
+  }
+  return null;
 }
 
 export interface RowWindow {
