@@ -3872,6 +3872,51 @@ mod tests {
             );
         }
 
+        // ③b 线路序列是「前缀关系」（R79）。两个出口对同一频道给几条线是**刻意不同**的：
+        // catalog 全给（条目带 status/score，消费者能自己挑），m3u 受
+        // RELAY_SUB_MAX_LINKS_PER_CHANNEL 收敛（缺省 3，且 m3u 出口不带任何诊断，只能靠顺序）。
+        // 条数可以不同，但 m3u 必须是 catalog 线路序列的前缀——否则同一份订阅走 catalog
+        // 导入和走 m3u 导入会拿到不同的主地址和不同的备线集合。
+        for e in cat_items {
+            let Some(id) = e["id"].as_str() else { continue };
+            let mut cat_lines: Vec<&str> = Vec::new();
+            if let Some(u) = e["url"].as_str() {
+                if !u.is_empty() {
+                    cat_lines.push(u);
+                }
+            }
+            for u in e["alt_urls"].as_array().into_iter().flatten() {
+                if let Some(s) = u.as_str() {
+                    cat_lines.push(s);
+                }
+            }
+            let m3u_lines: Vec<&str> = m3u_items
+                .iter()
+                .filter(|i| i.id == id)
+                .map(|i| i.url.as_str())
+                .collect();
+            // 不可播类型（epg）在 m3u 侧整条不出现，那种情况归 ② 管。
+            if m3u_lines.is_empty() {
+                continue;
+            }
+            assert!(
+                m3u_lines.len() <= cat_lines.len(),
+                "{id} 的 m3u 线路比 catalog 还多（catalog {cat_lines:?}，m3u {m3u_lines:?}）"
+            );
+            assert_eq!(
+                m3u_lines.as_slice(),
+                &cat_lines[..m3u_lines.len()],
+                "{id} 的 m3u 线路不是 catalog 线路的前缀（catalog {cat_lines:?}，m3u {m3u_lines:?}）"
+            );
+            if cat_lines.len() > m3u_lines.len() {
+                println!(
+                    "  收敛 {id}：catalog {} 条 → m3u {} 条（上限收敛，前缀保持）",
+                    cat_lines.len(),
+                    m3u_lines.len()
+                );
+            }
+        }
+
         // ④ 节目单的 <channel id> 必须是同一把键（R67），否则客户端按 id 挂不上节目。
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
