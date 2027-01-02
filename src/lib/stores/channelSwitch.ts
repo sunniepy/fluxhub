@@ -22,7 +22,7 @@ import { playerContext, setPlayerContext } from './playerContext';
 import { playerMode } from './playerMode';
 import { settings } from './settingsStore';
 import { baseName, type PlaylistItem } from './playlistModel';
-import { channelByNo, channelCount, channelNoOf, foldChannels } from './channelFold';
+import { channelByNo, channelCount, channelNoOf, fallbackLines, foldChannels } from './channelFold';
 
 export type TuneOutcome =
   | {
@@ -36,6 +36,8 @@ export type TuneOutcome =
       count: number;
       /** `load` = 内置播放页原地切台；`embedded`/`external` = 新起播（内置/外置）。 */
       how: 'load' | 'embedded' | 'external';
+      /** 试了几条线路：1 = 第一条就成功；>1 = 用了备线（R81）。OSD 可据此提示「已切备线」。 */
+      tried?: number;
     }
   | {
       ok: false;
@@ -43,6 +45,8 @@ export type TuneOutcome =
       /** 失败原因，OSD 次文案照抄即可（不猜、不改写宿主原因）。 */
       message: string;
       count: number;
+      /** 试了几条线路（全部失败时 >1 表示备线也试过了）。 */
+      tried?: number;
     };
 
 function errText(e: unknown): string {
@@ -157,9 +161,33 @@ async function openItem(items: PlaylistItem[], item: PlaylistItem): Promise<Tune
   };
 }
 
-/** 按播放状态分派：在播 → 原地切台；未在播 → 起播。 */
-async function playItem(items: PlaylistItem[], item: PlaylistItem): Promise<TuneOutcome> {
-  return embeddedPlayerOpen() ? loadIntoPlayer(items, item) : openItem(items, item);
+/**
+ * 起播：先试用户点的那条，失败再按本台其余线路依次重试（R81）。
+ *
+ * 为什么要重试：同一个台在订阅里有多条线路（Relay 缺省给 3 条），中枢按**它的**探活结果
+ * 排了序，但"中枢探活通、本机不通"完全可能——服务器能连、客户端在另一个网络里。这时
+ * 客户端手里已经有备线名单（`channelFold` 折出来的 `lines`），却没有一条路能用。
+ *
+ * 边界（写清，免得以后被当成"万能兜底"）：
+ * - 只管**起播命令失败**，不管"播着播着断了"——后者要接播放器错误事件，是另一层。
+ * - 只在**内置播放**路径重试。外置播放器只回「命令已下发」，命令成功不代表能播、
+ *   命令失败也未必是线路问题，替用户乱切更糟。
+ * - 不因为失败去改清单、改状态、改排序：失败自动切换只影响选路。
+ */
+async function playWithFallback(items: PlaylistItem[], item: PlaylistItem): Promise<TuneOutcome> {
+  const embedded = embeddedPlayerOpen();
+  const lines = fallbackLines(items, item);
+  let last: TuneOutcome | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const r = embedded ? await loadIntoPlayer(items, lines[i]) : await openItem(items, lines[i]);
+    if (r.ok) return i === 0 ? r : { ...r, tried: i + 1 };
+    // 不是线路问题（没播放列表 / 越界）就别换线重试，重试也不会好。
+    if (r.code !== 'failed') return r;
+    if (!embedded) return { ...r, tried: 1 };
+    last = r;
+  }
+  // `fallbackLines` 至少返回一条，所以循环里一定赋过 `last`。
+  return last ?? { ok: false, code: 'failed', message: '没有可用线路', count: channelCount(items) };
 }
 
 /**
@@ -180,7 +208,7 @@ export async function switchToChannel(n: number): Promise<TuneOutcome> {
       count: total,
     };
   }
-  return playItem(items, item);
+  return playWithFallback(items, item);
 }
 
 /**
@@ -221,5 +249,5 @@ export async function stepChannel(dir: -1 | 1): Promise<TuneOutcome> {
   // 在播的可能是某台的备份线路，所以按「本行任意一条线路命中」定位，而不是只比主地址。
   const at = cur ? rows.findIndex((row) => row.lines.some((line) => line.url === cur)) : -1;
   const next = at < 0 ? (dir > 0 ? 0 : rows.length - 1) : (at + dir + rows.length) % rows.length;
-  return playItem(items, rows[next].main);
+  return playWithFallback(items, rows[next].main);
 }

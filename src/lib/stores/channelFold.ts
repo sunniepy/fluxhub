@@ -78,6 +78,23 @@ export function channelByNo(items: PlaylistItem[], n: number): ChannelRow | null
 }
 
 /**
+ * 起播尝试顺序：**用户点的那条排第一，其余同台线路按 `index` 顺序跟在后面**。
+ *
+ * 用途（R81）：起播命令失败时换下一条线路重试。这里只决定"试的顺序"，不改清单、
+ * 不改任何条目状态——"失败自动切换只影响选路，不影响清单"。
+ *
+ * 空 id 或该条目不在任何台里（理论上不会）→ 只返回它自己，不凭空造备线。
+ */
+export function fallbackLines(items: PlaylistItem[], item: PlaylistItem): PlaylistItem[] {
+  const key = item.id.trim();
+  if (!key) return [item];
+  const row = foldChannels(items).find((r) => r.id.trim() === key);
+  if (!row) return [item];
+  const first = row.lines.find((line) => line.index === item.index) ?? row.main;
+  return [first, ...row.lines.filter((line) => line.index !== first.index)];
+}
+
+/**
  * 条目 → 它所属频道的号。给「从 EPG 选台」「按 URL 定位在播台」这类落点用。
  *
  * 有 id 按 id 匹配；空 id 按 `index` 匹配（空 id 的条目在折叠里各自独立成行，`main` 就是它自己）。

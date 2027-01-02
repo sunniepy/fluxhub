@@ -1074,6 +1074,16 @@ try {
     // 空列表不抛、不给行。
     check('空列表折叠为空', M.foldChannels([]), []);
     check('空列表取号返回 null', M.channelByNo([], 1), null);
+
+    // R81：起播失败换下一条时「先试哪条」。用户点的那条排第一，其余同台线路按 index 跟后。
+    section('R81 起播重试顺序：点哪条先试哪条，其余同台线路按序跟上');
+    const order = (arr) => arr.map((l) => l.index);
+    check('点主线路 → 备线按序跟上', order(M.fallbackLines(multi, multi[0])), [0, 1, 3]);
+    check('点第 2 条 → 它自己第一', order(M.fallbackLines(multi, multi[1])), [1, 0, 3]);
+    check('点第 3 条（index=2 属另一台）→ 只回本台', order(M.fallbackLines(multi, multi[2])), [2]);
+    // 空 id / 不在列表：不凭空造备线（宁可只用这一条，也不要切到别的台去）。
+    check('空 id 只回自己', order(M.fallbackLines(blank, blank[0])), [0]);
+    check('不在列表只回自己', order(M.fallbackLines(multi, line(99, 'rh:Z|g', 'Z', 'http://z'))), [99]);
   }
 } catch (e) {
   boom = e;
