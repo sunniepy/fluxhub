@@ -4187,6 +4187,19 @@ mod tests {
                 "报为下线的地址 {u} 其实还在清单里"
             );
         }
+        // 撤法的两种形态要能分辨：整组下线（频道没了）会 `deleted ≥ 1`；
+        // 只是线路缩水（频道还在、少一条线）必须 `deleted = 0`。
+        // 混成一谈的后果很具体：界面把「这台撤了一条备线」说成「这台没了」，
+        // 用户会去收藏里删掉一台其实还在播的频道。
+        if let Ok(want) = std::env::var("FLUXHUB_E2E_EXPECT_DELETED") {
+            if let Ok(n) = want.trim().parse::<usize>() {
+                assert_eq!(
+                    rep.deleted, n,
+                    "整组下线数不符（期望 {n}，实际 {}；缩线应不产生 deleted）",
+                    rep.deleted
+                );
+            }
+        }
         println!(
             "R89 阶段二：rev {} → {}，线路 {} → {} 条，下线 {} 条（deleted={} upserted={}）：{:?}",
             before_rev,
