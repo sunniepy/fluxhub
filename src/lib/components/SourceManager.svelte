@@ -1123,6 +1123,28 @@
               中枢结论 {$sourceReport.relayHinted} 条 · 其中判坏 {$sourceReport.relayBad} 条{#if $sourceReport.relayBeatsHint > 0}；{$sourceReport.relayBeatsHint} 条本机实测可用，以本机为准{/if}
             </span>
           {/if}
+          <!-- R85：目录同步的口径要说清「这次是整包还是增量、改了哪几项」。
+               增量变成默认路径后，用户看到「频道数没变」时有权知道是「确实没变」，
+               还是「中枢说变了但明细不可知」（`catalogFields` 为空且 upserted>0 就是后者）。 -->
+          {#if ($sourceReport.catalogLines ?? 0) > 0}
+            <span class="meta">
+              中枢目录{#if ($sourceReport.catalogRev ?? 0) > 0} v{$sourceReport.catalogRev}{/if}
+              · 本地快照 {$sourceReport.catalogLines} 条线路 ·
+              {#if ($sourceReport.catalogDelta ?? 0) > 0}
+                本次增量{$sourceReport.catalogReplaced ? '（整包替换）' : ''}：
+                改 {$sourceReport.catalogUpserted} 条 / 删 {$sourceReport.catalogDeleted} 条
+                {#if $sourceReport.catalogFields}
+                  · 变动明细 {$sourceReport.catalogFields}
+                {:else if ($sourceReport.catalogUpserted ?? 0) > 0}
+                  · 变动明细不可知（中枢说改了，但没给字段）
+                {:else}
+                  · 中枢无变更
+                {/if}
+              {:else}
+                本次全量拉取
+              {/if}
+            </span>
+          {/if}
         </details>
       </div>
       {#if $sourceReport.sources.some((s) => !s.ok)}

@@ -3811,6 +3811,40 @@ pub fn source_snapshot_read() -> Result<String, String> {
     std::fs::read_to_string(source_snapshot_path()).map_err(|e| format!("读取快照失败：{e}"))
 }
 
+/// Relay 目录增量快照（R85）的落点：与「好快照」同目录、跟随 `data_dir`，不新造状态目录。
+///
+/// 为什么不塞进 `plugin_config`：那份配置有 32 KiB 上限（`CONFIG_MAX_BYTES`），
+/// 800 频道的快照就有几十 KB，塞进去会让刷新后的配置保存直接失败。
+fn source_catalog_memo_path() -> std::path::PathBuf {
+    crate::kernel::storage::data_dir()
+        .join("snapshots")
+        .join("source-catalog.memo.json")
+}
+
+/// 读增量快照。**缺文件、坏文件一律当「没有快照」**：它是加速器，
+/// 绝不能因为一份可丢弃的缓存读不出来，就让整次刷新失败。
+pub fn source_catalog_memo_load() -> crate::plugins::catalog_sync::CatalogSnapshot {
+    std::fs::read_to_string(source_catalog_memo_path())
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// 原子写增量快照（先写 `.tmp` 再 rename，与好快照同一套做法）。
+pub fn source_catalog_memo_save(
+    snap: &crate::plugins::catalog_sync::CatalogSnapshot,
+) -> Result<(), String> {
+    let path = source_catalog_memo_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("创建快照目录失败：{e}"))?;
+    }
+    let text = serde_json::to_string(snap).map_err(|e| format!("序列化快照失败：{e}"))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("写快照失败：{e}"))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("替换快照失败：{e}"))?;
+    Ok(())
+}
+
 /// 刷新任务「未完成」标记（master §6.2）。刷新开始写、正常结束删；进程崩溃留下，
 /// 下次启动由 `source_config_get` 回包 `pendingRefresh` 带给前端提示是否回滚。
 /// 与好快照同目录，跟随 `data_dir`，不新造状态目录。

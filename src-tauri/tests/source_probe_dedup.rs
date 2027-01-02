@@ -462,7 +462,7 @@ fn refresh_dedups_same_channel_prefers_probe_passed_line_and_caches_probe_by_hos
     let mut events: Vec<SourceEvent> = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     let rep = &outcome.report;
 
@@ -556,7 +556,7 @@ fn refresh_all_failed_emits_l2_once_and_never_publishes() {
     let mut events: Vec<SourceEvent> = Vec::new();
     let first = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     assert_eq!(first.report.failed, 1);
     assert_eq!(first.report.items, 0);
@@ -584,7 +584,7 @@ fn refresh_all_failed_emits_l2_once_and_never_publishes() {
     events.clear();
     let second = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     assert_eq!(second.report.failed, 1);
     assert!(!second.report.published);
@@ -605,7 +605,7 @@ fn refresh_all_failed_emits_l2_once_and_never_publishes() {
     let calls_before = t.calls.len();
     let third = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     assert_eq!(third.report.frozen, 1, "冻结期内直接跳过");
     assert_eq!(t.calls.len(), calls_before, "冻结源不发任何网络请求");
@@ -633,7 +633,7 @@ fn refresh_partial_failure_with_unique_channel_emits_l1_and_still_publishes() {
     let mut events: Vec<SourceEvent> = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     assert_eq!(outcome.report.failed, 1);
     assert_eq!(outcome.report.items, 1);
@@ -689,7 +689,7 @@ fn refresh_partial_failure_without_unique_channel_is_silent() {
     let mut events: Vec<SourceEvent> = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     assert_eq!(outcome.report.failed, 1);
     assert_eq!(outcome.report.items, 2, "两源同频道各留一条（keepMaxV4=3）");
@@ -754,7 +754,7 @@ fn refresh_respects_v4_and_v6_quotas_per_channel() {
     let mut events = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     assert_eq!(outcome.report.items, 4, "v4 留 3 + v6 留 1");
     let m3u_out = outcome.m3u.unwrap_or_default();
@@ -779,7 +779,7 @@ fn refresh_selected_urls_become_sources_with_dedup_and_txt_kind() {
     let mut events = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, Some(&picked), &mut emit)
+        refresh(&mut t, &mut cfg, Some(&picked), &mut Default::default(), &mut emit)
     };
     // 两条非空 URL 归一后不同（尾斜杠不去），但仅有一条能 200 → 另一条 404 记失败
     assert_eq!(cfg.sources.len(), 2);
@@ -823,7 +823,7 @@ fn refresh_honors_channel_edits_rename_hide_pin() {
     let mut events = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     assert_eq!(outcome.report.hidden_by_edits, 1);
     assert_eq!(outcome.report.items, 1, "被隐藏的频道不进发布");
@@ -1264,7 +1264,7 @@ fn refresh_accepts_catalog_kind_source_and_merges_lines_into_channels() {
     let mut events: Vec<SourceEvent> = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     let rep = &outcome.report;
 
@@ -1321,7 +1321,7 @@ fn refresh_publishes_kind_into_m3u_and_playlist() {
     let mut events: Vec<SourceEvent> = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     let rep = &outcome.report;
     // 三条线路进清单（epg 那条在解析层就被丢掉了，所以不是 3 条频道）。
@@ -1407,7 +1407,7 @@ fn refresh_reports_relay_hints_without_touching_liveness() {
     let mut events: Vec<SourceEvent> = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     let rep = &outcome.report;
 
@@ -1437,7 +1437,7 @@ fn m3u_source_never_invents_relay_hints() {
     let mut events: Vec<SourceEvent> = Vec::new();
     let outcome = {
         let mut emit = collect_events(&mut events);
-        refresh(&mut t, &mut cfg, None, &mut emit)
+        refresh(&mut t, &mut cfg, None, &mut Default::default(), &mut emit)
     };
     let rep = &outcome.report;
     assert_eq!(rep.relay_hinted, 0, "m3u 源不该有中枢结论：{rep:?}");

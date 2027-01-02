@@ -116,6 +116,23 @@ export interface RefreshReport {
   relayBad: number;
   /** R70：中枢判 bad、本机探活却通过的条数——大于 0 说明中枢那台的判断在本机不成立。 */
   relayBeatsHint: number;
+  /** R85：本次走了几次 Relay 目录增量（0 = 全量兜底或没配 catalog 源）。 */
+  catalogDelta: number;
+  /** R85：同步到的中枢目录版本（0 = 只有 `/sub/catalog.json` 全量，没有版本信息）。 */
+  catalogRev: number;
+  /** R85：本机目录快照的线路行数。 */
+  catalogLines: number;
+  catalogUpserted: number;
+  catalogDeleted: number;
+  /**
+   * R85：中枢给出的字段级说明，已压成一行（`rh:A|G:status; rh:B|G:title+url`）。
+   *
+   * 空串有两种含义，界面上必须分开说：**没有变更**，或**中枢说改了但明细不可知**
+   * （`fields: []`）。把后者显示成「无变化」等于替中枢撒谎。
+   */
+  catalogFields: string;
+  /** R85：本次整包替换（首次同步 / 中枢回 `reset`）。 */
+  catalogReplaced: boolean;
   sources: SourceReportEntry[];
   elapsedMs: number;
   published: boolean;

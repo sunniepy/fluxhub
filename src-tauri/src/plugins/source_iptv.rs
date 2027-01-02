@@ -1150,6 +1150,21 @@ pub struct RefreshReport {
     /// 大于 0 就说明中枢那台机器的判断在这台机器上不成立（出口网络 / 地区不同），
     /// 此时应当信本机实测，而不是反过来把能播的台藏掉。
     pub relay_beats_hint: u32,
+    /// R85：本次走了几次 Relay 目录增量（0 = 全量兜底、或没配 catalog 源）。
+    pub catalog_delta: u32,
+    /// 同步到的中枢目录版本（0 = 没有版本信息，只走过 `/sub/catalog.json` 全量）。
+    pub catalog_rev: i64,
+    /// 本机快照里的线路行数。
+    pub catalog_lines: u32,
+    pub catalog_upserted: u32,
+    pub catalog_deleted: u32,
+    /// 中枢给的字段级说明压成一行：`rh:A|G:status; rh:B|G:title+url`。
+    ///
+    /// 空串有两种来源，界面上要分开说：**没有变更**，或**中枢说「改了但明细不可知」**
+    /// （`fields: []`，老库升级后的首变与 delete 都是这种）。
+    pub catalog_fields: String,
+    /// 本次是整包替换（首次同步 / 中枢回 `reset`）。
+    pub catalog_replaced: bool,
     pub sources: Vec<SourceReport>,
     pub elapsed_ms: u64,
     pub published: bool,
@@ -1301,6 +1316,20 @@ pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
     let Some(arr) = v.get("items").and_then(Value::as_array) else {
         return Vec::new();
     };
+    let mut out: Vec<SourceItem> = Vec::with_capacity(arr.len() * 2);
+    for e in arr {
+        out.extend(parse_catalog_entry(e));
+    }
+    out
+}
+
+/// 单个目录条目 → 若干 `SourceItem`（主地址 + 展开的 `alt_urls`，共用同一个 `id`）。
+///
+/// 抽成 `pub` 是为了让**全量**（`/sub/catalog.json` 的 `items[]`）与**增量**
+/// （`/api/v1/catalog` 的 `index[]` / `changed[]`，见 [`super::catalog_sync`]）
+/// 走同一套展开、`kind` 过滤与 `id` 回落规则。两条路各写一遍的后果很具体：
+/// 同一条线路经全量导入与经增量打补丁会拿到不同的 `id`，然后频道身份就分裂成两套。
+pub fn parse_catalog_entry(e: &Value) -> Vec<SourceItem> {
     let str_of = |e: &Value, k: &str| -> Option<String> {
         e.get(k)
             .and_then(Value::as_str)
@@ -1308,48 +1337,47 @@ pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
     };
-    let mut out: Vec<SourceItem> = Vec::with_capacity(arr.len() * 2);
-    for e in arr {
-        let Some(url) = str_of(e, "url") else { continue };
-        // v2.19：中枢在 `hint_kind` 里声明流类型（live / vod / music / epg / other）。
-        // `epg` 整条跳过——它是节目单文件，不是可播条目；进清单只会变成一个点开就播 XML 的频道。
-        let kind = match e.get("hint_kind").and_then(Value::as_str) {
-            Some(h) => match SourceKind::from_hint(h) {
-                Some(k) => k,
-                None => continue,
-            },
-            None => SourceKind::Live,
-        };
-        let title = str_of(e, "title").unwrap_or_else(|| url.clone());
-        // id 缺失时与 m3u 同规则回落哈希，保证同一条线路两次解析得到同一个 id。
-        let id = str_of(e, "id").unwrap_or_else(|| format!("m3u-{:x}", fxhash(&url)));
-        let group = str_of(e, "group");
-        let logo = str_of(e, "logo");
-        out.push(SourceItem {
-            id: id.clone(),
-            kind,
-            title: title.clone(),
-            url: url.clone(),
-            group: group.clone(),
-            logo: logo.clone(),
-            need_resolve: false,
-        });
-        if let Some(alts) = e.get("alt_urls").and_then(Value::as_array) {
-            for a in alts {
-                let a = a.as_str().unwrap_or("").trim();
-                if a.is_empty() || a == url {
-                    continue;
-                }
-                out.push(SourceItem {
-                    id: id.clone(),
-                    kind,
-                    title: title.clone(),
-                    url: a.to_string(),
-                    group: group.clone(),
-                    logo: logo.clone(),
-                    need_resolve: false,
-                });
+    let Some(url) = str_of(e, "url") else {
+        return Vec::new();
+    };
+    // v2.19：中枢在 `hint_kind` 里声明流类型（live / vod / music / epg / other）。
+    // `epg` 整条跳过——它是节目单文件，不是可播条目；进清单只会变成一个点开就播 XML 的频道。
+    let kind = match e.get("hint_kind").and_then(Value::as_str) {
+        Some(h) => match SourceKind::from_hint(h) {
+            Some(k) => k,
+            None => return Vec::new(),
+        },
+        None => SourceKind::Live,
+    };
+    let title = str_of(e, "title").unwrap_or_else(|| url.clone());
+    // id 缺失时与 m3u 同规则回落哈希，保证同一条线路两次解析得到同一个 id。
+    let id = str_of(e, "id").unwrap_or_else(|| format!("m3u-{:x}", fxhash(&url)));
+    let group = str_of(e, "group");
+    let logo = str_of(e, "logo");
+    let mut out = vec![SourceItem {
+        id: id.clone(),
+        kind,
+        title: title.clone(),
+        url: url.clone(),
+        group: group.clone(),
+        logo: logo.clone(),
+        need_resolve: false,
+    }];
+    if let Some(alts) = e.get("alt_urls").and_then(Value::as_array) {
+        for a in alts {
+            let a = a.as_str().unwrap_or("").trim();
+            if a.is_empty() || a == url {
+                continue;
             }
+            out.push(SourceItem {
+                id: id.clone(),
+                kind,
+                title: title.clone(),
+                url: a.to_string(),
+                group: group.clone(),
+                logo: logo.clone(),
+                need_resolve: false,
+            });
         }
     }
     out
@@ -1412,15 +1440,27 @@ fn parse_items_by_kind(kind: &str, text: &str) -> Vec<SourceItem> {
 
 /// 抓取表达式：普通源直接拉；subscribe_json 展开子源（深度 1）。
 ///
-/// 第三个返回值是中枢对线路的探活结论（只有 `catalog` 源有，其余为空）——
-/// 与解析用同一份响应文本，不额外发一次请求。
+/// 一次抓取的产物。
+///
+/// 把响应文本带出来（R85），是为了让 refresh 里的「头行 EPG 提示」与「有没有 EPG 头」
+/// 判断复用**这一份**响应。旧实现每源拉完后又在 `refresh` 里对同一 URL 再 fetch 一次，
+/// 一次刷新等于整包拉两遍——对 catalog 源尤其亏，那是最贵的一条。
+struct Fetched {
+    items: Vec<SourceItem>,
+    latency_ms: u64,
+    /// 中枢对线路的探活结论（只有 `catalog` 源有，其余为空）。
+    hints: HashMap<String, u8>,
+    /// 响应文本（subscribe_json 时为包装 JSON，其 EPG 头无意义，调用方按 kind 判断）。
+    text: String,
+}
+
 #[allow(clippy::type_complexity)]
 fn fetch_items(
     transport: &mut dyn SourceTransport,
     url: &str,
     kind: &str,
     cfg: &SourceConfig,
-) -> Result<(Vec<SourceItem>, u64, HashMap<String, u8>), (String, String)> {
+) -> Result<Fetched, (String, String)> {
     let started = Instant::now();
     let text = fetch_text(transport, url, &cfg.limits.user_agent)?;
     if text.len() > cfg.limits.max_bytes_per_source {
@@ -1446,7 +1486,12 @@ fn fetch_items(
                 }
             }
         }
-        return Ok((all, started.elapsed().as_millis() as u64, HashMap::new()));
+        return Ok(Fetched {
+            items: all,
+            latency_ms: started.elapsed().as_millis() as u64,
+            hints: HashMap::new(),
+            text,
+        });
     }
     let items = parse_items_by_kind(kind, &text);
     // 只有 catalog 源带线路级结论；m3u / txt 出口没有这个信息，不伪造。
@@ -1455,7 +1500,73 @@ fn fetch_items(
     } else {
         HashMap::new()
     };
-    Ok((items, started.elapsed().as_millis() as u64, hints))
+    Ok(Fetched {
+        items,
+        latency_ms: started.elapsed().as_millis() as u64,
+        hints,
+        text,
+    })
+}
+
+/// Relay 目录同步（R85）：v1 优先，全量兜底。
+///
+/// 首次（无快照 / 换了源）用 `since=0` 请中枢回整包——**这样全量也带 `rev`**，
+/// 下一次才有增量可打。这与「只吃 `/sub/catalog.json` 的 `{items:[]}`」的旧路径
+/// 拿到的东西一样多，只是多了一个版本号。
+///
+/// 回退路径（老中枢没有 v1、或 v1 请求失败）会把快照清掉、`rev` 归零：宁可下次重新打底，
+/// 也不留一份「版本号说有、内容对不上」的快照。
+fn sync_catalog(
+    transport: &mut dyn SourceTransport,
+    cfg: &mut SourceConfig,
+    src: &SourceEntry,
+    memo: &mut super::catalog_sync::CatalogSnapshot,
+) -> Result<(Fetched, Option<super::catalog_sync::PatchReport>), (String, String)> {
+    use super::catalog_sync as cs;
+    if let Some(base) = cs::base_url(&src.url) {
+        // 源没换过才认旧 rev；换了中枢/换了 key，旧版本号对不上对面的日志。
+        let same = memo.base == base;
+        let since = if same { memo.rev } else { 0 };
+        if let Some(url) = cs::delta_url(&src.url, since) {
+            if let Ok(text) = fetch_text(transport, &url, &cfg.limits.user_agent) {
+                if text.len() <= cfg.limits.max_bytes_per_source {
+                    if let Some(d) = cs::parse_delta(&text) {
+                        // `since=0` 必须回整包。若对面回了增量，说明合约不成立，
+                        // 不拿半截结果去覆盖快照，直接走全量兜底。
+                        if since > 0 || d.full {
+                            let rep = cs::patch(memo, &d);
+                            if d.rev > 0 {
+                                memo.rev = d.rev;
+                            }
+                            memo.base = base;
+                            let f = Fetched {
+                                items: cs::items(memo),
+                                // 增量的耗时与「拉整包」不可比，不写进 latency 口径。
+                                latency_ms: 0,
+                                hints: cs::hints(memo),
+                                // v1 响应没有 m3u 头，EPG 计数不应把它当成一份 m3u。
+                                text: String::new(),
+                            };
+                            return Ok((f, Some(rep)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let f = fetch_items(transport, &src.url, &src.kind, cfg)?;
+    *memo = Default::default();
+    Ok((f, None))
+}
+
+/// 把字段级说明压成一行（给 refresh 报告与诊断日志用）：`rh:A|G:status; rh:B|G:title+url`。
+fn flatten_field_notes(notes: &[super::catalog_sync::FieldNote]) -> String {
+    notes
+        .iter()
+        .filter(|n| !n.fields.is_empty())
+        .map(|n| format!("{}:{}", n.id, n.fields.join("+")))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn health_find<'a>(cfg: &'a SourceConfig, url: &str) -> Option<&'a HealthEntry> {
@@ -1476,10 +1587,16 @@ fn health_ensure<'a>(cfg: &'a mut SourceConfig, url: &str) -> &'a mut HealthEntr
 }
 
 /// 刷新（master §3.1/§9.2/§6.5）。`selected_urls` 给出时先更新 `cfg.sources`。
+///
+/// `memo` 是 Relay 目录增量用的快照（R85）。**它是 in/out 参数，故意不挂在 `SourceConfig` 上**：
+/// 配置有 32 KiB 序列化上限（`CONFIG_MAX_BYTES`），一份 800 频道的快照就是几十 KB，
+/// 塞进去会让「刷新完保存配置」失败——症状是刷一次丢一次设置，最难查的那种。
+/// 持久化交给壳侧（`host_api` 的 `source_catalog_memo_*`），本层只做纯逻辑。
 pub fn refresh(
     transport: &mut dyn SourceTransport,
     cfg: &mut SourceConfig,
     selected_urls: Option<&[String]>,
+    memo: &mut crate::plugins::catalog_sync::CatalogSnapshot,
     emit: &mut dyn FnMut(&SourceEvent),
 ) -> RefreshOutcome {
     let started = Instant::now();
@@ -1565,12 +1682,38 @@ pub fn refresh(
             }
         }
         attempted += 1;
-        match fetch_items(transport, &src.url, &src.kind, cfg) {
-            Ok((items, latency_ms, hints)) => {
+        // R85：catalog 源优先走 v1（首次 `since=0` 拿全量 + rev，之后拿增量），
+        // 认不出协议或请求失败就退回老的 `/sub/catalog.json` 全量——增量是加速器，不是新故障点。
+        let (fetched, delta_rep) = if src.kind == "catalog" {
+            match sync_catalog(transport, cfg, src, memo) {
+                Ok((f, rep)) => (Ok(f), rep),
+                Err(e) => (Err(e), None),
+            }
+        } else {
+            (fetch_items(transport, &src.url, &src.kind, cfg), None)
+        };
+        if let Some(rep) = &delta_rep {
+            report.catalog_delta += 1;
+            report.catalog_rev = memo.rev;
+            report.catalog_lines = rep.lines as u32;
+            report.catalog_upserted = rep.upserted as u32;
+            report.catalog_deleted = rep.deleted as u32;
+            report.catalog_fields = flatten_field_notes(&rep.fields);
+            report.catalog_replaced = rep.replaced;
+        }
+        match fetched {
+            Ok(f) => {
+                let Fetched {
+                    items,
+                    latency_ms,
+                    hints,
+                    text,
+                } = f;
                 let count = items.len() as u32;
-                // 头行 EPG 提示（简单计数）
-                if let Ok(t) = fetch_text(transport, &src.url, &cfg.limits.user_agent) {
-                    matched_epg += extract_epg_hints(&t).len() as u32;
+                // 头行 EPG 提示（简单计数）：用同一份响应，不再为它二次拉取。
+                // subscribe_json 的包装 JSON 里没有 m3u 头，跳过（旧实现会拉两遍仍得 0）。
+                if src.kind != "subscribe_json" {
+                    matched_epg += extract_epg_hints(&text).len() as u32;
                 }
                 let mut seen_pairs: HashSet<(String, String)> = HashSet::new();
                 for it in items {
@@ -2017,4 +2160,148 @@ pub fn validate_and_serialize(cfg: &SourceConfig) -> Result<(String, usize), Str
         ));
     }
     Ok((text, bytes))
+}
+
+#[cfg(test)]
+mod catalog_sync_tests {
+    //! R85：`sync_catalog` 的接线行为——全量打底一次、之后走增量、换源重新打底。
+    //!
+    //! 这里测的是**接线**，协议解析本身由 `catalog_sync` 的 15 条单测覆盖。
+    //! 分开测的理由：解析对了但没接上，等于白解析。
+
+    use super::*;
+    use crate::seam::source::{HttpRequest, HttpResponse, SourceTransport, TransportError};
+
+    struct Stub {
+        replies: Vec<(String, String)>,
+        seen: Vec<String>,
+    }
+
+    impl SourceTransport for Stub {
+        fn fetch(&mut self, req: &HttpRequest) -> Result<HttpResponse, TransportError> {
+            self.seen.push(req.url.clone());
+            for (u, b) in &self.replies {
+                if req.url == *u {
+                    return Ok(HttpResponse::ok(b.clone()));
+                }
+            }
+            Err(TransportError::Http(404))
+        }
+    }
+
+    fn cfg_with(url: &str) -> SourceConfig {
+        let mut cfg = SourceConfig::default();
+        cfg.allow_private = true;
+        cfg.sources.push(SourceEntry {
+            id: "s1".into(),
+            url: url.into(),
+            kind: "catalog".into(),
+            priority: 0,
+            enabled: true,
+            whitelist: false,
+        });
+        cfg
+    }
+
+    fn full(rev: i64) -> String {
+        format!(
+            r#"{{"protocol":"relay.catalog.v1","rev":{rev},"full":true,"count":2,
+                "index":[{{"id":"rh:A|G","title":"A","group":"G","url":"u1","alt_urls":["u2"],"hint_kind":"live","status":"ok"}},
+                         {{"id":"rh:B|G","title":"B","group":"G","url":"u3","hint_kind":"vod","status":"bad"}}],
+                "changes":[]}}"#
+        )
+    }
+
+    fn up_to_date(rev: i64) -> String {
+        format!(
+            r#"{{"protocol":"relay.catalog.v1","rev":{rev},"full":false,"since":{rev},
+                "up_to_date":true,"count":0,"changed":[],"deleted":[],"changes":[]}}"#
+        )
+    }
+
+    #[test]
+    fn first_call_takes_full_then_next_call_takes_delta() {
+        let url = "http://h:1/sub/catalog.json?key=k";
+        let mut cfg = cfg_with(url);
+        let src = cfg.sources[0].clone();
+        let mut stub = Stub {
+            replies: vec![
+                (
+                    "http://h:1/api/v1/catalog?key=k&since=0".to_string(),
+                    full(5),
+                ),
+                (
+                    "http://h:1/api/v1/catalog?key=k&since=5".to_string(),
+                    up_to_date(5),
+                ),
+            ],
+            seen: Vec::new(),
+        };
+        let mut memo = crate::plugins::catalog_sync::CatalogSnapshot::default();
+
+        // 第一次：没有快照 → since=0 → 整包（带 rev），3 条线路（A 主 + A 备 + B）。
+        let (f, rep) = sync_catalog(&mut stub, &mut cfg, &src, &mut memo).expect("首次同步不该失败");
+        assert_eq!(stub.seen[0], "http://h:1/api/v1/catalog?key=k&since=0");
+        assert_eq!(f.items.len(), 3, "alt_urls 要展开成线路");
+        assert_eq!(memo.rev, 5);
+        assert_eq!(memo.base, "http://h:1/api/v1/catalog?key=k");
+        assert!(rep.expect("首次应带报告").replaced);
+        // 中枢结论要落到 hints 上（A 是 ok、B 是 bad）。
+        assert_eq!(f.hints.get("rh:A|G"), Some(&0));
+        assert_eq!(f.hints.get("rh:B|G"), Some(&2));
+
+        // 第二次：有快照 → since=5 → up_to_date，清单**不得缩水**。
+        let (f2, _) = sync_catalog(&mut stub, &mut cfg, &src, &mut memo).expect("增量同步不该失败");
+        assert_eq!(stub.seen[1], "http://h:1/api/v1/catalog?key=k&since=5");
+        assert_eq!(f2.items.len(), 3, "up_to_date 不得清空清单");
+        assert_eq!(memo.rev, 5);
+    }
+
+    #[test]
+    fn a_different_base_restarts_from_zero() {
+        let mut cfg = cfg_with("http://h:1/sub/catalog.json?key=k");
+        let src = cfg.sources[0].clone();
+        let mut memo = crate::plugins::catalog_sync::CatalogSnapshot {
+            rev: 9,
+            base: "http://other:2/api/v1/catalog?key=old".to_string(),
+            lines: Vec::new(),
+        };
+        let mut stub = Stub {
+            replies: vec![(
+                "http://h:1/api/v1/catalog?key=k&since=0".to_string(),
+                full(3),
+            )],
+            seen: Vec::new(),
+        };
+        sync_catalog(&mut stub, &mut cfg, &src, &mut memo).expect("换源后应重新打底");
+        assert_eq!(
+            stub.seen[0], "http://h:1/api/v1/catalog?key=k&since=0",
+            "换了中枢/换了 key 还拿旧 rev 去问，会得到一个错的版本号或 reset"
+        );
+        assert_eq!(memo.rev, 3);
+    }
+
+    #[test]
+    fn unknown_protocol_falls_back_to_plain_catalog() {
+        // 老中枢没有 v1：`/api/v1/catalog` 回 404 → 回退 `/sub/catalog.json` 全量，
+        // 且快照必须清掉（不留「版本号说有、内容对不上」）。
+        let url = "http://h:1/sub/catalog.json?key=k";
+        let mut cfg = cfg_with(url);
+        let src = cfg.sources[0].clone();
+        let mut memo = crate::plugins::catalog_sync::CatalogSnapshot {
+            rev: 7,
+            base: "http://h:1/api/v1/catalog?key=k".to_string(),
+            lines: Vec::new(),
+        };
+        let plain = r#"{"items":[{"id":"rh:A|G","title":"A","group":"G","url":"u1","hint_kind":"live","status":"ok"}]}"#;
+        let mut stub = Stub {
+            replies: vec![(url.to_string(), plain.to_string())],
+            seen: Vec::new(),
+        };
+        let (f, rep) = sync_catalog(&mut stub, &mut cfg, &src, &mut memo).expect("回退全量应成功");
+        assert_eq!(f.items.len(), 1);
+        assert!(rep.is_none(), "回退路径没有增量报告");
+        assert_eq!(memo.rev, 0, "回退后版本号必须归零");
+        assert!(memo.lines.is_empty(), "回退后不得留旧快照");
+    }
 }

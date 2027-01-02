@@ -1,4 +1,5 @@
 //! 常用插件聚合（§8.2 首批：core 6 + acme 6）+ G23 Pro 具名 profile（D8）。
+pub mod catalog_sync;
 pub mod core_keyboard;
 pub mod core_list_single;
 pub mod core_m3u;

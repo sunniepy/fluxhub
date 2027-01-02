@@ -1914,10 +1914,18 @@ pub fn source_refresh<F: FnMut(&fluxhub::seam::source::SourceEvent)>(
     // master §6.2：刷新开始写「未完成」标记，进程崩溃留下，下次启动提示回滚；
     // 正常走到这里结束则清除。标记读写纯文件 I/O，失败只记日志不影响主流程。
     fluxhub::shell::host_api::source_pending_mark();
-    let outcome = source_iptv::refresh(&mut transport, &mut cfg, selected.as_deref(), &mut |ev| {
-        emit(ev)
-    });
+    // R85：增量快照是 in/out 参数（不挂配置，见 `source_iptv::refresh` 的 doc）。
+    // 读不出来就当没有 —— 那只会让这次走全量，不会少一个频道。
+    let mut memo = fluxhub::shell::host_api::source_catalog_memo_load();
+    let outcome =
+        source_iptv::refresh(&mut transport, &mut cfg, selected.as_deref(), &mut memo, &mut |ev| {
+            emit(ev)
+        });
     fluxhub::shell::host_api::source_config_store_raw(&pid, &cfg)?;
+    if let Err(e) = fluxhub::shell::host_api::source_catalog_memo_save(&memo) {
+        // 写不进去只影响下次能否走增量，不影响本次刷新的结果。
+        fluxhub::elog!("[source] 写目录增量快照失败：{e}");
+    }
     if let Some(m3u) = &outcome.m3u {
         if let Err(e) = fluxhub::shell::host_api::source_snapshot_write(m3u) {
             fluxhub::elog!("[source] 写快照失败：{e}");
@@ -3984,6 +3992,66 @@ mod tests {
                 }
             }
         }
+
+        // ⑤ 目录增量（R85）：客户端得能读懂 v1 协议，且「已是最新」时必须保住清单。
+        //
+        // 这条不经过 refresh，直接用客户端自己的 `catalog_sync` 解析器对真实中枢：
+        // 传输层的接线由 `sync_catalog` 的单元口径保证，这里守的是**协议理解**。
+        let v1_text = String::from_utf8(
+            download_bytes_with(
+                &format!("{base}/api/v1/catalog?key={key}&since=0"),
+                "FluxHub/1.0",
+                16 << 20,
+                true,
+            )
+            .expect("下载 /api/v1/catalog?since=0 失败"),
+        )
+        .expect("v1 目录不是 UTF-8");
+        let mut snap = fluxhub::plugins::catalog_sync::CatalogSnapshot::default();
+        let d0 = fluxhub::plugins::catalog_sync::parse_delta(&v1_text)
+            .expect("客户端读不出 v1 目录协议（protocol/rev/index）");
+        assert!(d0.full, "since=0 必须回整包，实际 full={}", d0.full);
+        assert!(d0.rev > 0, "整包里必须带版本号，否则下次没法要增量");
+        fluxhub::plugins::catalog_sync::patch(&mut snap, &d0);
+        let lines0 = snap.lines.len();
+        assert!(lines0 >= 1, "整包打出的快照一条线路都没有");
+        let want_max: usize = cat_items
+            .iter()
+            .map(|e| 1 + e["alt_urls"].as_array().map(|a| a.len()).unwrap_or(0))
+            .sum();
+        assert!(
+            lines0 <= want_max,
+            "快照线路数 {lines0} 超过 catalog 展开数 {want_max}"
+        );
+
+        // 再问一次「我这个 rev 有没有新的」：中枢应回 up_to_date，客户端**不得清空**清单。
+        let v1b_text = String::from_utf8(
+            download_bytes_with(
+                &format!("{base}/api/v1/catalog?key={key}&since={}", d0.rev),
+                "FluxHub/1.0",
+                16 << 20,
+                true,
+            )
+            .expect("下载增量目录失败"),
+        )
+        .expect("增量目录不是 UTF-8");
+        let d1 = fluxhub::plugins::catalog_sync::parse_delta(&v1b_text)
+            .expect("客户端读不出增量响应");
+        assert!(!d1.full, "同一版本追问却回了整包，说明 since 没被识别");
+        assert!(d1.up_to_date, "无内容变化时应回 up_to_date: {d1:?}");
+        fluxhub::plugins::catalog_sync::patch(&mut snap, &d1);
+        assert_eq!(
+            snap.lines.len(),
+            lines0,
+            "up_to_date 把清单清空了——这是最坏的一种「增量」，用户会以为频道全没了"
+        );
+        assert_eq!(snap.rev, d0.rev, "无变化时版本号不该动");
+        println!(
+            "R85 目录增量：rev={} 线路 {} 条，追问 up_to_date 后仍 {} 条（协议与快照都保住了）",
+            d0.rev,
+            lines0,
+            snap.lines.len()
+        );
 
         // 错 key 必须落到可读原因，而不是「在线 0 频道」误导用户去查网络。
         let bad = source_relay_probe(&json!({

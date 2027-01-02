@@ -1791,6 +1791,26 @@ check('R83 fallback line is visible: banner badge + failure text carry tried',
   '备线可见：上下文写 tried/total、横幅显示「备线 N/M」、全失败文案带「已试 N 条线路」');
 
 
+check('R85 catalog delta is consumed with a snapshot, not a hollow log',
+  // 协议闸：认不出 `relay.catalog.v1` 就必须回退全量，绝不能把 `{items:[]}` 读成「0 条变更」。
+  read('src-tauri/src/plugins/catalog_sync.rs').includes('pub const PROTOCOL: &str = "relay.catalog.v1";') &&
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('if v.get("protocol").and_then(Value::as_str) != Some(PROTOCOL)') &&
+    // 派生只认 `/sub/catalog.json`，其余形态返回 None 走全量（不猜）。
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('strip_suffix("/sub/catalog.json")') &&
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('parts.retain(|p| !p.starts_with("since="))') &&
+    // up_to_date 必须保住清单；reset 必须整包替换（不能当部分更新合并）。
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('} else if !d.up_to_date {') &&
+    read('src-tauri/src/plugins/catalog_sync.rs').includes('if d.full || d.reset {') &&
+    // 接线：catalog 源走 sync_catalog，且回退时把快照清掉（不留「版本号说有、内容对不上」）。
+    read('src-tauri/src/plugins/source_iptv.rs').includes('fn sync_catalog(') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('let since = if same { cfg.catalog.rev } else { 0 };') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('cfg.catalog = Default::default();') &&
+    // 口径出到报告与界面：字段明细为空时要说「不可知」，不能说成「无变化」。
+    read('src/lib/stores/sourceModel.ts').includes('catalogFields: string;') &&
+    read('src/lib/components/SourceManager.svelte').includes('变动明细不可知（中枢说改了，但没给字段）'),
+  'R85 目录增量：协议闸 + URL 派生 + up_to_date 保清单 + reset 整包 + 回退清快照 + 界面说清「不可知」');
+
+
 // R72/R73：`SourceKind` 是两端共用的取值域，Rust `as_str()` 与前端 `PlaylistItem.kind`
 // 必须逐字相同——前端只认 `'vod'` 来把语义拉成点播，字典一漂就静默失效（没有任何报错）。
 check('R72 SourceKind values agree across Rust and TS',
