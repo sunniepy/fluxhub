@@ -117,6 +117,13 @@ check('R69 epg store auto-detects private feed', epgStoreTs.includes("from './so
 check('R69 relay epg entry binds stable key and widens window', epgStoreTs.includes('/sub/epg.xml?bind=1&key=') && epgStoreTs.includes('&since=') && epgStoreTs.includes('&until=') && epgStoreTs.includes('export async function importRelayEpgFromUrl') && epgStoreTs.includes('86_400_000'), 'epgStore.ts（bind=1 + since/until 宽窗口）');
 check('R69 relay card exposes epg sync', sourceManager.includes('async function syncRelayEpg') && sourceManager.includes('同步节目单') && sourceManager.includes('importRelayEpgFromUrl'), 'SourceManager.svelte');
 
+// 6f. R70：中枢 catalog 的 status 只作诊断，不进排序、不定去留。
+// 它按频道给结论，同频道全部 alt_urls 是同一个值 → 当排序键永远轮不到；
+// 当 content_ok 又等于让一份可能过期的快照拥有「删频道」的权力。两个方向都被否掉后，
+// 它剩下的真价值是诊断：中枢说坏、本机探活却通过 → 那台机器的判断在这台机器上不成立。
+check('R70 relay status is diagnosis-only, never an ordering key', hostSrc.includes('pub fn parse_catalog_hints') && hostSrc.includes('relay_bad: bool') && hostSrc.includes('.filter(|l| l.relay_bad)') && !hostSrc.includes('relay_rank') && !hostSrc.includes('.then(a.relay'), 'source_iptv.rs（无 relay_rank 排序键、无 relay 参与 content_ok）');
+check('R70 relay hint counts reach report and UI', sourceModel.includes('relayHinted: number') && sourceModel.includes('relayBad: number') && sourceModel.includes('relayBeatsHint: number') && sourceManager.includes('中枢结论 {$sourceReport.relayHinted} 条') && sourceManager.includes('以本机为准'), 'sourceModel + SourceManager');
+
 // 7. 直播中断恢复：卡死判据 → 当前线路重连 → 同名备用；load 后必须有新的首帧事件。
 const playerView = read('src/lib/components/PlayerView.svelte');
 const playerRs = read('windows-shell/src/player.rs');

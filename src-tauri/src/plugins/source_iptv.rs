@@ -1141,6 +1141,15 @@ pub struct RefreshReport {
     pub dismissed: u32,
     pub hidden_by_edits: u32,
     pub per_source_only: u32,
+    /// 拿到中枢线路结论的条数（只有 catalog 源会给）。
+    pub relay_hinted: u32,
+    /// 其中中枢判为 bad 的条数——客户端仍按自己的实测决定去留，这里只作显示。
+    pub relay_bad: u32,
+    /// 中枢判 bad、本机探活却通过的条数。
+    ///
+    /// 大于 0 就说明中枢那台机器的判断在这台机器上不成立（出口网络 / 地区不同），
+    /// 此时应当信本机实测，而不是反过来把能播的台藏掉。
+    pub relay_beats_hint: u32,
     pub sources: Vec<SourceReport>,
     pub elapsed_ms: u64,
     pub published: bool,
@@ -1168,6 +1177,13 @@ struct NormLine {
     content_code: Option<String>,
     tier: LatencyTier,
     latency_ms: u64,
+    /// 中枢把这条线路所在频道判为 `bad`（0/1/2 的 2）。
+    ///
+    /// **不参与排序，也不参与去留**：中枢按频道给结论，同一频道的全部 `alt_urls` 拿到的是同一个
+    /// 值，所以它天然分不出同频道内哪条线路更好；跨源比较时又该以用户设的 `priority` 为准。
+    /// 把它塞进排序键只会变成一个永不生效的装饰。这里只留作诊断：
+    /// 中枢说坏、本机探活却通过，说明那台机器的判断在这台机器上不成立。
+    relay_bad: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1269,6 +1285,11 @@ fn fetch_text(
 ///
 /// `status` / `score` **不落 `HealthEntry`**：那是客户端按 URL 哈希维护的 0/1/2/3 状态机，
 /// 语义与中枢的 ok/pending/bad 不同，混进去会污染状态机、进而影响选路。
+///
+/// 它们走旁路（[`parse_catalog_hints`]）进 `NormLine.relay_bad`，**只做诊断、不进排序也不定去留**：
+/// 中枢按频道给结论，同频道的全部 `alt_urls` 拿到同一个值，当排序键永远轮不到它；
+/// 当 `content_ok` 用又等于让一份可能过期的快照获得删频道的权力——两者都是错的。
+/// 客户端自己的探活结论（`content_ok` / `tier` / `latency_ms`）始终说了算。
 pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
     let Ok(v) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
@@ -1321,6 +1342,52 @@ pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
     out
 }
 
+/// 中枢在 catalog 里对每条线路的探活结论，键 = `SourceItem.id`（出口稳定键）。
+///
+/// 只取 `status`，**不取 `score`**：`score` 是中枢的连续评分，客户端没有任何一处按分值排序的
+/// 语义（排序键是 content_ok / tier / latency / priority），凭空引入一个浮点权重只会让
+/// 选路变成不可解释的黑箱。`status` 则是离散的三态，能干净地映射成次序。
+///
+/// 返回 `id -> rank`，`rank` 越小越优：`ok`=0、`pending`=1、`bad`=2。**未知或无法识别的
+/// 状态不插入**——缺失即"中枢没意见"，绝不能默认成 ok（那会把没表态当成表态）。
+pub fn parse_catalog_hints(text: &str) -> HashMap<String, u8> {
+    let mut out: HashMap<String, u8> = HashMap::new();
+    let Ok(v) = serde_json::from_str::<Value>(text) else {
+        return out;
+    };
+    let Some(arr) = v.get("items").and_then(Value::as_array) else {
+        return out;
+    };
+    for e in arr {
+        let Some(url) = e.get("url").and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        if url.is_empty() {
+            continue;
+        }
+        // 与 parse_catalog_json 同规则回落 id，两处必须给出同一个键，否则 hint 挂不上线路。
+        let id = e
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("m3u-{:x}", fxhash(url)));
+        let Some(status) = e.get("status").and_then(Value::as_str) else {
+            continue;
+        };
+        let rank = match status.trim().to_ascii_lowercase().as_str() {
+            "ok" => 0u8,
+            "pending" => 1,
+            "bad" => 2,
+            // 中枢将来加了别的状态：不猜，按"没意见"处理。
+            _ => continue,
+        };
+        out.insert(id, rank);
+    }
+    out
+}
+
 fn parse_items_by_kind(kind: &str, text: &str) -> Vec<SourceItem> {
     match kind {
         "txt" => parse_txt_list(text),
@@ -1331,12 +1398,16 @@ fn parse_items_by_kind(kind: &str, text: &str) -> Vec<SourceItem> {
 }
 
 /// 抓取表达式：普通源直接拉；subscribe_json 展开子源（深度 1）。
+///
+/// 第三个返回值是中枢对线路的探活结论（只有 `catalog` 源有，其余为空）——
+/// 与解析用同一份响应文本，不额外发一次请求。
+#[allow(clippy::type_complexity)]
 fn fetch_items(
     transport: &mut dyn SourceTransport,
     url: &str,
     kind: &str,
     cfg: &SourceConfig,
-) -> Result<(Vec<SourceItem>, u64), (String, String)> {
+) -> Result<(Vec<SourceItem>, u64, HashMap<String, u8>), (String, String)> {
     let started = Instant::now();
     let text = fetch_text(transport, url, &cfg.limits.user_agent)?;
     if text.len() > cfg.limits.max_bytes_per_source {
@@ -1362,10 +1433,16 @@ fn fetch_items(
                 }
             }
         }
-        return Ok((all, started.elapsed().as_millis() as u64));
+        return Ok((all, started.elapsed().as_millis() as u64, HashMap::new()));
     }
     let items = parse_items_by_kind(kind, &text);
-    Ok((items, started.elapsed().as_millis() as u64))
+    // 只有 catalog 源带线路级结论；m3u / txt 出口没有这个信息，不伪造。
+    let hints = if kind == "catalog" {
+        parse_catalog_hints(&text)
+    } else {
+        HashMap::new()
+    };
+    Ok((items, started.elapsed().as_millis() as u64, hints))
 }
 
 fn health_find<'a>(cfg: &'a SourceConfig, url: &str) -> Option<&'a HealthEntry> {
@@ -1476,7 +1553,7 @@ pub fn refresh(
         }
         attempted += 1;
         match fetch_items(transport, &src.url, &src.kind, cfg) {
-            Ok((items, latency_ms)) => {
+            Ok((items, latency_ms, hints)) => {
                 let count = items.len() as u32;
                 // 头行 EPG 提示（简单计数）
                 if let Ok(t) = fetch_text(transport, &src.url, &cfg.limits.user_agent) {
@@ -1506,6 +1583,16 @@ pub fn refresh(
                     if !channel_map.contains_key(&key) {
                         channel_order.push(key.clone());
                     }
+                    // 中枢结论按 `it.id`（出口稳定键）挂到线路上；主线路与它的 alt_urls 共用同一个
+                    // id，于是同频道拿到的是同一个判断——这既是它的价值（一眼看出中枢认为这个台坏）
+                    // 也是它的上限（分不出同频道哪条线路更好），所以只做诊断、不进排序。
+                    let relay_bad = hints.get(&it.id).copied();
+                    if let Some(r) = relay_bad {
+                        report.relay_hinted += 1;
+                        if r >= 2 {
+                            report.relay_bad += 1;
+                        }
+                    }
                     channel_map.entry(key.clone()).or_default().push(NormLine {
                         key,
                         title,
@@ -1518,6 +1605,7 @@ pub fn refresh(
                         content_code: None,
                         tier: LatencyTier::Normal,
                         latency_ms,
+                        relay_bad: relay_bad == Some(2),
                     });
                 }
                 fetched_ok += 1;
@@ -1693,6 +1781,13 @@ pub fn refresh(
         });
     }
     report.per_source_only = per_source_only;
+    // 中枢说 bad、本机却探活通过：这里 `merged` 的线路全是 content_ok 的（上面已把探活失败的丢掉），
+    // 所以凡带 relay_bad 的都是一条「中枢判断在本机不成立」的证据。
+    report.relay_beats_hint = merged
+        .iter()
+        .flat_map(|m| m.lines.iter())
+        .filter(|l| l.relay_bad)
+        .count() as u32;
 
     // ---- Overlay 重放（§4.3）----
     emit(&SourceEvent::Progress {

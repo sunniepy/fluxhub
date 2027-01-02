@@ -110,6 +110,12 @@ export interface RefreshReport {
   dismissed: number;
   hiddenByEdits: number;
   perSourceOnly: number;
+  /** R70：拿到中枢线路结论的条数（只有 catalog 源会给）。 */
+  relayHinted: number;
+  /** R70：其中中枢判 bad 的条数。 */
+  relayBad: number;
+  /** R70：中枢判 bad、本机探活却通过的条数——大于 0 说明中枢那台的判断在本机不成立。 */
+  relayBeatsHint: number;
   sources: SourceReportEntry[];
   elapsedMs: number;
   published: boolean;

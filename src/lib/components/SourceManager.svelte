@@ -1118,6 +1118,11 @@
             单源频道 {$sourceReport.perSourceOnly} · 耗时 {$sourceReport.elapsedMs}ms ·
             {$sourceReport.published ? '已发布' : '未发布（保留上一版）'}
           </span>
+          {#if $sourceReport.relayHinted > 0}
+            <span class="meta">
+              中枢结论 {$sourceReport.relayHinted} 条 · 其中判坏 {$sourceReport.relayBad} 条{#if $sourceReport.relayBeatsHint > 0}；{$sourceReport.relayBeatsHint} 条本机实测可用，以本机为准{/if}
+            </span>
+          {/if}
         </details>
       </div>
       {#if $sourceReport.sources.some((s) => !s.ok)}

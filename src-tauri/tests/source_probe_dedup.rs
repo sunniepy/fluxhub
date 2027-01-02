@@ -1256,3 +1256,97 @@ fn refresh_accepts_catalog_kind_source_and_merges_lines_into_channels() {
     assert_eq!(c1, 2, "第一频道 = 主线路 + 备选线路共 2 条：{arr:?}");
     assert_eq!(c2, 1, "无 alt_urls 的频道只有 1 条：{arr:?}");
 }
+
+#[test]
+fn catalog_hints_map_known_status_only() {
+    let h = parse_catalog_hints(RELAY_CATALOG);
+    assert_eq!(h.len(), 2, "两个频道各一条结论：{h:?}");
+    assert_eq!(h["rh:综合演示1|演示频道"], 0, "ok → 0");
+    assert_eq!(h["rh:影视演示2|演示频道"], 2, "bad → 2");
+
+    // 只有 ok / pending / bad 三态被承认。别的状态一律当"中枢没意见"——
+    // 缺失绝不能默认成 ok，那会把"没表态"读成"表态说好"。
+    assert!(
+        parse_catalog_hints(
+            r#"{"items":[{"id":"rh:x|g","url":"http://x.example/1","status":"weird"}]}"#
+        )
+        .is_empty(),
+        "未知状态不插入"
+    );
+    assert!(
+        parse_catalog_hints(r#"{"items":[{"id":"rh:x|g","url":"http://x.example/1"}]}"#).is_empty(),
+        "缺 status 不插入"
+    );
+    assert!(
+        parse_catalog_hints(r#"{"items":[{"id":"rh:x|g","status":"bad"}]}"#).is_empty(),
+        "缺 url 的条目不成立"
+    );
+
+    // 缺 id 时的回落规则必须与 parse_catalog_json 完全一致，否则 hint 挂不到任何线路上。
+    let no_id = r#"{"items":[{"url":"http://z.example/1","status":"bad"}]}"#;
+    let items = parse_catalog_json(no_id);
+    let hints = parse_catalog_hints(no_id);
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        hints.get(&items[0].id),
+        Some(&2),
+        "回落 id 必须同键：{items:?} {hints:?}"
+    );
+}
+
+#[test]
+fn refresh_reports_relay_hints_without_touching_liveness() {
+    // R70：中枢的 status 只作诊断进报告，**不参与去留**。
+    // 探活失败的线路该丢还是丢；中枢说 bad、本机探活通过的线路必须照常保留并留痕。
+    let url = "http://relay.example/sub/catalog.json?key=k";
+    let mut t = Stub::new()
+        .ok200(url, RELAY_CATALOG)
+        .ok("http://a.example/1", 206, "#EXTM3U\n")
+        .ok("http://b.example/1", 206, "#EXTM3U\n")
+        .ok("http://a.example/2", 206, "#EXTM3U\n");
+    let mut cfg = SourceConfig::default();
+    cfg.sources = vec![SourceEntry {
+        kind: "catalog".into(),
+        ..source("s-cat", url)
+    }];
+
+    let mut events: Vec<SourceEvent> = Vec::new();
+    let outcome = {
+        let mut emit = collect_events(&mut events);
+        refresh(&mut t, &mut cfg, None, &mut emit)
+    };
+    let rep = &outcome.report;
+
+    assert_eq!(rep.relay_hinted, 3, "3 条线路都拿到了中枢结论：{rep:?}");
+    assert_eq!(rep.relay_bad, 1, "只有「影视演示2」被判坏：{rep:?}");
+    assert_eq!(
+        rep.relay_beats_hint, 1,
+        "它本机探活通过 → 中枢那台的判断在本机不成立：{rep:?}"
+    );
+    assert_eq!(
+        rep.items, 3,
+        "中枢说坏不删线路，本机实测说了算：{rep:?}"
+    );
+}
+
+#[test]
+fn m3u_source_never_invents_relay_hints() {
+    // m3u 出口没有线路级结论，不得凭空造一份出来。
+    let url = "http://plain.example/list.m3u";
+    let body = m3u(&[m3u_line("cctv1", "CCTV1", "央视", "http://p.example/1")]);
+    let mut t = Stub::new()
+        .ok200(url, &body)
+        .ok("http://p.example/1", 206, "#EXTM3U\n");
+    let mut cfg = SourceConfig::default();
+    cfg.sources = vec![source("s-m3u", url)];
+
+    let mut events: Vec<SourceEvent> = Vec::new();
+    let outcome = {
+        let mut emit = collect_events(&mut events);
+        refresh(&mut t, &mut cfg, None, &mut emit)
+    };
+    let rep = &outcome.report;
+    assert_eq!(rep.relay_hinted, 0, "m3u 源不该有中枢结论：{rep:?}");
+    assert_eq!(rep.relay_bad, 0, "{rep:?}");
+    assert_eq!(rep.relay_beats_hint, 0, "{rep:?}");
+}
