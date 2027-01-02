@@ -139,12 +139,13 @@ export function trustLabel(trust: string): string {
   return TRUST_LABEL[trust] ?? trust;
 }
 
-/** 源类型下拉（8 类输入格式）。 */
+/** 源类型下拉（9 类输入格式）。 */
 export const DISCOVERY_KINDS: Array<{ kind: string; label: string }> = [
   { kind: 'm3u', label: 'M3U 订阅' },
   { kind: 'm3u_gz', label: 'M3U.gz 订阅' },
   { kind: 'txt', label: 'TXT 列表（频道名,URL）' },
   { kind: 'subscribe_json', label: '订阅 JSON（liveSources）' },
+  { kind: 'catalog', label: '目录 JSON（items/alt_urls，Relay 中枢输出）' },
   { kind: 'tvbox', label: 'TVBox JSON' },
   { kind: 'github', label: 'GitHub 仓库/文件' },
   { kind: 'page', label: '聚合页（正则提取）' },
@@ -423,15 +424,64 @@ export type RelayProbeReply = {
   channels?: number;
   elapsedMs?: number;
   error?: string;
+  /** R65：本次探测使用的口径（m3u / catalog）。 */
+  format?: 'm3u' | 'catalog' | '';
+  /** R65：catalog 口径下的直播条目数（`hint_kind=live`）。 */
+  liveChannels?: number;
+  /** R65：catalog 口径下带备选线路的频道数（`alt_urls` 非空）。 */
+  withAltChannels?: number;
+  /** R65：catalog 口径下的状态分布（键为中枢原样状态）。 */
+  statusDist?: Record<string, number>;
+  /** R66：m3u 口径下的 `#EXTINF` 行数（线路数）。同一频道可有多行，故可能与 `channels` 不等。 */
+  lines?: number;
+  /** R66：m3u 口径下没写 tvg-id 的行数（这些行会按标题建键，故各算一个频道）。 */
+  noTvgId?: number;
 };
 
-/** R59：把 `source_relay_probe` 的回报整理成一行可读文案（在线 / 失败原因）。 */
+/**
+ * R65：只翻译已知状态，出现未登记状态**原样显示**——不假设中枢的状态枚举，
+ * 否则中枢新增一种状态就会被这里吞掉或错译。
+ */
+const CATALOG_STATUS_LABEL: Record<string, string> = {
+  ok: '正常',
+  pending: '待验',
+  bad: '异常',
+  unknown: '未标',
+};
+
+/** R65：把目录状态分布压成一行（数量降序，最多三项）。 */
+export function catalogStatusText(dist?: Record<string, number> | null): string {
+  if (!dist) return '';
+  return Object.entries(dist)
+    .filter(([, n]) => Number(n) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 3)
+    .map(([k, n]) => `${CATALOG_STATUS_LABEL[k] ?? k} ${n}`)
+    .join(' · ');
+}
+
+/** R59：把 `source_relay_probe` 的回报整理成一行可读文案（在线 / 失败原因）。R65 增加目录口径。 */
 export function relayProbeSummary(r: RelayProbeReply | null | undefined): string {
   if (!r) return '';
   if (r.online) {
     const ch = Math.max(0, Math.floor(Number(r.channels ?? 0) || 0));
     const ms = Math.max(0, Math.round(Number(r.elapsedMs ?? 0) || 0));
-    return `中枢在线 · 返回 ${ch} 个频道（${ms} ms）`;
+    if (r.format === 'catalog') {
+      const live = Math.max(0, Math.floor(Number(r.liveChannels ?? 0) || 0));
+      const alt = Math.max(0, Math.floor(Number(r.withAltChannels ?? 0) || 0));
+      const dist = catalogStatusText(r.statusDist);
+      const tail = dist ? ` · ${dist}` : '';
+      return `中枢在线 · 目录 ${ch} 条（直播 ${live} · 带备选 ${alt}）（${ms} ms）${tail}`;
+    }
+    // R66：中枢对同一频道可给多行，客户端内核按 tvg-id 合并成一个频道多线路。
+    // 只报行数会让用户以为「探测到 3 个」而导入后列表只有 1 个——两个数都报清楚。
+    const lines = Math.max(0, Math.floor(Number(r.lines ?? ch) || 0));
+    const noId = Math.max(0, Math.floor(Number(r.noTvgId ?? 0) || 0));
+    const noIdHint = noId > 0 ? ` · 其中 ${noId} 条无 tvg-id（按标题建键）` : '';
+    if (lines > ch) {
+      return `中枢在线 · 频道 ${ch} 个（同频道多线路共 ${lines} 条）（${ms} ms）${noIdHint}`;
+    }
+    return `中枢在线 · 返回 ${ch} 个频道（${ms} ms）${noIdHint}`;
   }
   const err = String(r.error ?? '').trim();
   if (err) return `探测失败：${err}`;

@@ -247,6 +247,15 @@ fn ensure_job() -> isize {
 /// 把刚拉起的子进程放进宿主 Job：宿主一死（含强杀/崩溃）随之被内核终止。
 /// `tag` 只用于日志前缀（`pet` / `local-translate`，各模块共用同一个 Job）。
 pub(crate) fn assign_to_job(child: &std::process::Child, pid: u32, tag: &str) {
+    assign_to_job_inner(child, pid, tag, true);
+}
+
+/// 安静版：高频子进程（如每一轮唤醒都起的录音 ffmpeg）成功时不记日志，失败仍告警。
+pub(crate) fn assign_to_job_quiet(child: &std::process::Child, pid: u32, tag: &str) {
+    assign_to_job_inner(child, pid, tag, false);
+}
+
+fn assign_to_job_inner(child: &std::process::Child, pid: u32, tag: &str, verbose: bool) {
     use std::os::windows::io::AsRawHandle;
     let job = ensure_job();
     if job == 0 {
@@ -267,7 +276,7 @@ pub(crate) fn assign_to_job(child: &std::process::Child, pid: u32, tag: &str) {
             "[{tag}] job assign failed pid={pid} err={}",
             std::io::Error::last_os_error()
         );
-    } else {
+    } else if verbose {
         fluxhub::elog!("[{tag}] job assigned pid={pid} kill-on-host-exit");
     }
 }
@@ -503,10 +512,11 @@ fn normalize_accessory(raw: &str) -> &'static str {
     }
 }
 
-/// 音色白名单（v0.10，与桌宠 `PetVoiceTone::parse` 同步）：soft 柔声（默认）/ child 儿童；未知值回落柔和。
+/// 音色白名单（v0.10 / R68，与桌宠 `PetVoiceTone::parse` 同步）：soft 柔声（默认）/ child 儿童 / broadcast 播音；未知值回落柔和。
 fn normalize_voice_tone(raw: &str) -> &'static str {
     match raw {
         "child" => "child",
+        "broadcast" => "broadcast",
         _ => "soft",
     }
 }
@@ -632,6 +642,7 @@ mod tests {
         assert_eq!(normalize_accessory("hat"), "none", "未知配饰回落无");
         assert_eq!(normalize_voice_tone("soft"), "soft");
         assert_eq!(normalize_voice_tone("child"), "child");
+        assert_eq!(normalize_voice_tone("broadcast"), "broadcast");
         assert_eq!(normalize_voice_tone("robot"), "soft", "未知音色回落柔和");
         assert!(sound_from_text(""), "缺 voice 字段按发声");
         assert!(sound_from_text("{\"voice\":true}"));

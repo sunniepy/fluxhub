@@ -179,9 +179,10 @@
     { v: 'scarf', label: '围巾' },
     { v: 'cape', label: '小披风' },
   ] as const;
-  // v0.10 音色：柔声（默认，温柔耐听）/ 儿童（清亮童声），与 pet.json `voiceTone` 同源。
+  // v0.10 / R68 音色：柔声（默认，温柔耐听）/ 播音（电视播音员般纯正普通话、吐字清晰有力）/ 儿童（清亮童声），与 pet.json `voiceTone` 同源。
   const PET_VOICE_TONES = [
     { v: 'soft', label: '柔和' },
+    { v: 'broadcast', label: '播音' },
     { v: 'child', label: '儿童' },
   ] as const;
   let petKnown = $state(false);
@@ -230,7 +231,8 @@
     petBubble = r?.bubble !== false;
     petWalk = r?.walk === true;
     petVoice = r?.voice !== false;
-    petVoiceTone = r?.voiceTone === 'child' ? 'child' : 'soft';
+    const tone = r?.voiceTone;
+    petVoiceTone = tone === 'child' || tone === 'broadcast' ? tone : 'soft';
     petPassThrough = r?.passThrough === true;
     petMonitor = typeof r?.monitor === 'string' ? r.monitor : '';
   }
@@ -273,7 +275,7 @@
     if (petBusy) return;
     petBusy = true;
     try {
-      const toneLabel = petVoiceTone === 'child' ? '儿童' : '柔和';
+      const toneLabel = PET_VOICE_TONES.find((t) => t.v === petVoiceTone)?.label ?? '柔和';
       const r = await bridge.sendCommand<PetView>('pet_settings_set', {
         voiceTone: petVoiceTone,
         preview: true,
@@ -2220,7 +2222,7 @@
       <div class="field row">
         <div>
           <span class="label" id="lbl-pet-voice">语音提示</span>
-          <p class="note">桌宠念自己的短提示（任务完成 / 失败提醒 / 安排到期 / 按住对话回复），以及 FluxHub 启动问候与退出告别：常见短句播预录语音包，动态内容走离线 VITS aishell3 神经语音，失败再回落本机系统语音。关闭后立即静音，启动与退出也不再发声。</p>
+          <p class="note">桌宠念自己的短提示（任务完成 / 失败提醒 / 安排到期 / 按住对话回复），以及 FluxHub 启动问候与退出告别：常见短句播预录语音包，动态内容走离线 VITS fanchen-C 16kHz 神经语音，失败再回落本机系统语音。关闭后立即静音，启动与退出也不再发声。</p>
         </div>
         <button
           class="switch focus-corner"
@@ -2256,7 +2258,7 @@
             onclick={() => void previewPetTone()}
           >试听</button>
         </div>
-        <p class="note" id="pet-voicetone-note">柔和（默认）温柔耐听，儿童是清亮童声。语音播放优先用预录短句语音包，未收录的动态文案交给离线 VITS aishell3 神经语音合成，模型不可用时回落本机系统语音；两档音色在语音包里直接换音色，在神经合成里换说话人与语速。试听需先显示桌宠并开启语音提示；选择记在 pet.json 的 voiceTone，重启保持。</p>
+        <p class="note" id="pet-voicetone-note">柔和（默认）温柔耐听，播音是电视播音员般纯正普通话、吐字清晰铿锵有力，儿童是清亮童声。固定短句用预录语音包（播音档含唤醒应答，零等待），动态文案走离线 VITS fanchen-C 16kHz 神经语音合成，模型不可用时回落本机系统语音；各档音色换不同说话人与语速。试听需先显示桌宠并开启语音提示；选择记在 pet.json 的 voiceTone，重启保持。</p>
       </div>
 
       <div class="field row">

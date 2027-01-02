@@ -1976,8 +1976,9 @@ pub const VOICE_TAP_SILENCE_MS: u64 = 1_200;
 pub const VOICE_TAP_MIN_SPEECH_MS: u64 = 200;
 /// P0-3：一直没检测到有效人声时多久收尾（避免空等满 10s，也避免把纯静音送进引擎产生幻觉文本）。
 pub const VOICE_TAP_IDLE_MS: u64 = 3_000;
-/// P0-3：能量 VAD 的绝对下限与相对底噪倍数（双条件：阈值 = max(绝对下限, 底噪 × 倍数)）。
-pub const VOICE_VAD_ABS_RMS: f32 = 350.0;
+/// P0-3/R71c：能量 VAD 的绝对下限与相对底噪倍数（双条件：阈值 = max(绝对下限, 底噪 × 倍数)）。
+/// R71c：真机实测 USB 远场麦正常说话分帧 RMS 只有 120–300（300+ 的 350 会被整轮判 no-speech 丢掉）。
+pub const VOICE_VAD_ABS_RMS: f32 = 120.0;
 pub const VOICE_VAD_NOISE_MULT: f32 = 3.0;
 /// 看门狗轮询周期（hold 超时与 tap 尾静音判定共用；只在该轮会话存活期间耗这点 CPU）。
 const VOICE_WATCH_POLL_MS: u64 = 100;
@@ -2417,6 +2418,33 @@ fn spawn_voice_watchdog(app: AppHandle, id: u64) {
         .ok();
 }
 
+/// R71c：小音量 / 远场录音在送 ASR 前做峰值提升（只放大偏小但非静音的片段，最多 8 倍）。
+/// 真机录音峰值常只有几百（满量程 32767），提升后识别更稳，减少「果果」被听成别的词。
+fn boost_quiet_pcm16(pcm: &[u8]) -> Vec<u8> {
+    const TARGET_PEAK: i32 = 12_000;
+    const MIN_PEAK: i32 = 200;
+    const MAX_GAIN: f32 = 8.0;
+    if pcm.len() < 2 {
+        return pcm.to_vec();
+    }
+    let mut peak = 0i32;
+    for ch in pcm.chunks_exact(2) {
+        let v = i16::from_le_bytes([ch[0], ch[1]]) as i32;
+        peak = peak.max(v.abs());
+    }
+    if peak < MIN_PEAK || peak >= TARGET_PEAK {
+        return pcm.to_vec();
+    }
+    let gain = (TARGET_PEAK as f32 / peak as f32).min(MAX_GAIN);
+    let mut out = Vec::with_capacity(pcm.len());
+    for ch in pcm.chunks_exact(2) {
+        let v = i16::from_le_bytes([ch[0], ch[1]]) as f32;
+        let s = (v * gain).round().clamp(-32767.0, 32767.0) as i16;
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out
+}
+
 /// 写 16k / 单声道 / 16-bit PCM 的 WAV 头 + 数据。
 fn write_wav_16k_mono(pcm: &[u8], wav: &Path) -> Result<(), String> {
     let data_len = pcm.len() as u32;
@@ -2511,6 +2539,9 @@ pub fn voice_start(app: &AppHandle, _args: &Value) -> Result<Value, String> {
             format!("asr_voice_start: 启动 FFmpeg 录音失败：{e}"),
         )
     })?;
+    // R70b：录音 ffmpeg 纳入宿主 Job（KILL_ON_JOB_CLOSE）。宿主被强杀 / 崩溃 / 重启时子进程随之终止，
+    // 不再留孤儿 ffmpeg 占着 dshow 麦克风——真机上这会让之后所有唤醒录音变成静音（noSpeech）且长按报 too-short。
+    crate::pet_ipc::assign_to_job_quiet(&child, child.id(), "asr-rec");
     let gen = crate::live_state::current_gen();
     let id = next_voice_id();
     // 纪元在起录时捕获、不递增：同一纪元内靠单调 id 分轮（cancel / shutdown 才递增纪元）。
@@ -2719,7 +2750,8 @@ pub fn voice_stop(app: &AppHandle, args: &Value) -> Result<Value, String> {
         .unwrap_or(&cfg.language)
         .to_string();
     let wav = temp_path("wav");
-    write_wav_16k_mono(&pcm, &wav)?;
+    let boosted = boost_quiet_pcm16(&pcm);
+    write_wav_16k_mono(&boosted, &wav)?;
     let res = recognize_arbitrated(&cfg, &pick, &wav, &lang, Some(sess.gen));
     let _ = std::fs::remove_file(&wav);
     let rec = res?;
@@ -3940,6 +3972,39 @@ mod tests {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .expect("spawn ping")
+    }
+
+    /// R71c：远场小音量人声（分帧 RMS 300）也要能触发 VAD 收尾，不再整轮当静音丢掉。
+    #[test]
+    fn tap_vad_detects_quiet_far_field_speech() {
+        let mut vad = TapVad::new();
+        let quiet = vec![300i16; 320];
+        for _ in 0..10 {
+            assert_eq!(vad.push_frame(&quiet), TapVadEnd::Continue);
+        }
+        for _ in 0..59 {
+            assert_eq!(vad.push_frame(&silent_frame()), TapVadEnd::Continue);
+        }
+        assert_eq!(vad.push_frame(&silent_frame()), TapVadEnd::SpeechEnd);
+    }
+
+    /// R71c：小音量录音送识别前被提升，响录音与静音保持原样。
+    #[test]
+    fn boost_quiet_pcm16_lifts_peak_and_keeps_loud_and_silent() {
+        let quiet: Vec<u8> = vec![500i16; 4]
+            .into_iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let out = boost_quiet_pcm16(&quiet);
+        let p = i16::from_le_bytes([out[0], out[1]]);
+        assert!(p >= 3999 && p <= 4001, "500 * 8 = 4000, got {p}");
+        let loud: Vec<u8> = vec![20_000i16; 4]
+            .into_iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        assert_eq!(boost_quiet_pcm16(&loud), loud);
+        let zero: Vec<u8> = vec![0u8; 8];
+        assert_eq!(boost_quiet_pcm16(&zero), zero);
     }
 
     /// P0-3：人声满 200ms 后，尾静音累计到 1.2s 整（第 60 帧）才收尾；差一帧不收。

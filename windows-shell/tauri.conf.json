@@ -45,6 +45,10 @@
       "../tools/pet-tts/model.onnx": "tools/pet-tts/model.onnx",
       "../tools/pet-tts/lexicon.txt": "tools/pet-tts/lexicon.txt",
       "../tools/pet-tts/tokens.txt": "tools/pet-tts/tokens.txt",
+      "../tools/pet-tts/date.fst": "tools/pet-tts/date.fst",
+      "../tools/pet-tts/number.fst": "tools/pet-tts/number.fst",
+      "../tools/pet-tts/phone.fst": "tools/pet-tts/phone.fst",
+      "../tools/pet-tts/new_heteronym.fst": "tools/pet-tts/new_heteronym.fst",
       "../pet-shell/target/release/fluxhub-pet.exe": "fluxhub-pet.exe"
     },
     "windows": {

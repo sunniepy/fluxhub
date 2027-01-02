@@ -40,6 +40,22 @@ const WAKE_QUESTION_MS: u64 = 12_000;
 const WAKE_IDLE_POLL_MS: u64 = 800;
 /// 让路期间（用户正在按住说话）的轮询间隔。
 const WAKE_YIELD_POLL_MS: u64 = 250;
+
+/// R70：按住说话开始（`pet_talk::on_start` 起录前调用）：取消常听当前录音并让他整轮让路。
+pub fn talk_begin() {
+    TALK_ACTIVE.store(true, Ordering::SeqCst);
+    stand_down();
+}
+
+/// R70：按住说话收尾（识别 / 作答完成、已挂上朗读静默窗口后调用）：放唤醒循环恢复常听。
+pub fn talk_end() {
+    TALK_ACTIVE.store(false, Ordering::SeqCst);
+}
+
+/// 按住说话是否仍在进行（含松手后的识别在途）。
+pub fn talk_active() -> bool {
+    TALK_ACTIVE.load(Ordering::SeqCst)
+}
 /// 这一轮什么都没听到：马上再来一轮（误唤醒代价低，迟滞才是问题）。
 const WAKE_RETRY_MS: u64 = 300;
 /// 别的会话占着麦克风：稍等再试。
@@ -65,6 +81,10 @@ static OWNING: AtomicBool = AtomicBool::new(false);
 static YIELD_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 /// R50：桌宠正在朗读（唐诗 / 故事 / 长播报）时的静默截止时刻——期间不开麦，避免把外放当成提问。
 static QUIET_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+/// R70：用户正按住桌宠说话（含松手后的识别 / 作答在途）。按住可能超过 [`YIELD_MS`]，
+/// 只靠让路时间窗会在松手取识别结果的那几百毫秒里被唤醒循环插队 `voice_start`，
+/// 把按住说话的 ASR 结果作废成 `cancelled`（真机表现为每次都说「没听清，靠近一点」）。
+static TALK_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 fn cfg() -> std::sync::MutexGuard<'static, WakeCfg> {
     CFG.get_or_init(|| {
@@ -144,20 +164,118 @@ fn squeeze(s: &str) -> String {
         .collect()
 }
 
+/// R65：把一个归一化后的汉字串转成无声调拼音音节（非汉字给空串）。
+fn pinyin_syllables(s: &str) -> Vec<String> {
+    use pinyin::ToPinyin;
+    s.chars()
+        .map(|c| {
+            c.to_pinyin()
+                .map(|p| p.plain().to_string())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// 取一个无声调音节去掉声母后的韵母（`huo`→`uo`，`guo`→`uo`，`zhi`→`i`）。
+/// R69b：零声母拼写先还原（`wo`→`uo`、`wu`→`u`、`yi`→`i`、`ya`→`ia`、`ye`→`ie`、`yue`→`ve`），
+/// 否则实测把「果果」听成「我果」（wo/guo）时韵母对不上 o≠uo 而漏唤醒。
+fn pinyin_final(syllable: &str) -> String {
+    if let Some(rest) = syllable.strip_prefix('w') {
+        return format!("u{rest}");
+    }
+    if let Some(rest) = syllable.strip_prefix('y') {
+        // yi / yin / ying 的拼写就是韵母本身；其余 y- 是 i 介音（ya→ia、ye→ie、you→iou、yue→ve）。
+        if rest.starts_with('i') {
+            return rest.to_string();
+        }
+        return format!("i{rest}");
+    }
+    const INITIALS: &[&str] = &[
+        "zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x",
+        "r", "z", "c", "s",
+    ];
+    for initial in INITIALS {
+        if let Some(rest) = syllable.strip_prefix(initial) {
+            if !rest.is_empty() {
+                return rest.to_string();
+            }
+        }
+    }
+    syllable.to_string()
+}
+
+/// R65：近音容错——ASR 把短唤醒词听成别的字时兜底（实测「果果」被听成「火锅」）。
+///
+/// 条件：长度相同、每音节都有拼音；至少半数音节完全一致（g∶g），
+/// 其余音节只允许声母不同、韵母相同（huo/guo 同韵 uo）。「苹果」= ping/guo 韵母不同 → 不误命中。
+fn near_homophone(word_py: &[String], cand_py: &[String]) -> bool {
+    if word_py.is_empty() || word_py.len() != cand_py.len() {
+        return false;
+    }
+    let mut exact = 0usize;
+    for (w, c) in word_py.iter().zip(cand_py.iter()) {
+        if w.is_empty() || c.is_empty() {
+            return false;
+        }
+        if w == c {
+            exact += 1;
+        } else if pinyin_final(w) != pinyin_final(c) {
+            return false;
+        }
+    }
+    exact * 2 >= word_py.len()
+}
+
 /// 在一句识别文本里找唤醒词（忽略空白 / 标点 / 大小写）。
 ///
 /// 命中返回「把唤醒词挖掉之后剩下的部分」（原始字序，已归一化），没命中返回 `None`。
+/// R65：精确字面找不到时，对 2–6 字的中文唤醒词走同音/近音兜底（见 [`near_homophone`]）。
 pub fn wake_hit(heard: &str, word: &str) -> Option<String> {
     let text = squeeze(heard);
     let w = squeeze(word);
     if text.is_empty() || w.is_empty() {
         return None;
     }
-    let idx = text.find(&w)?;
-    let mut rest = String::with_capacity(text.len());
-    rest.push_str(&text[..idx]);
-    rest.push_str(&text[idx + w.len()..]);
-    Some(rest)
+    if let Some(idx) = text.find(&w) {
+        let mut rest = String::with_capacity(text.len());
+        rest.push_str(&text[..idx]);
+        rest.push_str(&text[idx + w.len()..]);
+        return Some(rest);
+    }
+    let word_chars: Vec<char> = w.chars().collect();
+    let text_chars: Vec<char> = text.chars().collect();
+    let n = word_chars.len();
+    if n < 2 || n > 6 || text_chars.len() < n {
+        return None;
+    }
+    let word_py = pinyin_syllables(&word_chars.iter().collect::<String>());
+    if word_py.iter().any(|s| s.is_empty()) {
+        return None;
+    }
+    for start in 0..=(text_chars.len() - n) {
+        let cand: String = text_chars[start..start + n].iter().collect();
+        let cand_py = pinyin_syllables(&cand);
+        // 只认「完全同音（郭郭/锅锅）」或「近音（火锅）」；纯异音不命中。
+        if cand_py == word_py || near_homophone(&word_py, &cand_py) {
+            let mut rest = String::with_capacity(text.len());
+            rest.extend(&text_chars[..start]);
+            rest.extend(&text_chars[start + n..]);
+            return Some(rest);
+        }
+    }
+    // R65b：实测 SenseVoice 会把单独一声「果果」整句听成「老郭。」（两字、仅末字同音）。
+    // 仅当整句恰好 2 字、唤醒词也是 2 个相同音节时，才接受「任一字与唤醒音节同音」；
+    // 长句（如「吃个苹果」）不走这条，避免日常对话误唤醒。
+    if n == 2
+        && text_chars.len() == 2
+        && word_py[0] == word_py[1]
+        && pinyin_syllables(&text)
+            .iter()
+            .any(|s| s == &word_py[0])
+    {
+        return Some(String::new());
+    }
+    None
 }
 
 /// 「果果」之后的内容够不够当一个问题（至少 [`MIN_QUESTION_CHARS`] 个字）。
@@ -354,7 +472,7 @@ fn run(app: AppHandle) {
             sleep_ms(WAKE_IDLE_POLL_MS);
             continue;
         }
-        if in_yield() || quiet_now() || crate::asr::voice_busy() {
+        if in_yield() || talk_active() || quiet_now() || crate::asr::voice_busy() {
             sleep_ms(WAKE_YIELD_POLL_MS);
             continue;
         }
@@ -378,9 +496,21 @@ fn run(app: AppHandle) {
 /// 听到一句：判断唤没唤醒、要不要现在就答。
 fn on_heard(app: &AppHandle, heard: &str, word: &str) {
     let heard_chars = heard.chars().count();
-    let Some(rest) = wake_hit(heard, word) else {
-        fluxhub::elog!("[wake] heard chars={heard_chars} wake=0");
-        return;
+    // R71b：真机 SenseVoice 偶尔把「果果，背首唐诗」吞/听成「给我背首唐诗」「背首宋词」——唤醒词丢了但整句
+    // 就是桌宠离线语料的明确命令（背诗 / 念词 / 儿歌 / 故事）。这句在常听窗口里直接按带问题命中处理，
+    // 不让用户因为识别吞字反复重喊；普通闲聊文本不会命中 pet_content::answer，不会误唤醒。
+    let rest = match wake_hit(heard, word) {
+        Some(r) => r,
+        None => {
+            let cand = crate::pet_talk::clip_chars(heard, crate::pet_talk::MAX_HEARD_CHARS);
+            if crate::pet_content::answer(&cand).is_some() {
+                fluxhub::elog!("[wake] heard chars={heard_chars} wake=0 match=cmd");
+                heard.to_string()
+            } else {
+                fluxhub::elog!("[wake] heard chars={heard_chars} wake=0");
+                return;
+            }
+        }
     };
     let direct = question_usable(&rest).then_some(rest);
     let ack = if direct.is_some() { WAKE_ACK } else { WAKE_ASK };
@@ -389,6 +519,14 @@ fn on_heard(app: &AppHandle, heard: &str, word: &str) {
         "[wake] hit chars={heard_chars} direct={}",
         if direct.is_some() { 1 } else { 0 }
     );
+    // R69c：同一句里已经带问题（直问答）时先发预取事件：桌宠一边播「诶，我在呀」一边启动首段合成，
+    // 应答与合成并行，开口等待从「应答 + 合成」降到「合成」。
+    if let Some(q) = direct.as_ref() {
+        let q_clipped = crate::pet_talk::clip_chars(q, crate::pet_talk::MAX_HEARD_CHARS);
+        if let Some(piece) = crate::pet_content::answer(&q_clipped) {
+            crate::pet_ipc::notify("talk.prefetch", crate::pet_content::recite_event(&piece, 0));
+        }
+    }
     // R51：等应答按字数念完再开麦（并同步静默窗口），否则会把果果自己的声音听成问题。
     let ack_wait = crate::pet_content::recite_wait_ms(ack.chars().count());
     hold_quiet(ack_wait);
@@ -488,6 +626,36 @@ mod tests {
         assert_eq!(wake_hit("今天有点热", "果果"), None);
         assert_eq!(wake_hit("", "果果"), None);
         assert_eq!(wake_hit("果果", ""), None, "空唤醒词不命中");
+    }
+
+    #[test]
+    fn wake_hit_tolerates_homophones_from_asr() {
+        // R65：真机 SenseVoice 把「果果」听成「火锅。」「郭郭」时仍应唤醒。
+        assert_eq!(wake_hit("火锅。", "果果").as_deref(), Some(""));
+        assert_eq!(wake_hit("火锅，背首唐诗", "果果").as_deref(), Some("背首唐诗"));
+        assert_eq!(wake_hit("郭郭，讲个故事", "果果").as_deref(), Some("讲个故事"));
+        assert_eq!(wake_hit("锅锅", "果果").as_deref(), Some(""));
+        // 长句里的「苹果 / 水果」不因含 guo 音节而误命中。
+        assert_eq!(wake_hit("吃个苹果", "果果"), None, "长句里的苹果不误唤醒");
+        assert_eq!(wake_hit("买点水果回来", "果果"), None, "长句里的水果不误唤醒");
+        assert_eq!(wake_hit("2个0车回来。", "果果"), None);
+        // R69b：真机 SenseVoice 把「果果」听成「我果」（wo/guo，零声母 w 还原成 u 后韵母同为 uo）。
+        assert_eq!(wake_hit("我果背首唐诗。", "果果").as_deref(), Some("背首唐诗"));
+        assert_eq!(
+            wake_hit("没反应，我果背首唐诗。", "果果").as_deref(),
+            Some("没反应背首唐诗")
+        );
+        assert_eq!(wake_hit("我过，讲个故事", "果果").as_deref(), Some("讲个故事"));
+        assert_eq!(wake_hit("如果，背首唐诗", "果果"), None, "如果 ru/guo 韵母不同不误唤醒");
+        // R71b：唤醒词被识别吞掉时，整句命令由 pet_content 兜底命中（普通闲聊不命中）。
+        assert!(crate::pet_content::answer("给我背首唐诗").is_some());
+        assert!(crate::pet_content::answer("背首宋词").is_some());
+        assert!(crate::pet_content::answer("今天天气不错").is_none());
+        assert_eq!(wake_hit("火锅", "小果果"), None, "长度不同不套近音");
+        assert_eq!(wake_hit("火锅", "果"), None, "单字唤醒词只认字面");
+        // R65b：整句只有两字的极端误听（实测「老郭。」）也兜底；代价是单独说两字「苹果」会唤醒一次。
+        assert_eq!(wake_hit("老郭。", "果果").as_deref(), Some(""));
+        assert_eq!(wake_hit("苹果", "果果").as_deref(), Some(""), "整句两字按同音兜底");
     }
 
     #[test]

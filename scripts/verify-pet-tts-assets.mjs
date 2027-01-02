@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * 离线神经语音（VITS aishell3 + sherpa-onnx）资源预检。
+ * 离线神经语音（VITS fanchen-C 16kHz + sherpa-onnx）资源预检。
  *
- * 为什么需要它：`tools/pet-tts/` 约 47MB 的模型与运行时被 `.gitignore` 排除，
+ * 为什么需要它：`tools/pet-tts/` 约 150MB 的模型与运行时被 `.gitignore` 排除，
  * 新环境克隆仓库后直接构建不会报错，只会让播报悄悄回退系统 SAPI。
  * 本脚本在打包前硬校验：
- *   1. 源码目录 `tools/pet-tts/` 的 6 个文件存在且大小符合预期；
- *   2. `windows-shell/tauri.conf.json` 的 resources 映射覆盖全部 6 个文件；
+ *   1. 源码目录 `tools/pet-tts/` 的 10 个文件存在且大小符合预期（含数字/日期规则 FST）；
+ *   2. `windows-shell/tauri.conf.json` 的 resources 映射覆盖全部 10 个文件；
  *   3. 可选 `--installed <dir>` 校验安装目录 `tools/pet-tts/` 是否齐全。
  *
  * 用法：
@@ -25,9 +25,13 @@ const REQUIRED = [
   { name: 'sherpa-onnx-offline-tts.exe', min: 1_000_000 },
   { name: 'onnxruntime.dll', min: 5_000_000 },
   { name: 'onnxruntime_providers_shared.dll', min: 4_000 },
-  { name: 'model.onnx', min: 20_000_000 },
+  { name: 'model.onnx', min: 80_000_000 },
   { name: 'lexicon.txt', min: 500_000 },
-  { name: 'tokens.txt', min: 500 },
+  { name: 'tokens.txt', min: 200 },
+  { name: 'date.fst', min: 20_000 },
+  { name: 'number.fst', min: 20_000 },
+  { name: 'phone.fst', min: 20_000 },
+  { name: 'new_heteronym.fst', min: 10_000 },
 ];
 
 const failures = [];
@@ -109,8 +113,8 @@ if (failures.length > 0) {
   console.error('\n离线神经语音资源预检失败：');
   for (const line of failures) console.error(` - ${line}`);
   console.error('\n补齐方式（二选一）：');
-  console.error('  1. 从已安装的 FluxHub 复制：%LOCALAPPDATA%\\Programs\\FluxHub\\tools\\pet-tts\\ 下的 6 个文件 → 仓库 tools\\pet-tts\\');
-  console.error('  2. 重新下载 sherpa-onnx v1.13.8 Windows 运行时 + vits-icefall-zh-aishell3 模型，按上述文件名放置');
+  console.error('  1. 从已安装的 FluxHub 复制：%LOCALAPPDATA%\\Programs\\FluxHub\\tools\\pet-tts\\ 下的 10 个文件 → 仓库 tools\\pet-tts\\');
+  console.error('  2. 重新下载 sherpa-onnx Windows 运行时 + vits-zh-hf-fanchen-C 模型与 4 个规则 FST，按上述文件名放置');
   console.error('说明：缺少资源不会阻止前端构建，但离线神经语音会回退系统 SAPI。');
   process.exit(1);
 }

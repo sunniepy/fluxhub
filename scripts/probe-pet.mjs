@@ -275,15 +275,17 @@ check('P3 accessory: none/bow/crown/scarf/cape, fixed palette SVG pieces, synced
   'pet.json accessory（none/bow/crown/scarf/cape）+ sys.accessory 广播 + 页面固定配色 SVG 配饰；右键轮换/设置页同源；披风带回风飘动'
 );
 
-// v0.10：语音音色（柔和默认 / 儿童）+ 形象优化（小手套 / 小脚高光 / 天线底座）。
-check('v0.10 voiceTone: soft(default)/child presets, synced from settings page into voice start log',
+// v0.10 / R68：语音音色（柔和默认 / 播音 / 儿童）+ 形象优化（小手套 / 小脚高光 / 天线底座）。
+check('v0.10 voiceTone: soft(default)/broadcast/child presets, synced from settings page into voice start log',
   mainRs.includes('enum PetVoiceTone {') && mainRs.includes('PetVoiceTone::Child => "child"') &&
+  mainRs.includes('PetVoiceTone::Broadcast => "broadcast"') &&
   mainRs.includes('PetVoiceTone::Soft => "soft"') &&
   mainRs.includes('fn apply_voice_tone(app: &tauri::AppHandle, raw: &str, source: &str) -> PetVoiceTone') &&
   mainRs.includes('"name": "sys.voiceTone"') && mainRs.includes('voiceTone={} source={source}') &&
   mainRs.includes('if let Some(v) = data.get("voiceTone").and_then(Value::as_str)') &&
   mainRs.includes('fn voice_tones_contract()') && mainRs.includes('PetVoiceTone::parse("bogus").as_str(), "soft"') &&
-  petApp.includes("type VoiceTone = 'soft' | 'child';") &&
+  petApp.includes("type VoiceTone = 'soft' | 'child' | 'broadcast';") &&
+  petApp.includes("broadcast: '播音'") &&
   petApp.includes('function normalizeVoiceTone(raw: string): VoiceTone') &&
   petApp.includes('const VOICE_TONES: Record<VoiceTone, Record<string, VoiceStyle>> = {') &&
   petApp.includes('const VOICE_FALLBACK: Record<VoiceTone, VoiceStyle> = {') &&
@@ -293,11 +295,14 @@ check('v0.10 voiceTone: soft(default)/child presets, synced from settings page i
   petApp.includes('const style: VoiceStyle = VOICE_TONES[voiceTone][tag] ?? VOICE_FALLBACK[voiceTone];') &&
   hostIpc.includes("fn normalize_voice_tone(raw: &str) -> &'static str") &&
   hostIpc.includes('"voiceTone": normalize_voice_tone(') && hostIpc.includes('"voiceTone" => json!(normalize_voice_tone(') &&
+  hostIpc.includes('"broadcast" => "broadcast"') &&
   hostIpc.includes('assert_eq!(normalize_voice_tone("robot"), "soft", "未知音色回落柔和");') &&
-  settingsView.includes('const PET_VOICE_TONES = [') && settingsView.includes("let petVoiceTone = $state('soft');") &&
-  settingsView.includes("petVoiceTone = r?.voiceTone === 'child' ? 'child' : 'soft';") &&
+  settingsView.includes('const PET_VOICE_TONES = [') && settingsView.includes("{ v: 'broadcast', label: '播音' }") &&
+  settingsView.includes("let petVoiceTone = $state('soft');") &&
+  settingsView.includes("const tone = r?.voiceTone;") &&
+  settingsView.includes("tone === 'child' || tone === 'broadcast' ? tone : 'soft'") &&
   settingsView.includes('桌宠音色') && settingsView.includes('setPetField({ voiceTone: t.v }'),
-  'pet.json voiceTone（soft 柔和默认 / child 儿童）+ sys.voiceTone 广播 + VOICE_TONES 两档语气；设置页分段同源，voice start 日志带 tone'
+  'pet.json voiceTone（soft 柔和默认 / broadcast 播音 / child 儿童）+ sys.voiceTone 广播 + VOICE_TONES 三档语气；设置页分段同源，voice start 日志带 tone'
 );
 
 check('v0.10 look: mitten hands (arm+palm+thumb+creases), foot shine, antenna socket, hand animations',

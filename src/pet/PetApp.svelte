@@ -75,8 +75,10 @@
   let bubbleEl: HTMLDivElement | undefined = $state();
   let menuEl: HTMLDivElement | undefined = $state();
 
-  const TONE_ORDER: VoiceTone[] = ['soft', 'child'];
-  const TONE_LABEL: Record<VoiceTone, string> = { soft: '柔声', child: '童声' };
+  const TONE_ORDER: VoiceTone[] = ['soft', 'broadcast', 'child'];
+  const TONE_LABEL: Record<VoiceTone, string> = { soft: '柔声', child: '童声', broadcast: '播音' };
+  // 播报用词：菜单/试听念出来时「播音」在神经 TTS 里易含糊，改念同义且更清晰的「广播」。
+  const TONE_SPEAK: Record<VoiceTone, string> = { soft: '柔声', child: '童声', broadcast: '广播' };
 
   let stateTimer: ReturnType<typeof setTimeout> | undefined;
   let bubbleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -262,9 +264,11 @@
   // 音色（v0.10）：柔声（默认）/ 儿童；只改基频、语速、音量与短尾用词，音源仍是本机系统语音。
   // 柔和：基频 1.06–1.22（不尖不飘）、语速 0.94–1.16、音量 0.88–0.9，短尾去笑声更耐听；
   // 儿童（v0.7 童声）：基频 1.28–1.62 清亮高音、音量拉满 1，短尾带笑声（嘿嘿 / 嘻嘻 / 哈哈哈）。
-  type VoiceTone = 'soft' | 'child';
+  type VoiceTone = 'soft' | 'child' | 'broadcast';
   function normalizeVoiceTone(raw: string): VoiceTone {
-    return raw === 'child' ? 'child' : 'soft';
+    if (raw === 'child') return 'child';
+    if (raw === 'broadcast') return 'broadcast';
+    return 'soft';
   }
   const VOICE_TONES: Record<VoiceTone, Record<string, VoiceStyle>> = {
     soft: {
@@ -296,10 +300,25 @@
       'talk.wake': { rate: 1.12, pitch: 1.56, volume: 1 },
       'talk.recite': { rate: 1.0, pitch: 1.46, volume: 1 },
     },
+    // 播音（R68/R69/R69d）：电视女播音员式的纯正普通话——基频贴近自然（0.96–1.04）、吐字稍慢而清楚、
+    // 音量拉满、短尾正式利落不带童趣；神经合成用 fanchen-C 女声 sid 80（16kHz）。
+    broadcast: {
+      'intent.due': { rate: 1.0, pitch: 1.02, volume: 1, tail: '时间到了，请注意安排。' },
+      'task.done': { rate: 1.02, pitch: 1.04, volume: 1, tail: '任务已完成。' },
+      'playback.failed': { rate: 0.96, pitch: 0.98, volume: 1, tail: '请稍后重试。' },
+      'live.error': { rate: 0.96, pitch: 0.98, volume: 1, tail: '线路不稳定，请稍后再试。' },
+      'app.launch': { rate: 1.0, pitch: 1.02, volume: 1, tail: 'FluxHub 已启动，祝您使用愉快。' },
+      'app.exit': { rate: 1.06, pitch: 1.0, volume: 1 },
+      'talk.reply': { rate: 1.0, pitch: 1.0, volume: 1 },
+      'talk.error': { rate: 0.98, pitch: 0.98, volume: 1 },
+      'talk.wake': { rate: 1.04, pitch: 1.04, volume: 1 },
+      'talk.recite': { rate: 0.92, pitch: 0.98, volume: 1 },
+    },
   };
   const VOICE_FALLBACK: Record<VoiceTone, VoiceStyle> = {
     soft: { rate: 0.98, pitch: 1.12, volume: 0.9 },
     child: { rate: 1.06, pitch: 1.2, volume: 1 },
+    broadcast: { rate: 1.0, pitch: 1.0, volume: 1 },
   };
 
   let speakSeq = 0;
@@ -440,7 +459,28 @@
     return playAudioClip(clip, clipped, tag, 'pack', seq, () => speakWithSynth(clipped, tag));
   }
 
-  /** 离线神经 TTS（VITS aishell3）：宿主同步合成 wav 回传；合成期间占住序号，过期结果直接丢弃。 */
+  /** R69：同一文案+音色的合成复用同一个 Promise（朗读时预取下一段，避免重复调 CLI）。 */
+  type SynthResult = { ok?: boolean; audio?: string; code?: string; cached?: boolean };
+  const synthMemo = new Map<string, Promise<SynthResult>>();
+  const SYNTH_MEMO_MAX = 16;
+
+  function synthNeuralText(text: string): Promise<SynthResult> {
+    const key = `${voiceTone}\0${text}`;
+    const hit = synthMemo.get(key);
+    if (hit) return hit;
+    const p: Promise<SynthResult> = invoke<SynthResult>('pet_tts_synth', {
+      text,
+      tone: voiceTone,
+    }).catch((): SynthResult => ({ ok: false, code: 'invoke' }));
+    synthMemo.set(key, p);
+    if (synthMemo.size > SYNTH_MEMO_MAX) {
+      const oldest = synthMemo.keys().next().value;
+      if (oldest !== undefined) synthMemo.delete(oldest);
+    }
+    return p;
+  }
+
+  /** 离线神经 TTS（VITS fanchen-C）：宿主同步合成 wav 回传；合成期间占住序号，过期结果直接丢弃。 */
   function speakNeural(text: string, clipped: string, tag: string, onDone?: () => void): boolean {
     if (!voiceOn) return false;
     const seq = ++speakSeq;
@@ -453,12 +493,9 @@
     const fallback = () => {
       if (!speakWithSynth(clipped, tag, onDone) && onDone) onDone();
     };
-    // 合成期间就亮起嘴边声波：动态文案首次合成约 0.5–1.5s，即时反馈不让桌宠像卡住。
+    // 合成期间就亮起嘴边声波：动态文案首次合成约 2–4s，即时反馈不让桌宠像卡住。
     talking = true;
-    void invoke<{ ok?: boolean; audio?: string; code?: string; cached?: boolean }>('pet_tts_synth', {
-      text,
-      tone: voiceTone,
-    })
+    void synthNeuralText(text)
       .then((r) => {
         if (seq !== speakSeq) return;
         if (r && r.ok && typeof r.audio === 'string' && r.audio.startsWith('data:audio/')) {
@@ -479,7 +516,7 @@
     return true;
   }
 
-  /** 念一段提示：优先短句语音包 → 离线神经 TTS（aishell3）→ 系统 Web Speech 兜底。 */
+  /** 念一段提示：优先短句语音包 → 离线神经 TTS（fanchen-C）→ 系统 Web Speech 兜底。 */
   function speakAloud(text: string, tag = ''): boolean {
     if (!voiceOn) return false;
     const body = text.replace(/\s+/g, ' ').trim();
@@ -490,24 +527,48 @@
     return speakNeural(clipped, clipped, tag);
   }
 
-  /** R48：把一篇离线语料拆成单次合成不超上限的片段：按行优先，超长行再按标点切。 */
+  /** R48/R69/R69c：把一篇离线语料合并成适合神经 TTS 的片段：
+   *  短篇（≤ RECITE_SINGLE_MAX）整篇一次合成，避免逐行断句的「一个字一个字嘣」与吞字；
+   *  长篇首段压到 RECITE_FIRST_CHARS 以内尽早开口（R69c：合成耗时随字数线性增长），
+   *  后续段 ≤ RECITE_CHUNK_CHARS 并在播放当前段时预取下一段，衔接不断。 */
+  const RECITE_CHUNK_CHARS = 64;
+  const RECITE_FIRST_CHARS = 30;
+  const RECITE_SINGLE_MAX = 44;
   function reciteChunks(lines: string[]): string[] {
-    const out: string[] = [];
+    let full = '';
     for (const raw of lines) {
-      let rest = raw.replace(/\s+/g, ' ').trim();
-      while (rest.length > MAX_SPEAK_CHARS) {
-        const head = rest.slice(0, MAX_SPEAK_CHARS);
-        let cut = -1;
-        for (const p of ['。', '！', '？', '；', '，', '、']) {
-          const at = head.lastIndexOf(p);
-          if (at >= 20) cut = Math.max(cut, at + 1);
-        }
-        const take = cut > 0 ? cut : MAX_SPEAK_CHARS;
-        const chunk = rest.slice(0, take).trim();
-        if (chunk) out.push(chunk);
-        rest = rest.slice(take).trim();
+      const s = raw.replace(/\s+/g, ' ').trim();
+      if (!s) continue;
+      if (full && !/[。！？，；、：.!?;:]$/.test(full)) full += '。';
+      full += s;
+    }
+    if (!full) return [];
+    if (full.length <= RECITE_SINGLE_MAX) return [full];
+    const out: string[] = [];
+    let rest = full;
+    while (rest.length > 0) {
+      const first = out.length === 0;
+      const limit = first ? RECITE_FIRST_CHARS : RECITE_CHUNK_CHARS;
+      if (rest.length <= limit) {
+        out.push(rest);
+        break;
       }
-      if (rest) out.push(rest);
+      const head = rest.slice(0, limit);
+      let cut = -1;
+      for (const p of ['。', '！', '？', '；']) {
+        const at = head.lastIndexOf(p);
+        if (at >= (first ? 10 : 24)) cut = Math.max(cut, at + 1);
+      }
+      if (cut < 0) {
+        for (const p of ['，', '、', '：']) {
+          const at = head.lastIndexOf(p);
+          if (at >= (first ? 8 : 20)) cut = Math.max(cut, at + 1);
+        }
+      }
+      const take = cut > 0 ? cut : limit;
+      const chunk = rest.slice(0, take).trim();
+      if (chunk) out.push(chunk);
+      rest = rest.slice(take).trim();
     }
     return out;
   }
@@ -541,6 +602,8 @@
       const lastChunk = i === chunks.length - 1;
       const chunk = chunks[i];
       onChunk?.(i, chunks.length, chunk);
+      // R69：当前段播放时预取下一段（CLI 冷启动 ~1.5s + 合成，提前跑完则无缝续播）。
+      if (!lastChunk) void synthNeuralText(chunks[i + 1]);
       const ok = speakNeural(chunk, chunk, tag, () => {
         if (lastChunk) finish();
         else step(i + 1);
@@ -681,7 +744,7 @@
       case 'pet.preview': {
         const tone = normalizeVoiceTone(typeof d.tone === 'string' ? d.tone : voiceTone);
         voiceTone = tone;
-        const sample = text || `你好呀，我是果果，这是${TONE_LABEL[tone]}音色～`;
+        const sample = text || `你好呀，我是果果，这是${TONE_SPEAK[tone]}音色～`;
         speakAloud(sample, 'pet.preview');
         break;
       }
@@ -813,6 +876,17 @@
         showTalkBubble(msg, '果果');
         speakAloud(msg, 'talk.wake');
         petLog(`talk wake chars=${msg.length}`);
+        break;
+      }
+      // R69c：预取首段（R69c 宿主在播「诶，我在呀」应答的同时发来）——只启动合成，不发声、不动气泡，
+      // 随后 talk.recite 到达时直接命中同一 Promise/磁盘缓存，开口等待明显缩短。
+      case 'talk.prefetch': {
+        if (!voiceOn) break;
+        const lines = Array.isArray(d.lines)
+          ? (d.lines as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          : [];
+        const chunks = reciteChunks(lines);
+        if (chunks.length) void synthNeuralText(chunks[0]);
         break;
       }
       // R48 离线语料：背唐诗 / 念宋词 / 唱儿歌 / 讲故事 —— 标题气泡（念完才收）+ 逐句念完整篇。
@@ -1072,7 +1146,7 @@
     menuOpen = false;
     void invoke('pet_set_voice_tone', { tone: next }).catch(() => {});
     // 即时反馈：用新音色念一句样例，并弹气泡提示（静音/关闭气泡时各自守住开关）。
-    if (voiceOn) speakAloud(`音色换成${TONE_LABEL[next]}啦～`, 'menu.tone');
+    if (voiceOn) speakAloud(`音色换成${TONE_SPEAK[next]}啦～`, 'menu.tone');
     showBubble(`音色已切换为${TONE_LABEL[next]}`, '', false, 'pet.tone', true);
     petLog(`voice tone menu ${next}`);
     void tick().then(reportHits);

@@ -863,6 +863,19 @@ try {
       '中枢在线 · 返回 12 个频道（34 ms）',
     );
     check(
+      'Relay 探测摘要：同频道多线路分别报频道数与线路数 / 无 tvg-id 提示',
+      [
+        M.relayProbeSummary({ ok: true, online: true, status: 200, format: 'm3u', channels: 2, lines: 4, noTvgId: 0, elapsedMs: 12 }),
+        M.relayProbeSummary({ ok: true, online: true, status: 200, format: 'm3u', channels: 2, lines: 2, noTvgId: 2, elapsedMs: 12 }),
+        M.relayProbeSummary({ ok: true, online: true, status: 200, format: 'm3u', channels: 3, lines: 5, noTvgId: 1, elapsedMs: 8 }),
+      ],
+      [
+        '中枢在线 · 频道 2 个（同频道多线路共 4 条）（12 ms）',
+        '中枢在线 · 返回 2 个频道（12 ms） · 其中 2 条无 tvg-id（按标题建键）',
+        '中枢在线 · 频道 3 个（同频道多线路共 5 条）（8 ms） · 其中 1 条无 tvg-id（按标题建键）',
+      ],
+    );
+    check(
       'Relay 探测摘要：失败原因 / 无错误串回退 / 空结果',
       [
         M.relayProbeSummary({ ok: true, online: false, status: 401, channels: 0, elapsedMs: 5, error: 'HTTP 401：订阅密钥无效、已吊销或已过期' }),
@@ -876,6 +889,30 @@ try {
         '探测失败：中枢不可达',
         '',
       ],
+    );
+    check(
+      'Relay 探测摘要：目录口径显示直播/备选与状态分布',
+      M.relayProbeSummary({
+        ok: true,
+        online: true,
+        status: 200,
+        format: 'catalog',
+        channels: 12,
+        liveChannels: 9,
+        withAltChannels: 4,
+        statusDist: { ok: 8, pending: 3, bad: 1 },
+        elapsedMs: 41,
+      }),
+      '中枢在线 · 目录 12 条（直播 9 · 带备选 4）（41 ms） · 正常 8 · 待验 3 · 异常 1',
+    );
+    check(
+      '目录状态文案：未知状态原样显示 / 空分布为空串',
+      [
+        M.catalogStatusText({ ok: 2, future_state: 5 }),
+        M.catalogStatusText({}),
+        M.catalogStatusText(undefined),
+      ],
+      ['future_state 5 · 正常 2', '', ''],
     );
     const cfgDup = {
       discovery: [{ id: 'd1', kind: 'm3u', url: 'https://example.com/list.m3u', enabled: true }],

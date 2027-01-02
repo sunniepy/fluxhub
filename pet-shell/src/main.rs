@@ -139,17 +139,20 @@ impl PetAccessory {
     }
 }
 
-/// 桌宠音色（v0.10）：soft 柔声（默认）/ child 儿童童声；只改页面语音的基频、语速、音量与短尾，不换音源。
+/// 桌宠音色（v0.10 / R68）：soft 柔声（默认）/ child 儿童童声 / broadcast 播音；
+/// 页面语气只改基频、语速、音量与短尾；神经合成里对应不同说话人与语速。
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PetVoiceTone {
     Soft,
     Child,
+    Broadcast,
 }
 
 impl PetVoiceTone {
     fn parse(raw: &str) -> Self {
         match raw {
             "child" => PetVoiceTone::Child,
+            "broadcast" => PetVoiceTone::Broadcast,
             _ => PetVoiceTone::Soft,
         }
     }
@@ -157,6 +160,7 @@ impl PetVoiceTone {
         match self {
             PetVoiceTone::Soft => "soft",
             PetVoiceTone::Child => "child",
+            PetVoiceTone::Broadcast => "broadcast",
         }
     }
 }
@@ -1244,7 +1248,7 @@ fn pet_set_visible(app: tauri::AppHandle, visible: bool) -> Value {
     json!({ "ok": true, "visible": visible })
 }
 
-/// 桌宠离线神经 TTS（VITS aishell3）：动态文案合成 wav 回 data URI；失败由前端回落系统语音。
+/// 桌宠离线神经 TTS（VITS fanchen-C 16kHz）：动态文案合成 wav 回 data URI；失败由前端回落系统语音。
 #[tauri::command]
 async fn pet_tts_synth(text: String, tone: String) -> Value {
     tauri::async_runtime::spawn_blocking(move || tts::synth(&text, &tone))
@@ -1575,6 +1579,7 @@ mod tests {
     fn voice_tones_contract() {
         assert_eq!(PetVoiceTone::parse("soft").as_str(), "soft");
         assert_eq!(PetVoiceTone::parse("child").as_str(), "child");
+        assert_eq!(PetVoiceTone::parse("broadcast").as_str(), "broadcast");
         assert_eq!(PetVoiceTone::parse("bogus").as_str(), "soft", "未知音色回落柔和");
     }
 

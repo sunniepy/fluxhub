@@ -1631,11 +1631,107 @@ pub fn source_discover(args: &Value) -> Result<Value, String> {
     Ok(serde_json::to_value(res).unwrap_or(Value::Null))
 }
 
-/// 统计 M3U 正文中的频道条目数（`#EXTINF` 行数，忽略前后空白）。
-fn count_m3u_entries(body: &str) -> usize {
-    body.lines()
-        .filter(|l| l.trim_start().starts_with("#EXTINF"))
-        .count()
+/// R66：M3U 的「线路数」与「频道数」是两个数，不能混着一个字段报。
+///
+/// 中枢出口对同一频道可以给多行（`RELAY_SUB_MAX_LINKS_PER_CHANNEL`，缺省 3），
+/// 客户端内核（`source_iptv::channel_key`）按 `tvg-id` 把这些行合并成**一个频道多线路**。
+/// 所以探测摘要只报 `#EXTINF` 行数，会让用户看到「3 个频道」而列表里只有 1 个。
+/// 这里按「唯一 `tvg-id` 值」算频道数；没有 `tvg-id` 的行会退化成按标题建键，
+/// 因此每行各算一个频道（同时记 `no_id`，便于提示源缺少 tvg-id）。
+#[derive(Debug, Default, PartialEq, Eq)]
+struct M3uCount {
+    lines: usize,
+    channels: usize,
+    no_id: usize,
+}
+
+fn count_m3u_channels(body: &str) -> M3uCount {
+    let mut st = M3uCount::default();
+    let mut ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for line in body.lines() {
+        let t = line.trim_start();
+        if !t.starts_with("#EXTINF") {
+            continue;
+        }
+        st.lines += 1;
+        match extinf_tvg_id(t) {
+            Some(id) => {
+                ids.insert(id);
+            }
+            None => {
+                st.no_id += 1;
+            }
+        }
+    }
+    st.channels = ids.len() + st.no_id;
+    st
+}
+
+/// 从一条 `#EXTINF` 行里取 `tvg-id="..."` 的值；空值或没写都算「无 id」。
+fn extinf_tvg_id(line: &str) -> Option<String> {
+    let at = line.find("tvg-id=")?;
+    let rest = &line[at + "tvg-id=".len()..];
+    let rest = rest.trim_start();
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        // 少数源写成 tvg-id=abc（不带引号）：取到逗号或空白为止。
+        let v: String = rest
+            .chars()
+            .take_while(|c| *c != ',' && !c.is_whitespace())
+            .collect();
+        return (!v.is_empty()).then_some(v);
+    }
+    let body = &rest[1..];
+    let end = body.find(quote)?;
+    let v = body[..end].trim();
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+/// R65：`/sub/catalog.json` 的结构化统计。
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CatalogStats {
+    channels: usize,
+    live: usize,
+    with_alt: usize,
+    status_ok: usize,
+}
+
+/// 解析 Relay 目录 JSON（`{app,version,count,items:[CatalogEntry…]}`）并统计。
+///
+/// 只读条目里**已经存在**的字段（`hint_kind` / `alt_urls` / `status`），不假设枚举取值：
+/// 状态分布按原样归集，出现新状态也不会漏计。没有 `items` 数组即视为不是目录格式，返回 None。
+fn parse_catalog_stats(
+    body: &str,
+) -> Option<(CatalogStats, std::collections::BTreeMap<String, usize>)> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    let items = v.get("items")?.as_array()?;
+    let mut st = CatalogStats::default();
+    let mut dist: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for it in items {
+        st.channels += 1;
+        if it.get("hint_kind").and_then(Value::as_str) == Some("live") {
+            st.live += 1;
+        }
+        if it
+            .get("alt_urls")
+            .and_then(Value::as_array)
+            .map(|a| !a.is_empty())
+            .unwrap_or(false)
+        {
+            st.with_alt += 1;
+        }
+        let status = it
+            .get("status")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "unknown".to_string());
+        if status == "ok" {
+            st.status_ok += 1;
+        }
+        *dist.entry(status).or_insert(0) += 1;
+    }
+    Some((st, dist))
 }
 
 /// R59 `source_relay_probe{url, allowPrivate?}` → `{ok, online, status, channels, elapsedMs, error?}`。
@@ -1649,6 +1745,17 @@ pub fn source_relay_probe(args: &Value) -> Result<Value, String> {
         .get("allowPrivate")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // R65：`format` 决定按 M3U 文本还是按目录 JSON 口径解析（默认 m3u，保持 R59 行为）。
+    let want_catalog = matches!(
+        args.get("format")
+            .and_then(Value::as_str)
+            .unwrap_or("m3u")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str(),
+        "catalog" | "json"
+    );
+    let fmt = if want_catalog { "catalog" } else { "m3u" };
     let mut transport = WinHttpTransport::new(
         allow_private,
         "FluxHub/0.6 (+source-manager)",
@@ -1661,13 +1768,42 @@ pub fn source_relay_probe(args: &Value) -> Result<Value, String> {
             let elapsed_ms = started.elapsed().as_millis() as u64;
             if resp.status == 200 {
                 let body = resp.body.trim_start_matches('\u{feff}').trim_start();
-                if body.starts_with("#EXTM3U") {
-                    let channels = count_m3u_entries(body);
+                if want_catalog {
+                    // R65：目录口径——拿到 items 就统计频道 / 直播 / 带备选 / 状态分布，
+                    // 让前端不必自己再解析一遍 JSON，也不丢 Relay 已经算好的 score·status·alt_urls。
+                    match parse_catalog_stats(body) {
+                        Some((st, dist)) => json!({
+                            "ok": true,
+                            "online": true,
+                            "status": 200,
+                            "format": "catalog",
+                            "channels": st.channels,
+                            "liveChannels": st.live,
+                            "withAltChannels": st.with_alt,
+                            "statusDist": dist,
+                            "elapsedMs": elapsed_ms,
+                        }),
+                        None => json!({
+                            "ok": true,
+                            "online": false,
+                            "status": 200,
+                            "format": "catalog",
+                            "channels": 0,
+                            "elapsedMs": elapsed_ms,
+                            "error": "中枢返回 200 但不是目录 JSON（缺少 items 数组），请确认地址是 Relay 的 /sub/catalog.json",
+                        }),
+                    }
+                } else if body.starts_with("#EXTM3U") {
+                    let st = count_m3u_channels(body);
                     json!({
                         "ok": true,
                         "online": true,
                         "status": 200,
-                        "channels": channels,
+                        "format": "m3u",
+                        // `channels` 是唯一频道数（导入后的列表条数），`lines` 是线路数（同频道可多行）。
+                        "channels": st.channels,
+                        "lines": st.lines,
+                        "noTvgId": st.no_id,
                         "elapsedMs": elapsed_ms,
                     })
                 } else {
@@ -1675,6 +1811,7 @@ pub fn source_relay_probe(args: &Value) -> Result<Value, String> {
                         "ok": true,
                         "online": false,
                         "status": 200,
+                        "format": "m3u",
                         "channels": 0,
                         "elapsedMs": elapsed_ms,
                         "error": "中枢返回 200 但不是 M3U（缺少 #EXTM3U），请确认地址是 Relay 中枢",
@@ -1692,6 +1829,7 @@ pub fn source_relay_probe(args: &Value) -> Result<Value, String> {
                     "ok": true,
                     "online": false,
                     "status": resp.status,
+                    "format": fmt,
                     "channels": 0,
                     "elapsedMs": elapsed_ms,
                     "error": format!("HTTP {}：{reason}", resp.status),
@@ -1733,10 +1871,13 @@ pub fn source_relay_probe(args: &Value) -> Result<Value, String> {
         }
     };
     fluxhub::elog!(
-        "[source] relay_probe online={} status={} channels={} elapsedMs={}",
+        "[source] relay_probe format={} online={} status={} channels={} live={} withAlt={} elapsedMs={}",
+        fmt,
         reply.get("online").and_then(Value::as_bool).unwrap_or(false),
         reply.get("status").and_then(Value::as_u64).unwrap_or(0),
         reply.get("channels").and_then(Value::as_u64).unwrap_or(0),
+        reply.get("liveChannels").and_then(Value::as_u64).unwrap_or(0),
+        reply.get("withAltChannels").and_then(Value::as_u64).unwrap_or(0),
         reply.get("elapsedMs").and_then(Value::as_u64).unwrap_or(0)
     );
     Ok(reply)
@@ -3527,9 +3668,140 @@ mod tests {
     #[test]
     fn relay_probe_counts_extinf_and_validates_input() {
         let m3u = "#EXTM3U\n#EXTINF:-1 tvg-id=\"c1\" group-title=\"央视\",CCTV-1\nhttp://a/1\n  #EXTINF:-1,CCTV-2\nhttp://a/2\n";
-        assert_eq!(count_m3u_entries(m3u), 2);
-        assert_eq!(count_m3u_entries("#EXTM3U\n"), 0);
+        let st = count_m3u_channels(m3u);
+        assert_eq!(st.lines, 2, "缩进的 #EXTINF 也要算一行");
+        assert_eq!(st.no_id, 1, "没写 tvg-id 的那行计为无 id");
+        assert_eq!(st.channels, 2, "有 id 的 1 个 + 无 id 的 1 个");
+        assert_eq!(count_m3u_channels("#EXTM3U\n").lines, 0);
         let err = source_relay_probe(&json!({})).unwrap_err();
         assert!(err.contains("缺少 url"), "{err}");
+    }
+
+    /// R66：中枢对同一频道可给多行（缺省上限 3），客户端内核按 `tvg-id` 合并成一个频道。
+    /// 探测摘要必须按「唯一 tvg-id」报频道数，否则用户看到 3 个、列表里只有 1 个。
+    #[test]
+    fn m3u_channel_count_merges_relay_multi_line_per_channel() {
+        // 取 Relay `/sub/m3u` 真实形态：同频道三行、tvg-id 是稳定键 `rh:…`。
+        let body = "\u{feff}#EXTM3U\n\
+                    #EXTINF:-1 tvg-id=\"rh:综合频道|央视\" tvg-logo=\"\" group-title=\"央视\",综合频道\nhttp://a/1.m3u8\n\
+                    #EXTINF:-1 tvg-id=\"rh:综合频道|央视\" tvg-logo=\"\" group-title=\"央视\",综合频道\nhttp://b/1.m3u8\n\
+                    #EXTINF:-1 tvg-id=\"rh:综合频道|央视\" tvg-logo=\"\" group-title=\"央视\",综合频道\nhttp://c/1.m3u8\n\
+                    #EXTINF:-1 tvg-id=\"rh:卫视|卫视\" group-title=\"卫视\",卫视\nhttp://d/1.m3u8\n";
+        let st = count_m3u_channels(body);
+        assert_eq!(st.lines, 4, "行数仍是 4");
+        assert_eq!(st.channels, 2, "唯一 tvg-id 只有 2 个，导入后列表就是 2 条");
+        assert_eq!(st.no_id, 0);
+
+        // 无 tvg-id 的源：每行退化成按标题建键，各算一个频道；并单独报 noTvgId 便于提示。
+        let bare = "#EXTM3U\n#EXTINF:-1,甲\nhttp://a/1\n#EXTINF:-1,乙\nhttp://a/2\n";
+        let st = count_m3u_channels(bare);
+        assert_eq!((st.lines, st.channels, st.no_id), (2, 2, 2));
+
+        // 无引号写法的 tvg-id 也要取到值（少数源如此）。
+        let unquoted = "#EXTM3U\n#EXTINF:-1 tvg-id=c9 group-title=\"x\",台\nhttp://a/1\n";
+        assert_eq!(extinf_tvg_id("#EXTINF:-1 tvg-id=c9 group-title=\"x\",台").as_deref(), Some("c9"));
+        assert_eq!(count_m3u_channels(unquoted).channels, 1);
+        // 空值算「无 id」，不能把两个空 tvg-id 的行合并成一个频道。
+        let empty = "#EXTM3U\n#EXTINF:-1 tvg-id=\"\" ,甲\nhttp://a/1\n#EXTINF:-1 tvg-id=\"\",乙\nhttp://a/2\n";
+        let st = count_m3u_channels(empty);
+        assert_eq!((st.channels, st.no_id), (2, 2));
+    }
+
+    #[test]
+    fn catalog_stats_reads_existing_fields_only() {
+        // 取 Relay `/sub/catalog.json` 真实结构：{app,version,count,items:[CatalogEntry…]}。
+        let body = r#"{
+  "app": "FluxHub Relay",
+  "version": "0.1.0",
+  "count": 3,
+  "items": [
+    {"id":"rh:cctv-1|央视","title":"CCTV-1","group":"央视","url":"http://a/1",
+     "alt_urls":["http://a/2"],"hint_kind":"live","score":0.9,"status":"ok","source_id":"s1"},
+    {"id":"rh:cctv-2|央视","title":"CCTV-2","group":"央视","url":"http://a/3",
+     "hint_kind":"live","score":0.5,"status":"pending","source_id":"s1"},
+    {"id":"rh:电影|点播","title":"电影","group":"点播","url":"http://a/4",
+     "hint_kind":"movie","score":0.4,"status":"bad","source_id":"s2"}
+  ]
+}"#;
+        let (st, dist) = parse_catalog_stats(body).expect("应能解析目录");
+        assert_eq!(st.channels, 3);
+        assert_eq!(st.live, 2, "只按 hint_kind=live 计直播");
+        assert_eq!(st.with_alt, 1, "只有 alt_urls 非空的条目算带备选");
+        assert_eq!(st.status_ok, 1);
+        assert_eq!(dist.get("ok"), Some(&1));
+        assert_eq!(dist.get("pending"), Some(&1));
+        assert_eq!(dist.get("bad"), Some(&1));
+
+        // 缺 items / 非 JSON / 空数组的边界。
+        assert!(parse_catalog_stats(r#"{"app":"FluxHub Relay"}"#).is_none());
+        assert!(parse_catalog_stats("not json").is_none());
+        let (empty, dist) = parse_catalog_stats(r#"{"items":[]}"#).unwrap();
+        assert_eq!(empty.channels, 0);
+        assert!(dist.is_empty());
+
+        // 状态缺失归入 unknown，且不影响其它统计。
+        let (miss, dist) =
+            parse_catalog_stats(r#"{"items":[{"hint_kind":"live","status":""}]}"#).unwrap();
+        assert_eq!(miss.channels, 1);
+        assert_eq!(dist.get("unknown"), Some(&1));
+    }
+
+    /// 真机联调（`#[ignore]`）：对着真实 Relay 实例跑一遍两条订阅出口，
+    /// 证明「客户端真的能把中枢发的东西读进来」，而不只是单测里的假报文。
+    ///
+    /// 用法：先起中枢实例，再设 `FLUXHUB_E2E_RELAY=http://127.0.0.1:18787`
+    /// 与 `FLUXHUB_E2E_KEY=<签发到的订阅 key>`，然后
+    /// `cargo test relay_e2e_live -- --ignored --nocapture`。
+    #[test]
+    #[ignore = "真机联调：需要运行中的 Relay 实例与已签发的订阅 key"]
+    fn relay_e2e_live_m3u_and_catalog_agree() {
+        let base = match std::env::var("FLUXHUB_E2E_RELAY") {
+            Ok(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/').to_string(),
+            _ => return,
+        };
+        let key = match std::env::var("FLUXHUB_E2E_KEY") {
+            Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+            _ => return,
+        };
+
+        let m = source_relay_probe(&json!({
+            "url": format!("{base}/sub/m3u?key={key}"),
+            "allowPrivate": true,
+        }))
+        .expect("m3u 探测不应报错");
+        assert_eq!(m["online"], true, "m3u 出口未在线: {m}");
+        assert_eq!(m["format"], "m3u");
+        let m3u_channels = m["channels"].as_u64().unwrap_or(0);
+        assert!(m3u_channels >= 1, "m3u 出口频道数应 ≥1，实际 {m3u_channels}");
+
+        let c = source_relay_probe(&json!({
+            "url": format!("{base}/sub/catalog.json?key={key}"),
+            "allowPrivate": true,
+            "format": "catalog",
+        }))
+        .expect("catalog 探测不应报错");
+        assert_eq!(c["online"], true, "catalog 出口未在线: {c}");
+        assert_eq!(c["format"], "catalog");
+        // 两条出口各自独立生成的清单，频道数必须一致；不一致就是两端口径又裂了。
+        assert_eq!(
+            c["channels"].as_u64().unwrap_or(0),
+            m3u_channels,
+            "m3u 与 catalog 频道数不一致: {m} vs {c}"
+        );
+        assert!(c["statusDist"].is_object(), "statusDist 应是对象: {c}");
+        println!("m3u={m}\ncatalog={c}");
+
+        // 错 key 必须落到可读原因，而不是「在线 0 频道」误导用户去查网络。
+        let bad = source_relay_probe(&json!({
+            "url": format!("{base}/sub/m3u?key=definitely-wrong"),
+            "allowPrivate": true,
+        }))
+        .expect("错 key 探测不应 panic");
+        assert_eq!(bad["online"], false, "错 key 不应被判在线: {bad}");
+        assert_eq!(bad["status"], 401);
+        assert!(
+            bad["error"].as_str().unwrap_or("").contains("订阅密钥"),
+            "错 key 的提示应指向密钥而非网络: {bad}"
+        );
     }
 }

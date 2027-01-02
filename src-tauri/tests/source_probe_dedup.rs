@@ -1095,3 +1095,164 @@ fn seven_kernel_source_commands_are_shared_and_the_two_network_ones_are_shell_si
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// R68：Relay 目录 JSON（`/sub/catalog.json`）作为可导入源
+//
+// 背景：中枢 `/sub/catalog.json` 下发 `alt_urls`（全量备选线路）、`status`、`score`，
+// 而 m3u 出口每条频道被 `RELAY_SUB_MAX_LINKS_PER_CHANNEL` 截到 3 行。客户端此前只认
+// m3u / txt，catalog 根本无法导入；且 UI 把源登记成 `m3u`，JSON 被当 m3u 解析 → 0 条。
+// ---------------------------------------------------------------------------
+
+#[test]
+fn discover_accepts_catalog_kind_as_direct_candidate() {
+    // catalog 与 m3u / txt 同属「直入候选」：discover 只登记地址，解析在 refresh 里按 kind 分派。
+    // 不补这个分支，discover 会把它当未知 kind 报错，发现源这条路就断了。
+    let mut cfg = SourceConfig::default();
+    cfg.discovery = vec![DiscoveryEntry {
+        id: "d-cat".into(),
+        kind: "catalog".into(),
+        url: "http://relay.example/sub/catalog.json?key=k".into(),
+        enabled: true,
+        extract_rules: vec![],
+    }];
+    let mut t = Stub::new();
+    let res = discover(&mut t, &cfg);
+    assert!(
+        !res.errors.iter().any(|e| e.contains("未知 kind")),
+        "catalog 不应被当成未知 kind：{:?}",
+        res.errors
+    );
+    assert_eq!(res.candidates.len(), 1, "{:?}", res.candidates);
+    assert_eq!(res.candidates[0].kind, "catalog", "候选必须保留 catalog 类型，采纳后才走 JSON 解析");
+    assert!(t.calls.is_empty(), "直入候选不应先去拉内容");
+}
+
+const RELAY_CATALOG: &str = r#"{"app":"FluxHub Relay","count":2,"items":[
+{"id":"rh:综合演示1|演示频道","title":"综合演示1","group":"演示频道","logo":"http://l.example/1.png","url":"http://a.example/1","alt_urls":["http://b.example/1","http://a.example/1"],"hint_kind":"live","score":0.9,"status":"ok","source_id":"src-demo"},
+{"id":"rh:影视演示2|演示频道","title":"影视演示2","group":"演示频道","url":"http://a.example/2","alt_urls":[],"hint_kind":"live","score":0.8,"status":"bad","source_id":"src-demo"}]}"#;
+
+#[test]
+fn catalog_json_expands_alt_urls_into_same_id_lines() {
+    let items = parse_catalog_json(RELAY_CATALOG);
+    assert_eq!(
+        items.len(),
+        3,
+        "2 条主线路 + 1 条备选（与主地址重复的那条被去重）: {items:?}"
+    );
+    assert!(
+        items.iter().all(|i| i.kind == SourceKind::Live),
+        "一律 Live：与 m3u 路径同构，避免两条导入路径出两套类型"
+    );
+    let first: Vec<_> = items
+        .iter()
+        .filter(|i| i.id == "rh:综合演示1|演示频道")
+        .collect();
+    assert_eq!(first.len(), 2, "主地址与备选必须同 id，才归并成一个频道");
+    assert_eq!(first[0].url, "http://a.example/1");
+    assert_eq!(first[1].url, "http://b.example/1");
+    assert_eq!(first[0].title, "综合演示1");
+    assert_eq!(first[0].group.as_deref(), Some("演示频道"));
+    assert_eq!(first[0].logo.as_deref(), Some("http://l.example/1.png"));
+    assert!(!first[0].need_resolve);
+    assert_eq!(
+        items
+            .iter()
+            .filter(|i| i.id == "rh:影视演示2|演示频道")
+            .count(),
+        1,
+        "无 alt_urls 的只有一条"
+    );
+}
+
+#[test]
+fn catalog_and_m3u_paths_yield_the_same_channel_identity() {
+    // 同一个中枢频道：走 catalog 与走 m3u 必须拿到同一个 id 与同一个归并键，
+    // 否则屏蔽 / 改名 / 收藏 / 进度会按导入路径分裂成两套。
+    let body = m3u(&[m3u_line(
+        "rh:综合演示1|演示频道",
+        "综合演示1",
+        "演示频道",
+        "http://a.example/1",
+    )]);
+    let from_m3u = fluxhub::plugins::core_m3u::parse_m3u(&body);
+    let from_cat = parse_catalog_json(RELAY_CATALOG);
+    assert_eq!(from_m3u[0].id, from_cat[0].id, "两路径条目 id 必须同键");
+    assert_eq!(
+        channel_key(&from_m3u[0].id, &from_m3u[0].title),
+        channel_key(&from_cat[0].id, &from_cat[0].title),
+        "归并键也必须一致"
+    );
+}
+
+#[test]
+fn catalog_json_tolerates_missing_id_and_bad_payload() {
+    let no_id = r#"{"items":[{"title":"T","url":"http://a.example/9"}]}"#;
+    let a = parse_catalog_json(no_id);
+    let b = parse_catalog_json(no_id);
+    assert_eq!(a.len(), 1);
+    assert!(
+        a[0].id.starts_with("m3u-"),
+        "缺 id 按 m3u 同规则回落哈希：{}",
+        a[0].id
+    );
+    assert_eq!(a[0].id, b[0].id, "同一线路两次解析必须同 id");
+    assert!(parse_catalog_json("not json").is_empty());
+    assert!(parse_catalog_json(r#"{"items":null}"#).is_empty());
+    assert!(parse_catalog_json("{}").is_empty());
+    assert!(
+        parse_catalog_json(r#"{"items":[{"id":"x"}]}"#).is_empty(),
+        "没有 url 的条目跳过，不产出空地址频道"
+    );
+}
+
+#[test]
+fn refresh_accepts_catalog_kind_source_and_merges_lines_into_channels() {
+    // 锁死 R68 修的断层：源 kind 为 catalog 时必须真的走 JSON 解析。
+    // 以前源被登记成 m3u，JSON 文本进 parse_m3u → 0 条，等于白导。
+    let url = "http://relay.example/sub/catalog.json?key=k";
+    let mut t = Stub::new()
+        .ok200(url, RELAY_CATALOG)
+        .ok("http://a.example/1", 206, "#EXTM3U\n")
+        .ok("http://b.example/1", 206, "#EXTM3U\n")
+        .ok("http://a.example/2", 206, "#EXTM3U\n");
+    let mut cfg = SourceConfig::default();
+    cfg.sources = vec![SourceEntry {
+        kind: "catalog".into(),
+        ..source("s-cat", url)
+    }];
+
+    let mut events: Vec<SourceEvent> = Vec::new();
+    let outcome = {
+        let mut emit = collect_events(&mut events);
+        refresh(&mut t, &mut cfg, None, &mut emit)
+    };
+    let rep = &outcome.report;
+
+    assert_eq!(rep.fetched, 1, "源应拉到并解析成功：{rep:?}");
+    assert_eq!(rep.failed, 0, "catalog 源不应报解析失败");
+    assert_eq!(rep.probed, 3, "3 条线路（1 主 + 1 备 + 1 主）都进验效：{rep:?}");
+    assert_eq!(rep.probe_passed, 3, "三条线路都通过验效：{rep:?}");
+    // `items` 是**保留线路数**，不是频道数：三条线路都通过，就都留着。
+    assert_eq!(rep.items, 3, "{rep:?}");
+    assert_eq!(rep.groups, 1, "两个频道同属一个分组：{rep:?}");
+    assert!(rep.published, "有可用条目即发布");
+
+    // 关键：同一个频道 id 在结果里出现两条线路 → `alt_urls` 真的进来了，
+    // 并且按中枢给的同一把键归并到同一频道名下（不是两个平行频道）。
+    let pl = rep.playlist.as_ref().expect("发布时附播放列表");
+    let arr = pl
+        .get("items")
+        .and_then(|v| v.as_array())
+        .expect("playlist.items");
+    let c1 = arr
+        .iter()
+        .filter(|i| i["id"] == json!("rh:综合演示1|演示频道"))
+        .count();
+    let c2 = arr
+        .iter()
+        .filter(|i| i["id"] == json!("rh:影视演示2|演示频道"))
+        .count();
+    assert_eq!(c1, 2, "第一频道 = 主线路 + 备选线路共 2 条：{arr:?}");
+    assert_eq!(c2, 1, "无 alt_urls 的频道只有 1 条：{arr:?}");
+}

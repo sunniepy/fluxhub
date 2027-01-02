@@ -710,7 +710,16 @@ class BrowserBridge implements HostBridge {
     if (name === 'source_relay_probe') {
       const url = String(args?.url ?? '').trim();
       if (!url) throw new Error('source_relay_probe: 缺少 url');
-      return { ok: true, online: true, status: 200, channels: 3, elapsedMs: 12, preview: true } as T;
+      // R65：按请求口径给不同形状的演示回报，让目录分支在预览模式下也能验。
+      if (String(args?.format ?? '') === 'catalog') {
+        return {
+          ok: true, online: true, status: 200, format: 'catalog',
+          channels: 3, liveChannels: 2, withAltChannels: 1,
+          statusDist: { ok: 2, pending: 1 },
+          elapsedMs: 12, preview: true,
+        } as T;
+      }
+      return { ok: true, online: true, status: 200, format: 'm3u', channels: 3, elapsedMs: 12, preview: true } as T;
     }
     if (name === 'source_rollback') {
       return {

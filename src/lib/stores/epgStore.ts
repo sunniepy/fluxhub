@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import { bridge } from '../bridge';
+import { isPrivateFeedUrl } from './sourceModel';
 
 export interface EpgChannel {
   id: string;
@@ -122,11 +123,39 @@ export async function importEpgFileBase64(base64: string, fileName: string): Pro
 /**
  * 从地址导入（Windows 壳 `epg_fetch`：WinHTTP 下载，跟随重定向，走系统代理）。
  * 地址可指向 `.xml` 或 `.xml.gz`。
+ *
+ * `allowPrivate`（R69）：中枢默认跑在 `127.0.0.1:8787`，不放开私网，两家在节目单上根本接不通。
+ * 不传时按地址判断——这个地址是用户自己填的，与直播源订阅同一口径；公网地址照旧过 SSRF 门禁。
  */
-export async function importEpgFromUrl(url: string): Promise<EpgImportResult> {
-  const result = await bridge.sendCommand<EpgImportResult>('epg_fetch', { url });
+export async function importEpgFromUrl(url: string, allowPrivate?: boolean): Promise<EpgImportResult> {
+  const priv = allowPrivate ?? isPrivateFeedUrl(url);
+  const result = await bridge.sendCommand<EpgImportResult>('epg_fetch', { url, allowPrivate: priv });
   await loadEpgDay();
   return result;
+}
+
+/**
+ * 从 Relay 中枢导入节目单（R69）。
+ *
+ * 两件中枢侧的口径决定了这个入口必须专门写，不能拿通用地址导入凑：
+ * 1. `/sub/epg.xml?bind=1` 的 `<channel id>` 是出口稳定键 `rh:…`，与 m3u 的 `tvg-id` 同键
+ *    → 导入后能按 tvg-id 直查命中，不必掉进名称模糊匹配；
+ * 2. 中枢默认窗口只有 `[now-1h, now+24h]`——对播放器订阅是合理默认，对「把节目单导进库」
+ *    就是「导入成功但只看得见今天」。所以这里显式要一个宽窗口（默认前天到后七天）。
+ *
+ * 地址是用户自己填的本机/局域网中枢，故 `allowPrivate` 恒为 true。
+ */
+export async function importRelayEpgFromUrl(
+  base: string,
+  key: string,
+  opts: { sinceMs?: number; untilMs?: number } = {},
+): Promise<EpgImportResult> {
+  const now = Date.now();
+  const since = Math.floor((opts.sinceMs ?? now - 2 * 86_400_000) / 1000);
+  const until = Math.floor((opts.untilMs ?? now + 7 * 86_400_000) / 1000);
+  const root = base.trim().replace(/\/+$/, '');
+  const url = `${root}/sub/epg.xml?bind=1&key=${encodeURIComponent(key)}&since=${since}&until=${until}`;
+  return importEpgFromUrl(url, true);
 }
 
 /**

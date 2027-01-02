@@ -67,6 +67,7 @@
   } from '../stores/sourceModel';
   import { readStorage, writeStorage } from '../storage';
   import { bridge } from '../bridge';
+  import { importRelayEpgFromUrl } from '../stores/epgStore';
 
   let kind = $state('m3u');
   let urlInput = $state('');
@@ -109,12 +110,16 @@
   let relayBase = $state('http://127.0.0.1:8787');
   let relayKey = $state('');
   let relayLiveOnly = $state(false);
-  const relayOut = $derived(relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly));
+  /* R65：输出格式——m3u 给播放器；catalog.json 给认 JSON 目录的第三方软件（含备选/分值/状态）。 */
+  let relayFormat = $state<'m3u' | 'catalog'>('m3u');
+  const relayOut = $derived(relayOutputUrl(relayBase, relayKey, relayFormat, relayLiveOnly));
   const relayMasked = $derived(relayOut.url ? maskRelayOutputUrl(relayOut.url) : '');
   let relayKeyVisible = $state(false);
   let relayProbing = $state(false);
   let relayProbe = $state<RelayProbeReply | null>(null);
   const relayProbeText = $derived(relayProbeSummary(relayProbe));
+  /** R69：正在从同一个中枢同步节目单（`/sub/epg.xml?bind=1`）。 */
+  let relayEpgBusy = $state(false);
 
   /* R53：左栏列表筛选（发现源 / 已确认源共用）。 */
   let listFilter = $state('');
@@ -176,12 +181,20 @@
 
   function saveRelayDraft(): void {
     relayProbe = null;
-    writeStorage(RELAY_HUB_KEY, JSON.stringify({ base: relayBase, key: relayKey, liveOnly: relayLiveOnly }));
+    writeStorage(
+      RELAY_HUB_KEY,
+      JSON.stringify({
+        base: relayBase,
+        key: relayKey,
+        liveOnly: relayLiveOnly,
+        format: relayFormat,
+      }),
+    );
   }
 
   /** R59：对当前 Relay 输出地址做一次真实在线探测（主程序走 WinHTTP，预览模式走 mock）。 */
   async function probeRelay(): Promise<void> {
-    const out = relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly);
+    const out = relayOutputUrl(relayBase, relayKey, relayFormat, relayLiveOnly);
     if (out.error) {
       say(out.error, 'warn');
       return;
@@ -192,6 +205,7 @@
     try {
       const r = await bridge.sendCommand<RelayProbeReply>('source_relay_probe', {
         url: out.url,
+        format: relayFormat,
         allowPrivate: out.needsPrivate || $sourceConfig.allowPrivate,
       });
       relayProbe = r;
@@ -203,6 +217,42 @@
       say(relayProbeSummary(relayProbe), 'warn');
     } finally {
       relayProbing = false;
+    }
+  }
+
+  /**
+   * R69：把中枢节目单同步进客户端 EPG 库。
+   *
+   * 走的是 `importRelayEpgFromUrl`——地址由这里拼，因为两件事只有我们知道：
+   * `?bind=1`（让中枢把 `<channel id>` 重写成出口稳定键 `rh:…`，与 m3u 的 tvg-id 同键），
+   * 以及一个宽窗口（中枢默认只给 `[now-1h, now+24h]`，不带宽窗口等于只导进今天）。
+   */
+  async function syncRelayEpg(): Promise<void> {
+    if (relayEpgBusy) return;
+    const base = relayBase.trim();
+    const key = relayKey.trim();
+    if (!base) {
+      say('先填中枢地址', 'warn');
+      return;
+    }
+    if (!key) {
+      say('先填订阅密钥（中枢「订阅密钥」里的 relay-…）', 'warn');
+      return;
+    }
+    relayEpgBusy = true;
+    try {
+      const r = await importRelayEpgFromUrl(base, key);
+      say(
+        r.stored > 0
+          ? `节目单已同步：${r.channels} 个频道 / ${r.stored} 条节目（按 tvg-id 直接对上频道）`
+          : `${r.channels} 个频道已对上，但窗口内没有节目——中枢侧节目还没抓到或窗口太窄`,
+        r.stored > 0 ? 'ok' : 'warn',
+      );
+    } catch (e) {
+      const err = e instanceof Error ? e.message : String(e);
+      say(`节目单同步失败：${err.replace(/^epg_(import|fetch):\s*/, '')}`, 'err');
+    } finally {
+      relayEpgBusy = false;
     }
   }
 
@@ -225,6 +275,7 @@
     relayBase = parsed.base;
     relayKey = parsed.key;
     relayLiveOnly = parsed.liveOnly === true;
+    relayFormat = parsed.format === 'catalog' ? 'catalog' : 'm3u';
     saveRelayDraft();
     say('已从完整输出地址解析出中枢地址与订阅密钥');
     return true;
@@ -240,7 +291,7 @@
 
   /** R53：复制含订阅密钥的完整输出地址（给外部播放器或排查用），并提醒勿外传。 */
   async function copyRelayOutput(): Promise<void> {
-    const out = relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly);
+    const out = relayOutputUrl(relayBase, relayKey, relayFormat, relayLiveOnly);
     if (out.error) {
       say(out.error, 'warn');
       return;
@@ -276,10 +327,17 @@
     const raw = readStorage(RELAY_HUB_KEY);
     if (!raw) return;
     try {
-      const o = JSON.parse(raw) as { base?: unknown; key?: unknown; liveOnly?: unknown };
+      const o = JSON.parse(raw) as {
+        base?: unknown;
+        key?: unknown;
+        liveOnly?: unknown;
+        format?: unknown;
+      };
       if (typeof o.base === 'string' && o.base.trim()) relayBase = o.base;
       if (typeof o.key === 'string') relayKey = o.key;
       if (typeof o.liveOnly === 'boolean') relayLiveOnly = o.liveOnly;
+      // R65：旧草稿没有 format 字段，缺省保持 m3u，行为与 R59 一致。
+      if (o.format === 'catalog' || o.format === 'm3u') relayFormat = o.format;
     } catch {
       void 0;
     }
@@ -416,7 +474,7 @@
   /** R52：把 Relay 中枢输出（`/sub/m3u?key=…`）直接加入已确认源或发现源。 */
   function addRelayOutput(target: 'sources' | 'discovery'): void {
     saveRelayDraft();
-    const out = relayOutputUrl(relayBase, relayKey, 'm3u', relayLiveOnly);
+    const out = relayOutputUrl(relayBase, relayKey, relayFormat, relayLiveOnly);
     if (out.error) {
       say(out.error, 'warn');
       return;
@@ -428,8 +486,11 @@
     }
     const enablePrivate = out.needsPrivate && !$sourceConfig.allowPrivate;
     if (enablePrivate) updateSourceConfig((c) => ({ ...c, allowPrivate: true }));
-    if (target === 'sources') addSourceEntry(out.url, 'm3u');
-    else addDiscoveryEntry('m3u', out.url);
+    // R68：源类型必须跟着输出格式走。以前这里硬编码 'm3u'，用户把格式选成 catalog 后，
+    // 探测显示「N 个频道、带备选」，加入源却按 m3u 去解析 JSON → 0 条，等于白导。
+    const srcKind = relayFormat === 'catalog' ? 'catalog' : 'm3u';
+    if (target === 'sources') addSourceEntry(out.url, srcKind);
+    else addDiscoveryEntry(srcKind, out.url);
     void flushSourceConfig();
     const where = target === 'sources' ? '已确认源' : '发现源';
     say(
@@ -786,6 +847,22 @@
           </div>
         </div>
       </div>
+      <label class="chk relay-format">
+        <input
+          type="checkbox"
+          checked={relayFormat === 'catalog'}
+          onchange={(e) => {
+            relayFormat = (e.currentTarget as HTMLInputElement).checked ? 'catalog' : 'm3u';
+            saveRelayDraft();
+            say(
+              relayFormat === 'catalog'
+                ? 'Relay 输出改为目录 JSON（catalog.json）：含备选线路、分值与状态'
+                : 'Relay 输出改回 M3U 播放列表',
+            );
+          }}
+        />
+        目录格式（catalog.json：带备选线路、分值与状态）
+      </label>
       <label class="chk relay-live">
         <input
           type="checkbox"
@@ -802,7 +879,11 @@
         <p class="hint relay-tip">{relayOut.error}</p>
       {:else}
         <p class="hint relay-out" title="含订阅密钥的中枢输出地址（预览已打码）">输出地址：<span class="url">{relayMasked}</span></p>
-        <p class="hint">默认导出中枢全部流类型（live / vod / music）；勾选「仅直播」后只拉直播流。</p>
+        <p class="hint">
+          {relayFormat === 'catalog'
+            ? '目录 JSON 供认结构化清单的第三方软件使用；播放器请用 M3U。'
+            : '默认导出中枢全部流类型（live / vod / music）；勾选「仅直播」后只拉直播流。'}
+        </p>
         {#if relayOut.needsPrivate && !$sourceConfig.allowPrivate}
           <p class="hint warn-text">本机 / 局域网中枢需放行私网地址：加入时会自动开启「允许私网地址」。</p>
         {/if}
@@ -813,6 +894,9 @@
         <button class="v-btn ghost" disabled={!!relayOut.error} onclick={() => void copyRelayOutput()}>复制输出地址</button>
         <button class="v-btn ghost" disabled={!!relayOut.error || relayProbing} onclick={() => void probeRelay()}>
           {relayProbing ? '探测中…' : '探测中枢'}
+        </button>
+        <button class="v-btn ghost" disabled={!!relayOut.error || relayEpgBusy} onclick={() => void syncRelayEpg()}>
+          {relayEpgBusy ? '同步中…' : '同步节目单'}
         </button>
       </div>
       {#if relayProbeText}

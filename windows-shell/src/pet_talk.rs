@@ -291,8 +291,9 @@ pub fn on_start(app: &AppHandle, v: &Value) {
         let _ = crate::asr::voice_cancel(&json!({}));
         fluxhub::elog!("[pet] talk start supersede prev seq={seq}");
     }
-    // R45：唤醒常听可能正占着麦克风 —— 用户主动按住说话优先，让它先让出来。
-    crate::pet_wake::stand_down();
+    // R45/R70：唤醒常听可能正占着麦克风 —— 用户主动按住说话优先，让它先让出来；
+    // 整个按住 / 松手识别期间都保持 talk_active，防止常听循环在长按超过 1.5s 后插队把本轮 ASR 作废。
+    crate::pet_wake::talk_begin();
     match crate::asr::voice_start(app, &json!({})) {
         Ok(r) => {
             let asr_id = r.get("id").and_then(Value::as_u64);
@@ -311,6 +312,7 @@ pub fn on_start(app: &AppHandle, v: &Value) {
             );
         }
         Err(e) => {
+            crate::pet_wake::talk_end();
             let code = err_code(&e);
             fluxhub::elog!("[pet] talk start failed seq={seq} code={code}");
             crate::pet_ipc::notify(
@@ -330,6 +332,7 @@ pub fn on_stop(app: &AppHandle, v: &Value) {
     let (asr_id, asr_epoch) = {
         let mut g = talk();
         let Some(st) = g.as_mut() else {
+            crate::pet_wake::talk_end();
             fluxhub::elog!("[pet] talk stop ignored (no session) seq={seq}");
             return;
         };
@@ -417,8 +420,9 @@ fn deliver_recite(seq: u64, piece: &crate::pet_content::Piece, heard_chars: usiz
         return;
     }
     finish(seq);
-    // R50：朗读期间让唤醒常听保持静默（按住说话起录的这条路径此前不会被唤醒循环估算到）。
+    // R50/R70：先挂朗读静默窗口，再放唤醒循环恢复（顺序反了会有「静默还没挂上、常听已开麦」的窄缝）。
     crate::pet_wake::hold_quiet(crate::pet_content::recite_wait_ms(piece.chars()));
+    crate::pet_wake::talk_end();
     crate::pet_ipc::notify("talk.recite", crate::pet_content::recite_event(piece, seq));
     fluxhub::elog!(
         "[pet] talk recite seq={seq} kind={} chars={} lines={} heardChars={heard_chars} turns={} ms={}",
@@ -437,8 +441,9 @@ fn deliver(seq: u64, ok: bool, code: &str, text: &str, heard_chars: usize, start
         return;
     }
     finish(seq);
-    // R51：回复 / 兜底也要外放 —— 同样让唤醒常听保持静默，别把果果自己的回答听进去。
+    // R51/R70：回复 / 兜底也要外放 —— 同样让唤醒常听保持静默；先挂静默再放行唤醒循环。
     crate::pet_wake::hold_quiet(crate::pet_content::recite_wait_ms(text.chars().count()));
+    crate::pet_wake::talk_end();
     crate::pet_ipc::notify(
         "talk.reply",
         json!({ "seq": seq, "ok": ok, "code": code, "text": text }),

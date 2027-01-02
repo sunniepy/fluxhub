@@ -15,7 +15,7 @@
 use super::check_regex;
 use crate::kernel::fxhash;
 use crate::seam::source::{HttpRequest, SourceEvent, SourceTransport};
-use crate::seam::SourceItem;
+use crate::seam::{SourceItem, SourceKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -874,7 +874,9 @@ pub fn discover(transport: &mut dyn SourceTransport, cfg: &SourceConfig) -> Disc
             continue;
         }
         match d.kind.as_str() {
-            "m3u" | "m3u_gz" | "txt" => {
+            // R68：catalog 与 m3u / txt 一样属于「直入候选」——discover 只登记候选地址，
+            // 真正的内容解析在 refresh 的 `parse_items_by_kind` 里按 kind 分派。
+            "m3u" | "m3u_gz" | "txt" | "catalog" => {
                 push(&mut res, &d.url, &d.kind, &d.id, "high");
             }
             "subscribe_json" => {
@@ -1252,9 +1254,78 @@ fn fetch_text(
     }
 }
 
+/// 解析 Relay 目录 JSON（`{items:[{id,title,group,logo,url,alt_urls,hint_kind,score,status,source_id}]}`）。
+///
+/// 与 `parse_m3u` 严格同构：**一条线路一条 `SourceItem`**。`alt_urls` 在这里展开成多条同 `id`
+/// 的条目，归并仍走内核既有的 `channel_map`（按 `(key, norm_url)` 去重、按探活与延迟择优），
+/// 不在这里另造一套「一条目多线路」的模型——两套模型迟早会漂。
+///
+/// `id` 直接用中枢给的稳定键（`rh:…`）：它与走 m3u 导入拿到的 `tvg-id` 是同一把键，
+/// 两条导入路径才会落到同一个频道身份上，否则屏蔽 / 改名 / 收藏会按路径分裂成两套。
+///
+/// `kind` 一律 `Live`：m3u 出口不带类型信息（`#EXTINF` 只有 tvg-id/logo/group），客户端本来
+/// 就把中枢的 live / vod 都当 Live；只让 catalog 单独区分会让两条路径结果不一致。要区分得
+/// 两边同时改（中枢在 m3u 里编码 kind），那是独立的一项。
+///
+/// `status` / `score` **不落 `HealthEntry`**：那是客户端按 URL 哈希维护的 0/1/2/3 状态机，
+/// 语义与中枢的 ok/pending/bad 不同，混进去会污染状态机、进而影响选路。
+pub fn parse_catalog_json(text: &str) -> Vec<SourceItem> {
+    let Ok(v) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let Some(arr) = v.get("items").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let str_of = |e: &Value, k: &str| -> Option<String> {
+        e.get(k)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let mut out: Vec<SourceItem> = Vec::with_capacity(arr.len() * 2);
+    for e in arr {
+        let Some(url) = str_of(e, "url") else { continue };
+        let title = str_of(e, "title").unwrap_or_else(|| url.clone());
+        // id 缺失时与 m3u 同规则回落哈希，保证同一条线路两次解析得到同一个 id。
+        let id = str_of(e, "id").unwrap_or_else(|| format!("m3u-{:x}", fxhash(&url)));
+        let group = str_of(e, "group");
+        let logo = str_of(e, "logo");
+        out.push(SourceItem {
+            id: id.clone(),
+            kind: SourceKind::Live,
+            title: title.clone(),
+            url: url.clone(),
+            group: group.clone(),
+            logo: logo.clone(),
+            need_resolve: false,
+        });
+        if let Some(alts) = e.get("alt_urls").and_then(Value::as_array) {
+            for a in alts {
+                let a = a.as_str().unwrap_or("").trim();
+                if a.is_empty() || a == url {
+                    continue;
+                }
+                out.push(SourceItem {
+                    id: id.clone(),
+                    kind: SourceKind::Live,
+                    title: title.clone(),
+                    url: a.to_string(),
+                    group: group.clone(),
+                    logo: logo.clone(),
+                    need_resolve: false,
+                });
+            }
+        }
+    }
+    out
+}
+
 fn parse_items_by_kind(kind: &str, text: &str) -> Vec<SourceItem> {
     match kind {
         "txt" => parse_txt_list(text),
+        // Relay 目录 JSON（`/sub/catalog.json`）：带完整备选线路，m3u 出口会被 max_per_channel 截断。
+        "catalog" => parse_catalog_json(text),
         _ => crate::plugins::core_m3u::parse_m3u(text),
     }
 }

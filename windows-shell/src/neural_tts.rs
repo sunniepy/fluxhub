@@ -1,6 +1,6 @@
-//! 离线神经语音（VITS aishell3）：主程序「语音播报」可选的自然音色。
+//! 离线神经语音（VITS fanchen-C 16kHz）：主程序「语音播报」可选的自然音色。
 //!
-//! 运行时与模型复用桌宠的 `tools/pet-tts/`（sherpa-onnx CLI + vits-icefall-zh-aishell3），
+//! 运行时与模型复用桌宠的 `tools/pet-tts/`（sherpa-onnx CLI + vits-zh-hf-fanchen-C），
 //! 不新增依赖：先用 CLI 合成 16-bit PCM WAV，Rust 侧按播报音量缩放采样，再交给 `tts.rs`
 //! 用 PowerShell `SoundPlayer` 播放。模型缺失、文本超长（>400 字）或合成失败时由 `tts.rs`
 //! 自动回退到系统 SAPI 默认音色，不阻断自动播报。
@@ -15,15 +15,18 @@ pub const VOICE_PREFIX: &str = "neural:";
 /// 神经语音适合短通知：更长文本直接回退系统语音，避免阻塞播报链路。
 pub const MAX_TEXT_CHARS: usize = 400;
 /// 单次合成最长等待：超时杀子进程，避免占住发声槽。
-pub const SYNTH_TIMEOUT: Duration = Duration::from_secs(8);
+pub const SYNTH_TIMEOUT: Duration = Duration::from_secs(15);
 /// 磁盘短时缓存上限：按 `voice + 语速档位 + 文本` 哈希命名，超出淘汰最久未用的 WAV。
 pub const CACHE_MAX_FILES: usize = 32;
 const CACHE_PREFIX: &str = "tts-";
+/// 模型/音色版本标记：写进缓存键，换模型后旧缓存自动作废。
+const ENGINE_TAG: &str = "fanchen-C-v1";
 
-const SOFT_SID: u32 = 80;
-const SOFT_LENGTH_SCALE: f32 = 1.03;
-const CHILD_SID: u32 = 45;
-const CHILD_LENGTH_SCALE: f32 = 0.92;
+/// R69：随模型换成 fanchen-C 16kHz 后的男女声说话人（原 aishell3 的 sid 80/45 已不适用）。
+const SOFT_SID: u32 = 1;
+const SOFT_LENGTH_SCALE: f32 = 1.05;
+const CHILD_SID: u32 = 50;
+const CHILD_LENGTH_SCALE: f32 = 0.95;
 
 static WAV_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -139,7 +142,7 @@ fn cache_key(nv: NeuralVoice, scale_milli: u32, clean: &str) -> String {
     let voice_short = nv.key.strip_prefix(VOICE_PREFIX).unwrap_or(nv.key);
     format!(
         "{voice_short}-{:016x}",
-        fnv1a64(format!("{}|{}|{}", nv.key, scale_milli, clean).as_bytes())
+        fnv1a64(format!("{ENGINE_TAG}|{}|{}|{}", nv.key, scale_milli, clean).as_bytes())
     )
 }
 
@@ -321,10 +324,20 @@ fn synth_to_wav_in(
     cmd.arg("--print-args=false")
         .arg(format!("--vits-model={}", dir.join("model.onnx").display()))
         .arg(format!("--vits-lexicon={}", dir.join("lexicon.txt").display()))
-        .arg(format!("--vits-tokens={}", dir.join("tokens.txt").display()))
-        .arg(format!("--sid={}", nv.sid))
+        .arg(format!("--vits-tokens={}", dir.join("tokens.txt").display()));
+    // R69：数字/日期规则 FST 与模型同目录；不传会吞掉数字。
+    let rule_fsts: Vec<String> = ["date.fst", "phone.fst", "number.fst", "new_heteronym.fst"]
+        .iter()
+        .map(|n| dir.join(n))
+        .filter(|p| p.is_file())
+        .map(|p| p.display().to_string())
+        .collect();
+    if !rule_fsts.is_empty() {
+        cmd.arg(format!("--tts-rule-fsts={}", rule_fsts.join(",")));
+    }
+    cmd.arg(format!("--sid={}", nv.sid))
         .arg(format!("--vits-length-scale={scale}"))
-        .arg("--num-threads=2")
+        .arg("--num-threads=4")
         .arg(format!("--output-filename={}", out.display()))
         .arg(&clean)
         .stdout(Stdio::null())
@@ -368,12 +381,12 @@ mod tests {
         assert!(!is_neural_voice("Microsoft Huihui Desktop"));
         let soft = parse_voice("neural:soft").unwrap();
         let child = parse_voice("neural:child").unwrap();
-        assert_eq!(soft.sid, 80);
-        assert_eq!(child.sid, 45);
-        assert_eq!(length_scale_milli(soft, 1.0), 1030);
-        assert_eq!(length_scale_milli(soft, 2.0), 515);
-        assert_eq!(length_scale_milli(soft, 0.5), 2060);
-        assert_eq!(length_scale_milli(soft, f32::NAN), 1030);
+        assert_eq!(soft.sid, 1);
+        assert_eq!(child.sid, 50);
+        assert_eq!(length_scale_milli(soft, 1.0), 1050);
+        assert_eq!(length_scale_milli(soft, 2.0), 525);
+        assert_eq!(length_scale_milli(soft, 0.5), 2100);
+        assert_eq!(length_scale_milli(soft, f32::NAN), 1050);
         assert!(parse_voice("neural:unknown").is_none());
     }
 
@@ -478,7 +491,7 @@ mod tests {
     }
 
     #[test]
-    fn synth_vits_aishell3_produces_playable_wav() {
+    fn synth_vits_fanchen_produces_playable_wav() {
         if tools_dir().is_none() {
             eprintln!("跳过：未找到 tools/pet-tts 模型与运行时");
             return;
