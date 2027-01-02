@@ -3791,6 +3791,137 @@ mod tests {
         assert!(c["statusDist"].is_object(), "statusDist 应是对象: {c}");
         println!("m3u={m}\ncatalog={c}");
 
+        // ---- R76：不只比「频道数」，比「同一个频道在两条出口是不是同一件事」----
+        //
+        // 上面那条断言只能证明两边条数相等：两条出口各自错成同一个样子时它照样绿。
+        // 这里拉原始文本，用客户端**真正的**解析器各建一份 id → 线路 的映射再对账。
+        // 真机才跑（`#[ignore]` + 环境变量），所以不会拖慢常规回归。
+        let m3u_text = String::from_utf8(
+            download_bytes_with(&format!("{base}/sub/m3u?key={key}"), "FluxHub/1.0", 8 << 20, true)
+                .expect("下载 /sub/m3u 失败"),
+        )
+        .expect("m3u 不是 UTF-8");
+        let m3u_items = fluxhub::plugins::core_m3u::parse_m3u(&m3u_text);
+        assert!(!m3u_items.is_empty(), "客户端解析器从 m3u 里一个条目都没读出来");
+
+        let cat_text = String::from_utf8(
+            download_bytes_with(
+                &format!("{base}/sub/catalog.json?key={key}"),
+                "FluxHub/1.0",
+                16 << 20,
+                true,
+            )
+            .expect("下载 /sub/catalog.json 失败"),
+        )
+        .expect("catalog 不是 UTF-8");
+        let cat: serde_json::Value = serde_json::from_str(&cat_text).expect("catalog 不是 JSON");
+        let cat_items = cat["items"].as_array().expect("catalog 缺 items 数组");
+
+        // ① 身份键集合必须逐字相等（R65/R67 的落地口径：tvg-id == catalog id）。
+        let mut m3u_ids: Vec<&str> = m3u_items.iter().map(|i| i.id.as_str()).collect();
+        m3u_ids.sort_unstable();
+        m3u_ids.dedup();
+        let mut cat_ids: Vec<&str> = cat_items
+            .iter()
+            .filter_map(|e| e["id"].as_str())
+            .collect();
+        cat_ids.sort_unstable();
+        cat_ids.dedup();
+        assert_eq!(
+            m3u_ids, cat_ids,
+            "m3u 的 tvg-id 集合与 catalog 的 id 集合不一致\nm3u={m3u_ids:?}\ncatalog={cat_ids:?}"
+        );
+
+        // ② 流类型同键同值（R72）：中枢把 kind 归一后写两边，客户端两个解析器读出来必须一致。
+        for e in cat_items {
+            let Some(id) = e["id"].as_str() else { continue };
+            let want = e["hint_kind"].as_str().unwrap_or("");
+            let expect = fluxhub::seam::SourceKind::from_hint(want);
+            let got: Vec<Option<&str>> = m3u_items
+                .iter()
+                .filter(|i| i.id == id)
+                .map(|i| Some(i.kind.as_str()))
+                .collect();
+            match expect {
+                // `epg` 不是可播内容：m3u 侧整条不出现（R72 的口径），catalog 侧照写类型。
+                None => assert!(
+                    got.is_empty(),
+                    "{id} 的 hint_kind={want:?} 不该进可播清单，m3u 侧却读出了 {got:?}"
+                ),
+                Some(k) => {
+                    assert!(!got.is_empty(), "{id} 在 catalog 里有、m3u 里没有");
+                    let k = k.as_str();
+                    assert!(
+                        got.iter().all(|g| *g == Some(k)),
+                        "{id} 的 hint_kind={want:?}（归一成 {k}）与 m3u 的 fluxhub-kind 不一致: {got:?}"
+                    );
+                }
+            }
+        }
+
+        // ③ 选优一致（R74a）：catalog 的主地址应等于 m3u 里该频道的第一条。
+        // 两边都按 `line_rank` 排，主地址若不等，说明有一侧还在按入库顺序。
+        for e in cat_items {
+            let Some(id) = e["id"].as_str() else { continue };
+            let Some(main) = e["url"].as_str() else { continue };
+            let first = m3u_items.iter().find(|i| i.id == id).map(|i| i.url.as_str());
+            assert_eq!(
+                first,
+                Some(main),
+                "{id} 两边的主地址不一致（catalog 选了 {main}，m3u 第一条是 {first:?}）"
+            );
+        }
+
+        // ④ 节目单的 <channel id> 必须是同一把键（R67），否则客户端按 id 挂不上节目。
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let epg_text = String::from_utf8(
+            download_bytes_with(
+                &format!(
+                    "{base}/sub/epg.xml?bind=1&key={key}&since={}&until={}",
+                    now.saturating_sub(7 * 86_400),
+                    now + 7 * 86_400
+                ),
+                "FluxHub/1.0",
+                32 << 20,
+                true,
+            )
+            .expect("下载 /sub/epg.xml 失败"),
+        )
+        .expect("epg 不是 UTF-8");
+        let epg_ids: Vec<&str> = epg_text
+            .split("<channel id=\"")
+            .skip(1)
+            .filter_map(|s| s.split('"').next())
+            .collect();
+        for id in &epg_ids {
+            assert!(
+                m3u_ids.contains(id),
+                "EPG 里的 <channel id=\"{id}\"> 不在 m3u 的 tvg-id 集合里，客户端按 id 挂不上节目"
+            );
+        }
+        println!(
+            "R76 衔接对账：频道 {} 个 / m3u 条目 {} 条 / EPG channel {} 个，键·类型·主地址·节目单全部一致",
+            m3u_ids.len(),
+            m3u_items.len(),
+            epg_ids.len()
+        );
+        // 诚实标注覆盖强度：demo 库每个台只有一条线路时，「主地址选优一致」这条是恒真，
+        // 真正检验它需要多线路库（中枢侧 R74a 的 4 条单测覆盖了选优本身）。
+        let multi_line = cat_items
+            .iter()
+            .filter(|e| e["alt_urls"].as_array().map(|a| !a.is_empty()).unwrap_or(false))
+            .count();
+        if multi_line == 0 {
+            println!(
+                "R76 注意：本库每个频道只有 1 条线路，「主地址选优一致」本轮未被真正检验（选优逻辑由中枢 stats_tests 覆盖）"
+            );
+        } else {
+            println!("R76 多线路频道 {multi_line} 个，「主地址选优一致」已实际检验");
+        }
+
         // 错 key 必须落到可读原因，而不是「在线 0 频道」误导用户去查网络。
         let bad = source_relay_probe(&json!({
             "url": format!("{base}/sub/m3u?key=definitely-wrong"),
