@@ -4066,4 +4066,145 @@ mod tests {
             "错 key 的提示应指向密钥而非网络: {bad}"
         );
     }
+
+    /// 联调 · 阶段一（`#[ignore]`）：以 `since=0` 打底，把快照落到文件，供阶段二续用。
+    ///
+    /// 为什么拆成两个阶段：要验「中枢撤掉一条线路 → 客户端算出哪条地址成了死链」，
+    /// 中途必须改中枢的库并重启实例，而一个测试进程没法重启另一个进程。
+    /// 于是把它切成「打底」与「对账」两个测试，中间由脚本改库重启；
+    /// 两段共用 `FLUXHUB_E2E_SNAP` 指向的快照文件。
+    ///
+    /// 环境变量：`FLUXHUB_E2E_RELAY` / `FLUXHUB_E2E_KEY` / `FLUXHUB_E2E_SNAP`（可选，缺省用临时目录）。
+    #[test]
+    #[ignore = "真机联调：需要运行中的 Relay 实例（阶段一，打底）"]
+    fn relay_e2e_catalog_stage1_snapshot_baseline() {
+        let base = match std::env::var("FLUXHUB_E2E_RELAY") {
+            Ok(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/').to_string(),
+            _ => return,
+        };
+        let key = match std::env::var("FLUXHUB_E2E_KEY") {
+            Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+            _ => return,
+        };
+        let path = e2e_snap_path();
+
+        let text = String::from_utf8(
+            download_bytes_with(
+                &format!("{base}/api/v1/catalog?key={key}&since=0"),
+                "FluxHub/1.0",
+                16 << 20,
+                true,
+            )
+            .expect("下载 /api/v1/catalog?since=0 失败"),
+        )
+        .expect("v1 目录不是 UTF-8");
+        let d = fluxhub::plugins::catalog_sync::parse_delta(&text)
+            .expect("客户端读不出 v1 目录协议");
+        assert!(d.full, "since=0 必须回整包");
+        let mut snap = fluxhub::plugins::catalog_sync::CatalogSnapshot::default();
+        let rep = fluxhub::plugins::catalog_sync::patch(&mut snap, &d);
+        assert!(!rep.overflow, "整包替换不该被判超限");
+        snap.base = fluxhub::plugins::catalog_sync::base_url(&format!("{base}/sub/catalog.json?key={key}"))
+            .expect("端点派生失败");
+        let json = serde_json::to_string_pretty(&snap).expect("快照序列化失败");
+        std::fs::write(&path, json).expect("写快照文件失败");
+        println!(
+            "R89 阶段一：rev={} 线路 {} 条，快照已落 {}",
+            snap.rev,
+            snap.lines.len(),
+            path.display()
+        );
+    }
+
+    /// 联调 · 阶段二（`#[ignore]`）：读阶段一的快照，以它的 `rev` 要增量，
+    /// 断言客户端算出了「哪些线路离开了清单」「哪些频道整组下线」。
+    ///
+    /// 环境变量：`FLUXHUB_E2E_EXPECT_REMOVED`（可选，期望出现在 `removed` 里的地址子串；
+    /// 不给则只要求 `removed` 非空）。
+    #[test]
+    #[ignore = "真机联调：需要运行中的 Relay 实例（阶段二，对账）"]
+    fn relay_e2e_catalog_stage2_reports_removed_lines() {
+        let base = match std::env::var("FLUXHUB_E2E_RELAY") {
+            Ok(v) if !v.trim().is_empty() => v.trim().trim_end_matches('/').to_string(),
+            _ => return,
+        };
+        let key = match std::env::var("FLUXHUB_E2E_KEY") {
+            Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+            _ => return,
+        };
+        let path = e2e_snap_path();
+        let raw = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!("读不到阶段一的快照 {}: {e}（先跑阶段一）", path.display())
+        });
+        let mut snap: fluxhub::plugins::catalog_sync::CatalogSnapshot =
+            serde_json::from_str(&raw).expect("快照文件不是 CatalogSnapshot 的序列化形状");
+        let before_lines = snap.lines.len();
+        let before_rev = snap.rev;
+        assert!(before_rev > 0, "阶段一的快照没有版本号");
+
+        let text = String::from_utf8(
+            download_bytes_with(
+                &format!("{base}/api/v1/catalog?key={key}&since={before_rev}"),
+                "FluxHub/1.0",
+                16 << 20,
+                true,
+            )
+            .expect("下载增量目录失败"),
+        )
+        .expect("增量目录不是 UTF-8");
+        let d = fluxhub::plugins::catalog_sync::parse_delta(&text).expect("客户端读不出增量响应");
+        assert!(!d.full, "带着旧 rev 去问却回了整包，这个回合验不了下线");
+        assert!(
+            !d.up_to_date,
+            "中枢说没变化就没有下线可报——先确认库真的被改过、实例也重启过"
+        );
+        let rep = fluxhub::plugins::catalog_sync::patch(&mut snap, &d);
+
+        assert!(
+            !rep.removed.is_empty(),
+            "补丁算不出任何下线地址（deleted={} upserted={}，前 {} 条后 {} 条）",
+            rep.deleted,
+            rep.upserted,
+            before_lines,
+            snap.lines.len()
+        );
+        if let Ok(want) = std::env::var("FLUXHUB_E2E_EXPECT_REMOVED") {
+            let want = want.trim();
+            if !want.is_empty() {
+                assert!(
+                    rep.removed.iter().any(|u| u.contains(want)),
+                    "期望下线地址含 {want:?}，实际 {:?}",
+                    rep.removed
+                );
+            }
+        }
+        // 仍在清单里的地址不能出现在 removed 里——否则用户点「清理」会删掉还在用的收藏。
+        let alive: std::collections::HashSet<&str> =
+            snap.lines.iter().map(|l| l.url.as_str()).collect();
+        for u in &rep.removed {
+            assert!(
+                !alive.contains(u.as_str()),
+                "报为下线的地址 {u} 其实还在清单里"
+            );
+        }
+        println!(
+            "R89 阶段二：rev {} → {}，线路 {} → {} 条，下线 {} 条（deleted={} upserted={}）：{:?}",
+            before_rev,
+            snap.rev,
+            before_lines,
+            snap.lines.len(),
+            rep.removed.len(),
+            rep.deleted,
+            rep.upserted,
+            rep.removed
+        );
+    }
+
+    /// 两阶段共用的快照文件路径。缺省放临时目录——联调件不该写进用户的真实配置。
+    fn e2e_snap_path() -> std::path::PathBuf {
+        match std::env::var("FLUXHUB_E2E_SNAP") {
+            Ok(v) if !v.trim().is_empty() => std::path::PathBuf::from(v.trim()),
+            _ => std::env::temp_dir().join("fluxhub-e2e-catalog-snapshot.json"),
+        }
+    }
 }
