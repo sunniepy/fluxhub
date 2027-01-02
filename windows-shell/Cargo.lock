@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "fluxhub"
-version = "0.6.144"
+version = "0.6.145"
 dependencies = [
  "cc",
  "crc32fast",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "fluxhub-windows"
-version = "0.6.144"
+version = "0.6.145"
 dependencies = [
  "brotli-decompressor",
  "flate2",

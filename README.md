@@ -112,7 +112,7 @@ cargo test --offline         # installer_gate：往返/全装/篡改拒装/防�
   unbound 有 handler / 命名空间归一（禁 vendor.*）/ 装 profile 后核心动作 diff=0 /
   设备断开注销零残留 / 抢占链 E_KERNEL_INVARIANT（K-008）/ 真实 .fxp 安装默认禁用
 
-测试基线（2027-01-02 本机 `stable-x86_64-pc-windows-gnu` 实测，0.6.144）：
+测试基线（2027-01-02 本机 `stable-x86_64-pc-windows-gnu` 实测，0.6.145）：
 
 - `fluxhub` 内核库与全部集成套件（`cargo test --manifest-path src-tauri/Cargo.toml --no-default-features`，34 个套件汇总）：**796 passed / 0 failed / 1 ignored**（`s9_gate` 里 Linux 真跑 `scripts/verify-hwdec.sh` 1 条在 Windows 上 ignored）
 - `windows-shell`（`-- --test-threads=1`）：**437 passed / 0 failed / 19 ignored**（含神经语音磁盘缓存/LRU/音色隔离、孤儿临时文件清理，以及下载同名路径避让、启动前取消、订阅地址导入、Relay 探测计数、视频区移动唤醒节流、按协议选 mpv 缓存档位与任务层边界单测；release 构建 0 warning）

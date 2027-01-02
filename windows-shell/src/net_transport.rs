@@ -4120,7 +4120,9 @@ mod tests {
     /// 断言客户端算出了「哪些线路离开了清单」「哪些频道整组下线」。
     ///
     /// 环境变量：`FLUXHUB_E2E_EXPECT_REMOVED`（可选，期望出现在 `removed` 里的地址子串；
-    /// 不给则只要求 `removed` 非空）。
+    /// 不给则只要求 `removed` 非空）、`FLUXHUB_E2E_EXPECT_DELETED`（可选，整组下线数；
+    /// 缩线必须给 0）、`FLUXHUB_E2E_EXPECT_NOT_REMOVED`（可选，逗号分隔的地址子串，
+    /// 这些「换了主人但没死」的地址不许出现在 `removed` 里）。
     #[test]
     #[ignore = "真机联调：需要运行中的 Relay 实例（阶段二，对账）"]
     fn relay_e2e_catalog_stage2_reports_removed_lines() {
@@ -4197,6 +4199,23 @@ mod tests {
                     rep.deleted, n,
                     "整组下线数不符（期望 {n}，实际 {}；缩线应不产生 deleted）",
                     rep.deleted
+                );
+            }
+        }
+        // 反向：被中枢「挪给另一台」的地址不许报成下线。上面那句通用循环也能抓到这种错，
+        // 但它抓到时报的是「这个地址还在清单里」——看不出场景意图，也不好判断是该改实现
+        // 还是该改 fixture。这条断言本身就是场景说明：A 少了一条线、地址换了主人，
+        // 用户收藏它照样能播，报下线就是在教用户删掉一个还能用的收藏。
+        if let Ok(want) = std::env::var("FLUXHUB_E2E_EXPECT_NOT_REMOVED") {
+            for piece in want.split(',') {
+                let piece = piece.trim();
+                if piece.is_empty() {
+                    continue;
+                }
+                assert!(
+                    !rep.removed.iter().any(|u| u.contains(piece)),
+                    "地址 {piece:?} 是挪给别的频道了（没死），不该报成下线；实际 {:?}",
+                    rep.removed
                 );
             }
         }
