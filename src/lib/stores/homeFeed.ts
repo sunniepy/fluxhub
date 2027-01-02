@@ -105,7 +105,7 @@ function pickLiveChannel(
   const living = channels.filter((c) =>
     programmes.some((p) => p.channel_id === c.id && p.start_ms <= now && p.stop_ms > now));
   const pool = living.length ? living : channels;
-  return pool.find((c) => matchItem(c.name, items)) ?? pool[0];
+  return pool.find((c) => matchChannel(c, items)) ?? pool[0];
 }
 
 const emptyByTrack = (): Record<Track, RailCard[]> => ({ live: [], vod: [], reading: [], audio: [] });
@@ -114,6 +114,22 @@ const emptyFlags = (): Record<Track, boolean> => ({ live: false, vod: false, rea
 /** 频道名归一化：去空白 / 括号注记 / 大小写，用于 EPG 频道 ↔ 播放列表条目关联。 */
 function norm(s: string): string {
   return s.replace(/[\s\u3000]+/g, '').replace(/[（(].*?[)）]/g, '').toLowerCase();
+}
+
+/**
+ * 按身份键匹配（R71）：EPG 的 `channel id` 与播放列表条目的 `id`（即 M3U 的 `tvg-id`）是同一把键。
+ *
+ * 这是 R65/R67 在两端把 `tvg-id` 统一成 `rh:{归一标题}|{归一分组}` 之后才成立的能力，
+ * 在它之前只能靠名字猜。名字匹配有两个早就存在的坑：
+ * - `/sub/epg.xml?bind=1` 的 `<display-name>` 可能是 EPG 侧声明覆盖后的名字（中枢 v1.75 口径：
+ *   同一 id 两边都有时展示名取 EPG 的），与播放列表里的名字不同 → 名字匹配落空；
+ * - 名字里有括号注记、全角空格、繁简差异时，归一化也救不回来。
+ * id 相等则是确定的，不依赖任何一个字。
+ */
+function matchItemById(id: string, items: PlaylistItem[]): PlaylistItem | null {
+  const key = id.trim();
+  if (!key) return null;
+  return items.find((it) => it.id === key) ?? null;
 }
 
 /** EPG 频道名 ↔ 播放列表条目：先精确命中，再退化到互相包含。 */
@@ -126,6 +142,16 @@ function matchItem(name: string, items: PlaylistItem[]): PlaylistItem | null {
     const k = norm(it.title);
     return k !== '' && (key.includes(k) || k.includes(key));
   }) ?? null;
+}
+
+/**
+ * EPG 频道 → 播放列表条目：**先按 id，再退到名字**。
+ *
+ * 名字兜底必须留着：第三方 EPG（如 51zmt）的 `channel id` 是 `cctv1` 这种，
+ * 而播放列表若没有 tvg-id（客户端回落成 `m3u-{hash}`），两边只有名字能对上。
+ */
+function matchChannel(channel: { id: string; name: string }, items: PlaylistItem[]): PlaylistItem | null {
+  return matchItemById(channel.id, items) ?? matchItem(channel.name, items);
 }
 
 /**
@@ -153,7 +179,7 @@ function liveCards(
     // continues_prev：卡片起点不升级「可预约」——phaseOf 仍按 now 算，这里不做任何加工。
     // continues_next：end_ts 只用于几何渲染，不进唤醒 edges。
     if (p.continues_next) excludes.push(p.stop_ms);
-    const item = matchItem(channelName || p.title, items);
+    const item = matchItemById(p.channel_id, items) ?? matchItem(channelName || p.title, items);
     if (item?.url) {
       sources[id] = { url: item.url, title: channelName ? `${channelName} · ${title}` : title, label: `播放列表 · ${item.title}` };
     }
