@@ -23,6 +23,7 @@
   import { sampleXmltv } from '../stores/epgDemo';
   import { epgAirtimeHint, matchPlaylistForChannel } from '../stores/epgMatch';
   import { switchToChannel } from '../stores/channelSwitch';
+  import { channelNoOf } from '../stores/channelFold';
   import { playlistSession } from '../stores/playlistSession';
   import { settings } from '../stores/settingsStore';
   import { fileTooLargeMessage, fmtClock as fmt, readBase64, stripHostPrefix } from '../format';
@@ -582,20 +583,25 @@
     if (!p) return null;
     // 时段先判（未开始 / 在播 / 已过播三种文案由 `epgAirtimeHint` 一处决定）。
     const airtime = epgAirtimeHint(p, now);
-    if (airtime) return { item: null, why: airtime };
+    if (airtime) return { item: null, no: null, why: airtime };
     const items = $playlistSession?.data?.items ?? [];
-    if (items.length === 0) return { item: null, why: '尚未导入播放列表：EPG 里没有地址，起播要靠播放列表' };
+    if (items.length === 0) return { item: null, no: null, why: '尚未导入播放列表：EPG 里没有地址，起播要靠播放列表' };
     const name = channels.find((c) => c.id === p.channel_id)?.name ?? '';
     const hit = matchPlaylistForChannel({ id: p.channel_id, name }, items);
-    return hit
-      ? { item: hit, why: '' }
-      : { item: null, why: `频道「${name || p.channel_id}」不在当前播放列表里：先给这个台补一条源` };
+    if (!hit) {
+      return { item: null, no: null, why: `频道「${name || p.channel_id}」不在当前播放列表里：先给这个台补一条源` };
+    }
+    // R80：落点必须是「频道号」（按台折叠后的号），不是条目序号——同台多线路只占一个号。
+    const no = channelNoOf(items, hit);
+    return no === null
+      ? { item: null, no: null, why: `频道「${name || p.channel_id}」在播放列表里定位不到频道号` }
+      : { item: hit, no, why: '' };
   });
 
   async function playSelected(): Promise<void> {
     if (playing) return;
     const t = playTarget;
-    if (!selected || !t?.item) {
+    if (!selected || !t?.item || t.no === null) {
       if (t?.why) notice = t.why;
       return;
     }
@@ -604,7 +610,7 @@
     try {
       // 与遥控频道号走同一条落点：在播 → 原地 `player_cmd load`；未在播 → 默认形态 `play_open`。
       // 不另写一套起播，免得「从节目单起播」和「按频道号起播」两边行为各自演化。
-      const r = await switchToChannel(t.item.index + 1);
+      const r = await switchToChannel(t.no);
       notice = r.ok
         ? `正在播放「${r.title}」${r.how === 'external' ? '（外置播放器）' : ''}`
         : `起播失败：${r.message}`;

@@ -6,8 +6,9 @@
  * （`playQueue`）都在前端，落点收在这里一处，数字键提交与上一个/下一个频道键共用。
  *
  * 口径（为什么不按可见行号）：
- * - **频道号 = 播放列表原始序号（M3U 位置，1 起 = `item.index + 1`）**。它不随分组/
- *   搜索/排序变化；当前可见列表的 `#n` 会随过滤漂移，不能当频道号用。
+ * - **频道号 = 折叠后的「按台编号」（1 起）**，见 `channelFold`：同一频道的多条线路只占一个号。
+ *   它不随分组/搜索/排序变化；当前可见列表的 `#n` 会随过滤漂移，不能当频道号用。
+ *   （R80 以前这里是「播放列表原始条目序号」，一个台有 3 条线路就占 3 个号。）
  * - 在播（内置播放页开着）→ `player_cmd load` 原地切台，播放页不重挂载；队列换成
  *   整个播放列表（频道号是全表口径，之后的上一/下一个沿全表走）。
  * - 未在播 → 按默认播放形态 `play_open` 起播（内置/外置），与播放列表点播同一条路径。
@@ -21,6 +22,7 @@ import { playerContext, setPlayerContext } from './playerContext';
 import { playerMode } from './playerMode';
 import { settings } from './settingsStore';
 import { baseName, type PlaylistItem } from './playlistModel';
+import { channelByNo, channelCount, channelNoOf, foldChannels } from './channelFold';
 
 export type TuneOutcome =
   | {
@@ -28,7 +30,7 @@ export type TuneOutcome =
       /** 频道标题（缺标题时回落地址文件名），OSD 主文案用。 */
       title: string;
       url: string;
-      /** 频道号（原始序号，1 起）；队列项没带频道号时为 null。 */
+      /** 频道号（折叠后的按台编号，1 起）；队列项没带频道号时为 null。 */
       ch: number | null;
       /** 播放列表总频道数。 */
       count: number;
@@ -57,9 +59,16 @@ function playlistItems(): PlaylistItem[] {
   return get(playlistSession)?.data?.items ?? [];
 }
 
-/** 原始顺序（index 升序）的副本：频道号按它编号，队列也按它建。 */
-function ordered(items: PlaylistItem[]): PlaylistItem[] {
-  return [...items].sort((a, b) => a.index - b.index);
+/**
+ * 折叠后每个频道的主线路，按频道号升序。
+ *
+ * R80 起「频道号 = 按台编号」而非「按条目编号」：Relay 订阅出口对同一频道会给多条线路
+ * （缺省上限 3，`tvg-id` 相同），catalog 导入也会把 `alt_urls` 展开成同 id 多条。
+ * 沿用条目序号当频道号，一个台会占掉好几个号，数字键找台会一路撞到它的备份线路。
+ * 折叠规则见 `channelFold`。
+ */
+function channelMains(items: PlaylistItem[]): PlaylistItem[] {
+  return foldChannels(items).map((row) => row.main);
 }
 
 function displayTitle(title: string, url: string): string {
@@ -68,19 +77,23 @@ function displayTitle(title: string, url: string): string {
 }
 
 function queueOf(items: PlaylistItem[]): QueueItem[] {
+  // 一台一项（R80）：同一频道的多条线路只占一个号，队列项带主线路地址。
   // 逐条带 `kind`（v2.19）：播放页 step() 换台后要按新条目自己的类型重新判型，
   // 沿用旧条目的类型会让「点播台切到直播台」继续按点播判定。
-  return items.map((it) => ({ title: it.title, url: it.url, ch: it.index + 1, kind: it.kind }));
+  return foldChannels(items).map((row) => ({
+    title: row.main.title,
+    url: row.main.url,
+    ch: row.no,
+    kind: row.main.kind,
+  }));
 }
 
 /**
- * 纯函数：频道号（1 起）→ 播放列表条目。越界 / 空列表返回 `null`。
- * 导出给 node 侧机检直接钉住口径（原始序号，不受筛选影响）。
+ * 纯函数：频道号（1 起，**按台编号**）→ 该频道的主线路条目。越界 / 空列表返回 `null`。
+ * 导出给 node 侧机检直接钉住口径（按台编号，不受筛选影响）。
  */
 export function channelItem(items: PlaylistItem[], n: number): PlaylistItem | null {
-  if (!Array.isArray(items) || items.length === 0) return null;
-  if (!Number.isInteger(n) || n < 1) return null;
-  return items.find((it) => it.index === n - 1) ?? null;
+  return channelByNo(items, n)?.main ?? null;
 }
 
 /** 在播时把一条列表条目原地 load 进当前播放会话，并把队列换成整张播放列表。 */
@@ -92,19 +105,18 @@ async function loadIntoPlayer(items: PlaylistItem[], item: PlaylistItem): Promis
   // 队列先换、再发 load：宿主在 load 处理过程中就 emit `player:track`，而事件与 RPC 回包走同一条
   // 通道、回包未必先到。等回包再写队列，播放页就会拿旧队列（往往是上一个片的队列）算台号 →
   // 找不到新 URL → 调台横幅不弹。失败时回滚队列，不留「队列换了、人没切台」。
-  const list = ordered(items);
-  const pos = Math.max(0, list.findIndex((it) => it.index === item.index));
+  const no = channelNoOf(items, item);
   const prev = get(playQueue);
-  setPlayQueue(queueOf(list), pos);
+  setPlayQueue(queueOf(items), no === null ? 0 : no - 1);
   try {
     await bridge.sendCommand('player_cmd', { action: 'load', path: item.url, title: item.title || title });
   } catch (e) {
     if (prev) setPlayQueue(prev.items, prev.index);
     else clearPlayQueue();
-    return { ok: false, code: 'failed', message: errText(e), count: items.length };
+    return { ok: false, code: 'failed', message: errText(e), count: channelCount(items) };
   }
   setLastPlayed(item.url, item.title);
-  return { ok: true, how: 'load', title, url: item.url, ch: item.index + 1, count: items.length };
+  return { ok: true, how: 'load', title, url: item.url, ch: no, count: channelCount(items) };
 }
 
 /** 未在播：按默认播放形态起播一条（与播放列表点播同一条 play_open 路径）。 */
@@ -126,17 +138,23 @@ async function openItem(items: PlaylistItem[], item: PlaylistItem): Promise<Tune
       relay,
     });
   } catch (e) {
-    return { ok: false, code: 'failed', message: errText(e), count: items.length };
+    return { ok: false, code: 'failed', message: errText(e), count: channelCount(items) };
   }
   setLastPlayed(item.url, item.title);
   if (embedded) {
-    const list = ordered(items);
-    const pos = Math.max(0, list.findIndex((it) => it.index === item.index));
-    setPlayQueue(queueOf(list), pos);
+    const no = channelNoOf(items, item);
+    setPlayQueue(queueOf(items), no === null ? 0 : no - 1);
   } else {
     clearPlayQueue();
   }
-  return { ok: true, how: embedded ? 'embedded' : 'external', title, url: item.url, ch: item.index + 1, count: items.length };
+  return {
+    ok: true,
+    how: embedded ? 'embedded' : 'external',
+    title,
+    url: item.url,
+    ch: channelNoOf(items, item),
+    count: channelCount(items),
+  };
 }
 
 /** 按播放状态分派：在播 → 原地切台；未在播 → 起播。 */
@@ -145,7 +163,7 @@ async function playItem(items: PlaylistItem[], item: PlaylistItem): Promise<Tune
 }
 
 /**
- * 频道号切台：`n` 为 1 起的原始序号。没有播放列表 / 越界 / 宿主拒绝都如实返回原因。
+ * 频道号切台：`n` 为 1 起的按台编号（折叠后）。没有播放列表 / 越界 / 宿主拒绝都如实返回原因。
  */
 export async function switchToChannel(n: number): Promise<TuneOutcome> {
   const items = playlistItems();
@@ -154,11 +172,12 @@ export async function switchToChannel(n: number): Promise<TuneOutcome> {
   }
   const item = channelItem(items, n);
   if (!item) {
+    const total = channelCount(items);
     return {
       ok: false,
       code: 'out-of-range',
-      message: `超出范围：播放列表共 ${items.length} 个频道`,
-      count: items.length,
+      message: `超出范围：播放列表共 ${total} 个频道`,
+      count: total,
     };
   }
   return playItem(items, item);
@@ -196,10 +215,11 @@ export async function stepChannel(dir: -1 | 1): Promise<TuneOutcome> {
   if (items.length === 0) {
     return { ok: false, code: 'no-playlist', message: '尚未导入播放列表，请先在「播放列表」页导入', count: 0 };
   }
-  const list = ordered(items);
+  // 沿「按台折叠」的顺序步进（R80）：同一个台的多条线路只算一个台，不会连续两次停在同台。
+  const rows = foldChannels(items);
   const cur = get(lastPlayed)?.url;
-  const at = cur ? list.findIndex((it) => it.url === cur) : -1;
-  const next =
-    at < 0 ? (dir > 0 ? 0 : list.length - 1) : (at + dir + list.length) % list.length;
-  return playItem(items, list[next]);
+  // 在播的可能是某台的备份线路，所以按「本行任意一条线路命中」定位，而不是只比主地址。
+  const at = cur ? rows.findIndex((row) => row.lines.some((line) => line.url === cur)) : -1;
+  const next = at < 0 ? (dir > 0 ? 0 : rows.length - 1) : (at + dir + rows.length) % rows.length;
+  return playItem(items, rows[next].main);
 }

@@ -36,6 +36,9 @@ const { load, cleanup } = bundleTsModule(
     // R73：观看记录判型（含上游类型优先）是纯函数，必须真跑。`watchStore` 本身在模块级
     // `createBridge()` 要 `window`，node 里加载不了，所以判型抽到了 `watchKind.ts`。
     `export * from '${src}/lib/stores/watchKind';`,
+    // R80：频道折叠（把同 id 的多条线路折成一个台）是纯函数，真跑「并成一台 / 空 id 不并 /
+    // 号连续 / 主线路取 index 最小」这几条规则。`channelSwitch` 本身要 bridge，node 里加载不了。
+    `export * from '${src}/lib/stores/channelFold';`,
   ].join('\n'),
 );
 
@@ -1019,6 +1022,58 @@ try {
       );
       // 反向：把「未开始」与「已过播」两个分支对调，上面第 1 条和第 4 条必须红。
     }
+
+    // R80：频道号按「台」编，不按「条目」编。
+    // Relay 订阅出口对同一频道会给多条线路（缺省上限 3，`tvg-id` 相同），catalog 导入
+    // 也会把 `alt_urls` 展开成同 id 多条。沿用条目序号当频道号，一个台会占掉好几个号。
+    section('R80 频道折叠：同 id 多条线路折成一个台，号连续');
+    const line = (index, id, title, url, group = '演示频道') => ({
+      index,
+      id,
+      title,
+      url,
+      group,
+      logo: null,
+      kind: 'live',
+    });
+    const multi = [
+      line(0, 'rh:A|g', '综合 A', 'http://a/1.m3u8'),
+      line(1, 'rh:A|g', '综合 A', 'http://a/2.m3u8'),
+      line(2, 'rh:B|g', '综合 B', 'http://b/1.m3u8'),
+      line(3, 'rh:A|g', '综合 A', 'http://a/3.m3u8'),
+    ];
+    const folded = M.foldChannels(multi);
+    check('折成 2 个台', folded.length, 2);
+    check('台号连续且 1 起', folded.map((r) => r.no), [1, 2]);
+    check('台的标题取主线路', folded.map((r) => r.title), ['综合 A', '综合 B']);
+    check('同台的线路全在这一行', folded[0].lines.map((l) => l.index), [0, 1, 3]);
+    check('主线路是 index 最小的那条', folded[0].main.url, 'http://a/1.m3u8');
+    check('频道总数不是条目数', M.channelCount(multi), 2);
+    // 行序按首次出现：B 虽然 id 更大，但它在数组里排第 3 条 → 第 2 台。
+    check('号按首次出现排', M.channelByNo(multi, 2)?.title, '综合 B');
+    check('越界返回 null', M.channelByNo(multi, 3), null);
+    check('非整数返回 null', M.channelByNo(multi, 1.5), null);
+    // 条目 → 台号：备份线路也要回到同一个台。
+    check('备份线路回到本台号', M.channelNoOf(multi, multi[3]), 1);
+    check('另一台给另一个号', M.channelNoOf(multi, multi[2]), 2);
+    check('不在列表里的条目给 null', M.channelNoOf(multi, line(99, 'rh:Z|g', 'Z', 'http://z')), null);
+
+    // 空 id 不合并：判不出「是不是同一个台」时，宁可多一行也不要错并两台。
+    const blank = [
+      line(0, '', '无 id 甲', 'http://x/1'),
+      line(1, '', '无 id 甲', 'http://x/2'),
+      line(2, 'rh:C|g', '有 id', 'http://c/1'),
+    ];
+    check('空 id 各自独立成台', M.foldChannels(blank).length, 3);
+    check('空 id 的台号按条目算', M.channelNoOf(blank, blank[1]), 2);
+
+    // 单线路（最常见）必须与改动前完全一致：号 = 条目序号 + 1。
+    const single = [line(0, 'rh:1|g', '甲', 'http://1'), line(1, 'rh:2|g', '乙', 'http://2')];
+    check('单线路时号不变', M.foldChannels(single).map((r) => r.no), [1, 2]);
+
+    // 空列表不抛、不给行。
+    check('空列表折叠为空', M.foldChannels([]), []);
+    check('空列表取号返回 null', M.channelByNo([], 1), null);
   }
 } catch (e) {
   boom = e;

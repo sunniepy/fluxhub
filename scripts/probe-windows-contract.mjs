@@ -688,9 +688,11 @@ check('R75: EPG grid tunes into a channel through the same channel-number path',
     epg.includes('let playTarget = $derived.by(() => {') &&
     // 时段闸门在纯函数里（probe:stores 真跑三种时段）；组件只负责把理由显示出来。
     epg.includes('const airtime = epgAirtimeHint(p, now);') &&
-    epg.includes('if (airtime) return { item: null, why: airtime };') &&
+    epg.includes('if (airtime) return { item: null, no: null, why: airtime };') &&
     epg.includes('const hit = matchPlaylistForChannel({ id: p.channel_id, name }, items);') &&
-    epg.includes('await switchToChannel(t.item.index + 1)') &&
+    // R80：落点是「频道号」（按台折叠），不是条目序号——同台多线路只占一个号。
+    epg.includes('const no = channelNoOf(items, hit);') &&
+    epg.includes('await switchToChannel(t.no)') &&
     // 旧实现点「播放 / 回看」只弹一句「未关联回看源」，等于按钮没有功能；那条文案不该再出现。
     !epg.includes('未关联回看源');
 }));
@@ -1746,7 +1748,7 @@ check('R73 stream kind reaches playback semantics (vod only)',
   playerView.includes("return c.watch === 'vod' || kindDeclaresVod(c.kind);") &&
   // 换台两条路都会重写上下文：在播时换台只写 startMs/watch，必须同时把 kind 换掉，
   // 否则沿用上一个台的类型；新会话起点（openPlayer）则要显式清空，不能继承。
-  read('src/lib/stores/channelSwitch.ts').includes('ch: it.index + 1, kind: it.kind') &&
+  read('src/lib/stores/channelSwitch.ts').includes('ch: row.no,') &&
   read('src/lib/stores/channelSwitch.ts').includes("watch: 'none', kind: item.kind") &&
   read('src/App.svelte').includes('relay, kind: undefined'),
   'kind 从订阅解析 → 列表 → 队列 → 上下文 → 播放语义一条不丢');
