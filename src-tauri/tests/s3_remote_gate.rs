@@ -137,8 +137,9 @@ fn frontend_has_one_remote_entry_and_no_private_key_table() {
         );
     }
 
-    // 频道号必须有真实落点：提交后交 channelSwitch（播放列表原始序号，1 起），不得退回「仅回显」。
+    // 频道号必须有真实落点：提交后交 channelSwitch，不得退回「仅回显」。
     let channel = read("src/lib/stores/channelSwitch.ts");
+    let fold = read("src/lib/stores/channelFold.ts");
     assert!(
         remote.contains("switchToChannel"),
         "数字键提交必须落到 channelSwitch"
@@ -149,9 +150,24 @@ fn frontend_has_one_remote_entry_and_no_private_key_table() {
     );
     assert!(!remote.contains("尚未接入频道"), "频道号不得停在仅回显");
     assert!(!remote.contains("尚未接入频道切换"), "频道键不得停在仅回显");
+    // 口径在 R80/R82 改过一次，这里的断言跟着换：频道号是**按台编号**（一台一号，
+    // 空 id 或同 id 的多条线路折成一台），不再是「播放列表原始条目序号」——
+    // 折叠之后条目序号会跳号（同台 3 条线占 3 个号），拿它当台号和 OSD 上的数字对不上。
     assert!(
-        channel.contains("it.index === n - 1"),
-        "频道号口径 = 播放列表原始序号（1 起）"
+        fold.contains("return foldChannels(items)[n - 1] ?? null;"),
+        "频道号口径 = 按台编号（1 起，跨过同台备线）"
+    );
+    assert!(
+        channel.contains("channelByNo(items, n)?.main ?? null"),
+        "数字键选台必须走 channelByNo，拿到的是该台主线路"
+    );
+    assert!(
+        channel.contains("const no = channelNoOf(items, item);"),
+        "切台时台号必须由 channelNoOf 统一给出（不要在调用点另算一套）"
+    );
+    assert!(
+        channel.contains("setPlayQueue(queueOf(items), no === null ? 0 : no - 1);"),
+        "队列先换、再发 load：台号 1 起，队列下标 0 起"
     );
     assert!(
         channel.contains("action: 'load'"),

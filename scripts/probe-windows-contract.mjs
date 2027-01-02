@@ -1803,12 +1803,40 @@ check('R85 catalog delta is consumed with a snapshot, not a hollow log',
     read('src-tauri/src/plugins/catalog_sync.rs').includes('if d.full || d.reset {') &&
     // 接线：catalog 源走 sync_catalog，且回退时把快照清掉（不留「版本号说有、内容对不上」）。
     read('src-tauri/src/plugins/source_iptv.rs').includes('fn sync_catalog(') &&
-    read('src-tauri/src/plugins/source_iptv.rs').includes('let since = if same { cfg.catalog.rev } else { 0 };') &&
-    read('src-tauri/src/plugins/source_iptv.rs').includes('cfg.catalog = Default::default();') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('let since = if same { memo.rev } else { 0 };') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('*memo = Default::default();') &&
     // 口径出到报告与界面：字段明细为空时要说「不可知」，不能说成「无变化」。
-    read('src/lib/stores/sourceModel.ts').includes('catalogFields: string;') &&
     read('src/lib/components/SourceManager.svelte').includes('变动明细不可知（中枢说改了，但没给字段）'),
   'R85 目录增量：协议闸 + URL 派生 + up_to_date 保清单 + reset 整包 + 回退清快照 + 界面说清「不可知」');
+
+
+// R87：中枢的字段级明细必须结构化、并翻成人话。R85 版把它压成一行机器串
+// （`rh:A|G:status; rh:B|G:title+url`）直接贴到界面上——用户在报告里看到的是一行编码。
+// 更要紧的是「Rust 侧拼字符串、TS 侧再解析回来」这种写法：任一侧改个分隔符，
+// 另一侧只会少显示一半明细，且**不会报错**。
+check('R87 catalog change notes are structured and humanized',
+  // Rust 侧：结构体序列化出去，不再拼串
+  read('src-tauri/src/plugins/source_iptv.rs').includes('pub struct CatalogFieldNote {') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('pub catalog_fields: Vec<CatalogFieldNote>,') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('pub catalog_fields_more: u32,') &&
+    // 空 fields 必须保留（它不是「没变」）；按 id 稳定排序；超限截断但要计数
+    read('src-tauri/src/plugins/source_iptv.rs').includes('fn to_field_notes(') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('out.sort_by(|a, b| a.id.cmp(&b.id));') &&
+    read('src-tauri/src/plugins/source_iptv.rs').includes('out.truncate(CATALOG_FIELD_NOTE_MAX);') &&
+    // TS 侧：类型跟着结构走
+    read('src/lib/stores/sourceModel.ts').includes('export interface CatalogFieldNote {') &&
+    read('src/lib/stores/sourceModel.ts').includes('catalogFields: CatalogFieldNote[];') &&
+    // 人话化：字段名翻译、身份键解码（从右边切不腰斩标题）、三条文案分支
+    read('src/lib/stores/catalogChange.ts').includes("status: '探活',") &&
+    read('src/lib/stores/catalogChange.ts').includes("const cut = body.lastIndexOf('|');") &&
+    read('src/lib/stores/catalogChange.ts').includes("if (note.op === 'delete') return '下线';") &&
+    read('src/lib/stores/catalogChange.ts').includes("return '明细不可知';") &&
+    // 界面真的用上了：逐条列表 + 「另有 N 条」+ 不再整串直贴
+    read('src/lib/components/SourceManager.svelte').includes('summarizeChanges(') &&
+    read('src/lib/components/SourceManager.svelte').includes('另有 {catalogChanges.more} 条变动未列出') &&
+    read('src/lib/components/SourceManager.svelte').includes('· 变动明细见下') &&
+    !read('src/lib/components/SourceManager.svelte').includes('· 变动明细 {$sourceReport.catalogFields}'),
+  'R87 目录变更明细：结构化 + 身份键解人话 + 空 fields 三态分开 + 截断折「另有 N 条」');
 
 
 // R72/R73：`SourceKind` 是两端共用的取值域，Rust `as_str()` 与前端 `PlaylistItem.kind`

@@ -87,6 +87,18 @@ export interface DiscoverResult {
   errors?: string[];
 }
 
+/**
+ * 中枢对一条变更的字段级说明（R87）。
+ *
+ * `fields` 为空不是「没变」：`op === 'delete'` 时是整条下线，`op === 'upsert'` 时是
+ * 中枢说改了但说不清哪项（delete / 新增 / 老库升级后的首变都会这样）。
+ */
+export interface CatalogFieldNote {
+  id: string;
+  op: string;
+  fields: string[];
+}
+
 export interface SourceReportEntry {
   url: string;
   kind: string;
@@ -125,12 +137,19 @@ export interface RefreshReport {
   catalogUpserted: number;
   catalogDeleted: number;
   /**
-   * R85：中枢给出的字段级说明，已压成一行（`rh:A|G:status; rh:B|G:title+url`）。
+   * R87：中枢给出的字段级说明，**结构化**（`{id, op, fields}` 列表，按 id 排序）。
    *
-   * 空串有两种含义，界面上必须分开说：**没有变更**，或**中枢说改了但明细不可知**
-   * （`fields: []`）。把后者显示成「无变化」等于替中枢撒谎。
+   * v1 版这里是一行机器串（`rh:A|G:status; rh:B|G:title+url`），界面只能原样贴出来。
+   * 字符串在 Rust 侧拼好、再在 TS 侧解析回来是最容易腐烂的写法：任一侧改个分隔符，
+   * 另一侧只会「少一半明细」而不会报错。
+   *
+   * 空数组有三种含义，界面上必须分开说：**没有变更**、**中枢说改了但明细不可知**
+   * （`fields: []` 且 `op !== 'delete'`）、**这条被下线**（`op === 'delete'`）。
+   * 把中间那种显示成「无变化」等于替中枢撒谎。
    */
-  catalogFields: string;
+  catalogFields: CatalogFieldNote[];
+  /** R87：字段说明超上限被截掉的条数（界面说「另有 N 条」）。 */
+  catalogFieldsMore?: number;
   /** R85：本次整包替换（首次同步 / 中枢回 `reset`）。 */
   catalogReplaced: boolean;
   sources: SourceReportEntry[];

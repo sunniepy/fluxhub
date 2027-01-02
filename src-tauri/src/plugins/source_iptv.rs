@@ -1158,11 +1158,19 @@ pub struct RefreshReport {
     pub catalog_lines: u32,
     pub catalog_upserted: u32,
     pub catalog_deleted: u32,
-    /// 中枢给的字段级说明压成一行：`rh:A|G:status; rh:B|G:title+url`。
+    /// 中枢给的字段级说明，**结构化**（R87）：`{id, op, fields}` 列表，按 id 稳定排序。
     ///
-    /// 空串有两种来源，界面上要分开说：**没有变更**，或**中枢说「改了但明细不可知」**
-    /// （`fields: []`，老库升级后的首变与 delete 都是这种）。
-    pub catalog_fields: String,
+    /// v1 版这里是一行机器串（`rh:A|G:status; rh:B|G:title+url`），界面只能原样贴出来——
+    /// 用户看到的是一串带竖线和加号的编码。字符串拼好在 Rust 侧、再在 TS 侧解析回来，
+    /// 是两端衔接里最容易腐烂的一种写法：任一侧改个分隔符，另一侧只会"少一半明细"而不报错。
+    ///
+    /// `fields` 为空有三种来源，界面上要分开说：**没有变更**（整个列表为空）、
+    /// **中枢说「改了但明细不可知」**（`fields: []` 且 `op != "delete"`）、
+    /// 以及**这条被下线**（`op == "delete"`）。
+    pub catalog_fields: Vec<CatalogFieldNote>,
+    /// 字段说明超过上限被截掉的条数（R87）。大于 0 时界面要说「另有 N 条」，
+    /// 不能让用户以为变动就这么多。
+    pub catalog_fields_more: u32,
     /// 本次是整包替换（首次同步 / 中枢回 `reset`）。
     pub catalog_replaced: bool,
     pub sources: Vec<SourceReport>,
@@ -1559,14 +1567,48 @@ fn sync_catalog(
     Ok((f, None))
 }
 
-/// 把字段级说明压成一行（给 refresh 报告与诊断日志用）：`rh:A|G:status; rh:B|G:title+url`。
-fn flatten_field_notes(notes: &[super::catalog_sync::FieldNote]) -> String {
-    notes
+/// 一条「哪个频道、改了哪几项、是更新还是下线」（R87）。
+///
+/// 从 `catalog_sync::FieldNote` 投影而来，但**换成了序列化形状**：前端要直接用，
+/// 就不能只有 Rust 内部结构。`op` 必须带上——`fields: []` 配上 `op = "delete"`
+/// 是「整条下线」，配上 `op = "upsert"` 才是「中枢说改了但说不清哪项」，界面文案完全不同。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CatalogFieldNote {
+    pub id: String,
+    pub op: String,
+    pub fields: Vec<String>,
+}
+
+/// 字段说明最多给多少条（R87）。界面只展示前几条，其余折成「另有 N 条」——
+/// 但也不能让报告体无限长：一次整包替换最多能带出几千条变更。
+pub const CATALOG_FIELD_NOTE_MAX: usize = 80;
+
+/// 把中枢的字段级说明投影成可序列化列表（R87）。
+///
+/// 排序按 `id`：中枢的 `changes` 顺序是「日志里的顺序」，对用户没有意义；按 id 排
+/// 至少让同样一份变更每次刷新都排在同一个位置，不会一刷新就换顺序。
+/// `fields` 为空的**保留**：它不是"没变"，是"说不清"，界面要说这个区别。
+fn to_field_notes(notes: &[super::catalog_sync::FieldNote]) -> (Vec<CatalogFieldNote>, u32) {
+    let mut out: Vec<CatalogFieldNote> = notes
         .iter()
-        .filter(|n| !n.fields.is_empty())
-        .map(|n| format!("{}:{}", n.id, n.fields.join("+")))
-        .collect::<Vec<_>>()
-        .join("; ")
+        .map(|n| CatalogFieldNote {
+            id: n.id.clone(),
+            op: if n.op.is_empty() {
+                "upsert".to_string()
+            } else {
+                n.op.clone()
+            },
+            fields: n.fields.clone(),
+        })
+        .collect();
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    let more = if out.len() > CATALOG_FIELD_NOTE_MAX {
+        (out.len() - CATALOG_FIELD_NOTE_MAX) as u32
+    } else {
+        0
+    };
+    out.truncate(CATALOG_FIELD_NOTE_MAX);
+    (out, more)
 }
 
 fn health_find<'a>(cfg: &'a SourceConfig, url: &str) -> Option<&'a HealthEntry> {
@@ -1698,7 +1740,9 @@ pub fn refresh(
             report.catalog_lines = rep.lines as u32;
             report.catalog_upserted = rep.upserted as u32;
             report.catalog_deleted = rep.deleted as u32;
-            report.catalog_fields = flatten_field_notes(&rep.fields);
+            let (notes, more) = to_field_notes(&rep.fields);
+            report.catalog_fields = notes;
+            report.catalog_fields_more = more;
             report.catalog_replaced = rep.replaced;
         }
         match fetched {
@@ -2304,4 +2348,62 @@ mod catalog_sync_tests {
         assert_eq!(memo.rev, 0, "回退后版本号必须归零");
         assert!(memo.lines.is_empty(), "回退后不得留旧快照");
     }
+
+    // R87：字段级明细从「拼一行机器串」改成结构化列表。下面三条各自守一个分支，
+    // 因为它们在界面上是完全不同的三句话（「另有 N 条」/「明细不可知」/「下线」）。
+    fn note(
+        id: &str,
+        op: &str,
+        fields: &[&str],
+    ) -> crate::plugins::catalog_sync::FieldNote {
+        crate::plugins::catalog_sync::FieldNote {
+            id: id.to_string(),
+            op: op.to_string(),
+            fields: fields.iter().map(|f| f.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn field_notes_keep_empty_fields_and_sort_by_id() {
+        let notes = vec![
+            note("rh:Z|G", "upsert", &["logo"]),
+            note("rh:A|G", "upsert", &[]),
+            note("rh:M|G", "delete", &[]),
+        ];
+        let (out, more) = to_field_notes(&notes);
+        assert_eq!(more, 0);
+        let ids: Vec<&str> = out.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["rh:A|G", "rh:M|G", "rh:Z|G"],
+            "按 id 稳定排序：同一份变更每次刷新都排在同一个位置，不会一刷就换顺序"
+        );
+        assert!(
+            out[0].fields.is_empty(),
+            "空 fields 不能被过滤掉——它是「明细不可知」，不是「没变」"
+        );
+        assert_eq!(out[1].op, "delete", "下线要带上 op，界面文案全靠它");
+        assert_eq!(out[2].fields, vec!["logo".to_string()]);
+    }
+
+    #[test]
+    fn field_notes_cap_and_report_how_many_were_dropped() {
+        let notes: Vec<crate::plugins::catalog_sync::FieldNote> = (0..CATALOG_FIELD_NOTE_MAX + 7)
+            .map(|i| note(&format!("rh:{i:04}"), "upsert", &["logo"]))
+            .collect();
+        let (out, more) = to_field_notes(&notes);
+        assert_eq!(out.len(), CATALOG_FIELD_NOTE_MAX, "报告体不能无限长");
+        assert_eq!(
+            more, 7,
+            "被截掉的条数必须报出来，界面才能说「另有 N 条」——否则用户以为变动就这么多"
+        );
+    }
+
+    #[test]
+    fn field_notes_default_missing_op_to_upsert() {
+        // 中枢若不回 op（老日志形状），不能凭空当「下线」——那会让界面把活着的频道写成已下线。
+        let (out, _) = to_field_notes(&[note("rh:A|G", "", &["title"])]);
+        assert_eq!(out[0].op, "upsert");
+    }
+
 }

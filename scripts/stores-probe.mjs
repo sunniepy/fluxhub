@@ -41,6 +41,9 @@ const { load, cleanup } = bundleTsModule(
     `export * from '${src}/lib/stores/channelFold';`,
     // R83：「备线 N/M」徽标的取值规则（首发成功 / 只有一条线 / 脏数据都不显示）。
     `export * from '${src}/lib/stores/lineBadge';`,
+    // R87：中枢目录变更明细的人话化（身份键解标题、字段名翻译、空 fields 的两种含义、
+    // 截断后「另有 N 条」要把中枢侧超限的也算进去）。
+    `export * from '${src}/lib/stores/catalogChange';`,
   ].join('\n'),
 );
 
@@ -1125,6 +1128,80 @@ try {
     check('缺 tried 不显示', M.lineBadge(undefined, 3), null);
     check('都不是有限数不显示', M.lineBadge(Number.NaN, 3), null);
     check('全缺省不显示', M.lineBadge(), null);
+
+    // R87：中枢目录变动明细。R85 版把 `rh:{标题}|{分组}:{英文字段名}` 直接贴到界面上，
+    // 用户看到的是一行编码。这些分支（解不出分组、空 fields 的两种含义、截断口径）
+    // 写错了界面上只是「少了半行字」，不真跑根本看不出来。
+    section('R87 目录变更明细：身份键解回人话');
+    check('标准身份键', M.decodeChannelId('rh:影视演示2|演示频道'), {
+      title: '影视演示2',
+      group: '演示频道',
+    });
+    check('标题里带竖线时从右边切，不腰斩标题', M.decodeChannelId('rh:A|B|c'), {
+      title: 'A|B',
+      group: 'c',
+    });
+    check('没有分组段', M.decodeChannelId('rh:只有标题'), { title: '只有标题', group: '' });
+    check('空分组', M.decodeChannelId('rh:标题|'), { title: '标题', group: '' });
+    check('老序号键原样当标题，不猜', M.decodeChannelId('src-demo-1'), {
+      title: 'src-demo-1',
+      group: '',
+    });
+    check('空 id 不炸', M.decodeChannelId(''), { title: '', group: '' });
+    check('undefined 不炸', M.decodeChannelId(undefined), { title: '', group: '' });
+
+    section('R87 目录变更明细：字段名翻译');
+    check('8 维全覆盖的顺序无关', ['title', 'logo', 'status'].map(M.fieldLabel), [
+      '标题',
+      '台标',
+      '探活',
+    ]);
+    check('alts 说成备线', M.fieldLabel('alts'), '备线');
+    check('未知字段原样显示，不吞', M.fieldLabel('mystery'), 'mystery');
+    check('空字段名给空串', M.fieldLabel(''), '');
+
+    section('R87 目录变更明细：三条文案分支必须分开');
+    check(
+      '下线不说字段',
+      M.describeChange({ id: 'rh:A|g', op: 'delete', fields: ['title'] }),
+      '下线'
+    );
+    check(
+      '空 fields 且 upsert = 明细不可知（不是「无变化」）',
+      M.describeChange({ id: 'rh:A|g', op: 'upsert', fields: [] }),
+      '明细不可知'
+    );
+    check(
+      '有字段就翻译并保序',
+      M.describeChange({ id: 'rh:A|g', op: 'upsert', fields: ['logo', 'title'] }),
+      '台标、标题'
+    );
+    check(
+      '重复字段去重（中枢不会给，防脏数据）',
+      M.describeChange({ id: 'rh:A|g', op: 'upsert', fields: ['title', 'title'] }),
+      '标题'
+    );
+    check('op 未知原样', M.opLabel('weird'), 'weird');
+    check('op=delete', M.opLabel('delete'), '下线');
+    check('op=upsert', M.opLabel('upsert'), '更新');
+
+    section('R87 目录变更明细：截断口径');
+    const many = Array.from({ length: 8 }, (_, i) => ({
+      id: `rh:台${i}|g`,
+      op: 'upsert',
+      fields: ['logo'],
+    }));
+    const sum5 = M.summarizeChanges(many);
+    check('默认只给 5 行', sum5.rows.length, 5);
+    check('本地截断算进「另有」', sum5.more, 3);
+    check('第一行解出标题', sum5.rows[0].title, '台0');
+    check('第一行字段说人话', sum5.rows[0].detail, '台标');
+    const sumBoth = M.summarizeChanges(many, 7);
+    check('中枢侧超限的也要加进来（3 + 7）', sumBoth.more, 10);
+    check('空列表不报「另有」', M.summarizeChanges([], 0).more, 0);
+    check('undefined 不炸', M.summarizeChanges(undefined).rows.length, 0);
+    check('limit=0 时一行不给、全算另有', M.summarizeChanges(many, 0, 0).more, 8);
+
   }
 } catch (e) {
   boom = e;

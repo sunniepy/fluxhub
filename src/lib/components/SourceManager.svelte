@@ -41,6 +41,8 @@
     sourcePendingNotice,
     dismissPendingNotice,
   } from '../stores/sourceStore';
+  // R87：中枢目录变更明细的人话化（身份键解回标题、8 维字段名翻译、超限折「另有 N 条」）。
+  import { summarizeChanges } from '../stores/catalogChange';
   import {
     STAGE_LABEL,
     DISCOVERY_KINDS,
@@ -1123,9 +1125,11 @@
               中枢结论 {$sourceReport.relayHinted} 条 · 其中判坏 {$sourceReport.relayBad} 条{#if $sourceReport.relayBeatsHint > 0}；{$sourceReport.relayBeatsHint} 条本机实测可用，以本机为准{/if}
             </span>
           {/if}
-          <!-- R85：目录同步的口径要说清「这次是整包还是增量、改了哪几项」。
+          <!-- R85/R87：目录同步的口径要说清「这次是整包还是增量、改了哪几项」。
                增量变成默认路径后，用户看到「频道数没变」时有权知道是「确实没变」，
-               还是「中枢说变了但明细不可知」（`catalogFields` 为空且 upserted>0 就是后者）。 -->
+               还是「中枢说变了但明细不可知」（`catalogFields` 为空且 upserted>0 就是后者）。
+               R87 起明细不再是一行机器串（`rh:A|G:status; …`），而是逐条列出来：
+               身份键解回标题/分组、8 维字段名翻成中文、超上限折成「另有 N 条」。 -->
           {#if ($sourceReport.catalogLines ?? 0) > 0}
             <span class="meta">
               中枢目录{#if ($sourceReport.catalogRev ?? 0) > 0} v{$sourceReport.catalogRev}{/if}
@@ -1133,8 +1137,8 @@
               {#if ($sourceReport.catalogDelta ?? 0) > 0}
                 本次增量{$sourceReport.catalogReplaced ? '（整包替换）' : ''}：
                 改 {$sourceReport.catalogUpserted} 条 / 删 {$sourceReport.catalogDeleted} 条
-                {#if $sourceReport.catalogFields}
-                  · 变动明细 {$sourceReport.catalogFields}
+                {#if ($sourceReport.catalogFields?.length ?? 0) > 0}
+                  · 变动明细见下
                 {:else if ($sourceReport.catalogUpserted ?? 0) > 0}
                   · 变动明细不可知（中枢说改了，但没给字段）
                 {:else}
@@ -1144,6 +1148,26 @@
                 本次全量拉取
               {/if}
             </span>
+            {#if ($sourceReport.catalogFields?.length ?? 0) > 0}
+              {@const catalogChanges = summarizeChanges(
+                $sourceReport.catalogFields,
+                $sourceReport.catalogFieldsMore ?? 0
+              )}
+              <ul class="catalog-changes">
+                {#each catalogChanges.rows as row (row.key)}
+                  <li>
+                    <span class="ch-op ch-{row.op}">{row.opLabel}</span>
+                    <span class="ch-name">{row.title}</span>{#if row.group}<span
+                        class="ch-group">（{row.group}）</span
+                      >{/if}
+                    · {row.detail}
+                  </li>
+                {/each}
+                {#if catalogChanges.more > 0}
+                  <li class="ch-more">另有 {catalogChanges.more} 条变动未列出</li>
+                {/if}
+              </ul>
+            {/if}
           {/if}
         </details>
       </div>
@@ -1266,6 +1290,34 @@
   .report { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: var(--radius-md); padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-12); }
   .rep-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; color: var(--text-1); }
   .meta { color: var(--text-3); }
+
+  /* R87：中枢目录变动明细。原来是一行机器串，现在逐条列出——每行必须能一眼看出
+     「哪个频道、是更新还是下线、动了哪几项」，所以三件事分三种强调。 */
+  .catalog-changes {
+    margin: 4px 0 0;
+    padding: 0 0 0 2px;
+    list-style: none;
+    font-size: var(--fs-12);
+    color: var(--text-3);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .catalog-changes li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .ch-op {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    border-radius: 4px;
+    border: 1px solid var(--line-2);
+    font-size: var(--fs-11);
+    line-height: 1.5;
+    color: var(--text-3);
+  }
+  /* 下线用更弱的色：它描述的是一个「没了」的条目，不该比「更新」更抢眼。 */
+  .ch-op.ch-delete { opacity: .7; text-decoration: line-through; }
+  .ch-name { color: var(--text-1); }
+  .ch-group { color: var(--text-3); }
+  .ch-more { color: var(--text-3); font-style: italic; }
   .report.bad { border-color: var(--err-fg); background: var(--err-soft); }
   .report details { color: var(--text-2); }
   .report ul { margin: 4px 0 0; padding-left: 18px; }
