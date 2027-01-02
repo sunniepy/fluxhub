@@ -3920,6 +3920,24 @@ mod tests {
             );
         } else {
             println!("R76 多线路频道 {multi_line} 个，「主地址选优一致」已实际检验");
+            // 多线路时把每条线路的 url / status / score 打出来：出口不带"各线路的 status"，
+            // 所以"选优是否真的把好线排第一"只能靠人工判读这份输出（多线路 fixture 见 R77）。
+            for e in cat_items {
+                let id = e["id"].as_str().unwrap_or("");
+                let alts = e["alt_urls"].as_array().map(|a| a.len()).unwrap_or(0);
+                if alts == 0 {
+                    continue;
+                }
+                println!(
+                    "  多线路 {id}：主 {} / status={} / score={} / 备 {alts} 条",
+                    e["url"].as_str().unwrap_or(""),
+                    e["status"].as_str().unwrap_or(""),
+                    e["score"]
+                );
+                for it in m3u_items.iter().filter(|i| i.id == id) {
+                    println!("    m3u 线路 {}（kind={}）", it.url, it.kind.as_str());
+                }
+            }
         }
 
         // 错 key 必须落到可读原因，而不是「在线 0 频道」误导用户去查网络。
