@@ -1698,13 +1698,17 @@ check('homeFeed maps EPG start_ms/stop_ms and keeps the adapter read-only',
 // 中枢 /sub/epg.xml?bind=1 的 <display-name> 可能被 EPG 侧声明覆盖（v1.75 口径：同一 id 两边都有时
 // 展示名取 EPG 的），与播放列表里的名字并不相同；而 channel id 与 M3U 的 tvg-id 是同一把键（rh:…），
 // 相等是确定的。名字兜底必须保留——第三方 EPG（cctv1 这类）遇上无 tvg-id 的播放列表只能靠名字。
+// R71：匹配逻辑已抽到 epgMatch.ts（纯函数，能真跑断言，见 stores-probe.mjs），
+// 这里只保证「接对了线」——homeFeed 不许再留私有实现，且调用点确实走新模块。
 check('R71 epg channel matches playlist by identity key first',
-  homeFeed.includes('function matchItemById(') &&
-  homeFeed.includes('matchItemById(p.channel_id, items)') &&
-  homeFeed.includes('matchItemById(channel.id, items)') &&
-  homeFeed.includes('function matchChannel(') &&
-  !homeFeed.includes('.find((c) => matchItem(c.name, items))'),
-  'homeFeed.ts：id 精确命中优先，名字仅作兜底');
+  homeFeed.includes("from './epgMatch'") &&
+  homeFeed.includes('matchPlaylistForChannel(c, items)') &&
+  homeFeed.includes('matchPlaylistById(p.channel_id, items) ?? matchPlaylistByName(') &&
+  !homeFeed.includes('function matchItemById(') &&
+  !homeFeed.includes('function matchChannel(') &&
+  !homeFeed.includes('.find((c) => matchItem(c.name, items))') &&
+  read('src/lib/stores/epgMatch.ts').includes('matchPlaylistById(channel.id, items) ?? matchPlaylistByName(channel.name, items)'),
+  'homeFeed.ts 走 epgMatch.ts：id 精确命中优先，名字仅作兜底');
 // 时间轴重新设计 v0.3（docs/change-note-2026-12-25-0.6.92.md）：
 // ① 直播轨单频道（71 频道叠在同一轨是「太乱」首因）；② 页头/控制条各一行，快捷入口收进弹层；
 // ③ 轨道名即显隐开关；④ 焦点详情并入右栏；⑤ 时间轴满幅单屏（main.flush + .chrono flex）。

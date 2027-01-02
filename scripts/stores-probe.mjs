@@ -31,6 +31,8 @@ const { load, cleanup } = bundleTsModule(
     `export * from '${src}/lib/stores/liveRecovery';`,
     `export * from '${src}/lib/playerArea';`,
     `export * from '${src}/lib/a11y/spatialFocus';`,
+    // R71：EPG ↔ 播放列表的匹配是纯函数，能在这里真跑而不是只读源码字符串。
+    `export * from '${src}/lib/stores/epgMatch';`,
   ].join('\n'),
 );
 
@@ -927,6 +929,48 @@ try {
       ],
       ['discovery', 'source', null],
     );
+  }
+
+  // ---- R71：EPG 频道 ↔ 播放列表条目（身份键优先，名字兜底）----
+  // 这段逻辑此前只有「源码里有没有 matchItemById」这种字符串断言，函数写反了照样 PASS。
+  // 这里真跑一遍。
+  if (M.matchPlaylistForChannel) {
+    section('R71 EPG 频道挂播放列表');
+    const epgItems = [
+      { index: 0, id: 'rh:示例音乐条目|音乐', title: '示例音乐条目', url: 'http://a.example/1', group: '音乐', logo: null },
+      { index: 1, id: 'rh:影视演示2|演示频道', title: '影视演示 2', url: 'http://a.example/2', group: '演示频道', logo: null },
+      { index: 2, id: 'cctv1', title: 'CCTV-1 综合', url: 'http://a.example/3', group: '央视', logo: null },
+      { index: 3, id: 'm3u-abc123', title: '无 ID 台', url: 'http://a.example/4', group: '', logo: null },
+    ];
+    // 真机案例：中枢 bind=1 的 <display-name> 是「导出重写频道」，播放列表叫「示例音乐条目」，
+    // 名字完全对不上，只有 id 相同。
+    check(
+      '名字对不上但 id 对得上 → 命中（中枢 bind=1 覆盖名）',
+      M.matchPlaylistForChannel({ id: 'rh:示例音乐条目|音乐', name: '导出重写频道' }, epgItems)?.url,
+      'http://a.example/1',
+    );
+    // 第三方 EPG：channel id 是 cctv1 之外的东西，播放列表那条又回落成 m3u-{hash}，只能靠名字。
+    check(
+      'id 对不上时名字兜底',
+      M.matchPlaylistForChannel({ id: '51zmt-unknown', name: '无 ID 台' }, epgItems)?.url,
+      'http://a.example/4',
+    );
+    // 归一化：去括号注记、去空白、转小写后互相包含。
+    check(
+      '名字归一化去括号与空格',
+      M.matchPlaylistForChannel({ id: 'nope', name: 'cctv-1（高清）' }, epgItems)?.url,
+      'http://a.example/3',
+    );
+    // 都对不上不能瞎匹配。
+    check('都对不上返回 null', M.matchPlaylistForChannel({ id: 'nope', name: '不存在的台' }, epgItems), null);
+    // 顺序关键：id 指向 CCTV-1，名字却指向「示例音乐条目」——必须 id 说了算。
+    check(
+      'id 命中优先于名字命中',
+      M.matchPlaylistForChannel({ id: 'cctv1', name: '示例音乐条目' }, epgItems)?.url,
+      'http://a.example/3',
+    );
+    // 空 id 不允许命中任何条目（否则一条空 id 会把整份清单的第一条认成自己）。
+    check('空 id 不命中', M.matchPlaylistById('   ', epgItems), null);
   }
 } catch (e) {
   boom = e;
