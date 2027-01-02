@@ -43,6 +43,16 @@ export interface PlayerContext {
    * 起播方拿不到类型时不写，判别方式与升级前一致。
    */
   kind?: string;
+  /**
+   * 本次起播试了几条线路（R83，来自 `channelSwitch` 的 `TuneOutcome.tried`）。
+   * `1` = 第一条就成功；`>1` = 前面几条起播失败、自动换到了第 N 条。
+   *
+   * 只用于「让用户看得见发生了什么」：调台横幅据此显示「备线 2/3」。
+   * 它不参与任何判定，也不写回清单——失败自动切换只影响选路，不影响清单。
+   */
+  lineTried?: number;
+  /** 该频道一共几条线路（同一时刻与 `lineTried` 一起写，横幅要显示分母）。 */
+  lineTotal?: number;
   /* 以下为 P2 点播源（vodhub）经上下文带入的归属字段，P1b 仅透传、缺省不写（宿主落 `unknown`/null）。 */
   source?: string;
   sourceId?: string;

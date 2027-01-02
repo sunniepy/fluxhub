@@ -30,6 +30,7 @@
     type LiveTargetLang,
   } from '../stores/settingsStore';
   import { playerContext } from '../stores/playerContext';
+  import { lineBadge } from '../stores/lineBadge';
   import { playQueue, stepQueueIndex, setQueueIndex } from '../stores/playQueue';
   import { reportWatchProgress, watchKindForUrl, watchHistory, loadWatchHistory, resumeMs, removeWatchItem, clearWatchHistory, type WatchProgressInput } from '../stores/watchStore';
   import { favorites, toggleFavorite, removeFavorite, clearFavorites } from '../stores/favoritesStore';
@@ -486,6 +487,11 @@
     title: string;
     /** 切换瞬间的墙钟 HH:MM，2.8s 内不必再走秒。 */
     time: string;
+    /**
+     * 用了备线（R83）：`tried > 1` 才有值，表示前几条起播失败、自动换到了第 `tried` 条，
+     * 分母是该台的总线路数。没有它，用户只会看到「换了个台」，不知道发生过自动切换。
+     */
+    line?: { tried: number; total: number };
   };
   /** 横幅用的时间格式：HH:MM（24 小时制，不跳秒，避免横幅内数字抖）。 */
   function bannerClock(now = new Date()): string {
@@ -783,11 +789,16 @@
     const cur = list[idx];
     const ch = cur.ch ?? idx + 1;
     const title = cur.title || titleIn || cur.url;
+    // 用了备线就把这件事说出来（R83）：`channelSwitch` 成功换到第 N 条时写进上下文，
+    // 这里只读、不改。取不到（首发成功 / 外置播放 / 老会话）就照旧不显示。
+    // 取值规则在 `lineBadge`（首发成功、只有一条线、脏数据都不显示）。
+    const c = get(playerContext);
     channelBanner = {
       ch,
       total: list.length,
       title,
       time: bannerClock(),
+      line: lineBadge(c.lineTried, c.lineTotal) ?? undefined,
     };
     // 换台语音播报（P1 · playback 场景）：只念台名，念不出名字时退成「第 N 台」。
     // 去重（同台 3s 内不重复）/ 每分钟 3 条保留最新 / 免打扰都由宿主调度器决定，这里不自己排队。
@@ -2800,6 +2811,9 @@
             <div class="ch-now">
               <span class="ch-num num">{channelBanner.ch}/{channelBanner.total}</span>
               <span class="ch-title">{channelBanner.title}</span>
+              {#if channelBanner.line}
+                <span class="ch-line" title="同一频道有多条线路：前几条起播失败时自动换到了这一条">备线 {channelBanner.line.tried}/{channelBanner.line.total}</span>
+              {/if}
             </div>
           </div>
         {/key}
@@ -3384,6 +3398,17 @@
     letter-spacing: .04em;
   }
   .ch-now { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; }
+  /* 备线标记（R83）：不抢标题的空间（标题 ellipsis 优先），只用弱色小字跟在后面。 */
+  .ch-line {
+    flex: none;
+    color: var(--text-2);
+    font-size: var(--fs-11);
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--chip-bg);
+    font-variant-numeric: tabular-nums;
+  }
   .ch-num { color: var(--accent); font-size: var(--fs-12); font-weight: 600; }
   .ch-now .ch-num { font-size: var(--fs-20); font-weight: 700; line-height: 1; }
   .ch-title {

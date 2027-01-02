@@ -39,6 +39,8 @@ const { load, cleanup } = bundleTsModule(
     // R80：频道折叠（把同 id 的多条线路折成一个台）是纯函数，真跑「并成一台 / 空 id 不并 /
     // 号连续 / 主线路取 index 最小」这几条规则。`channelSwitch` 本身要 bridge，node 里加载不了。
     `export * from '${src}/lib/stores/channelFold';`,
+    // R83：「备线 N/M」徽标的取值规则（首发成功 / 只有一条线 / 脏数据都不显示）。
+    `export * from '${src}/lib/stores/lineBadge';`,
   ].join('\n'),
 );
 
@@ -1110,6 +1112,19 @@ try {
     check('只有 id → 本台主线第一', order(M.fallbackFor(multi, { id: 'rh:A|g' })), [0, 1, 3]);
     check('url 不在列表、id 也在不认识 → 空（只试它自己）', M.fallbackFor(multi, { url: 'http://nope', id: 'rh:Z|g' }), []);
     check('空引用 → 空', M.fallbackFor(multi, {}), []);
+
+    // R83：「备线 N/M」徽标只在真的用了备线时出现。四个不该出现的分支都写错了也很难在界面上
+    // 看出来（首发成功挂个「备线 1/3」、只有一条线却写「备线 2/1」、脏数据显示「备线 4/3」）。
+    section('R83 备线徽标取值：只在该出现的时候出现');
+    check('首发成功不显示', M.lineBadge(1, 3), null);
+    check('用到第 2 条才显示', M.lineBadge(2, 3), { tried: 2, total: 3 });
+    check('用到第 3 条（末条）也显示', M.lineBadge(3, 3), { tried: 3, total: 3 });
+    check('只有一条线路不显示', M.lineBadge(2, 1), null);
+    check('tried 超过 total（脏数据）不显示', M.lineBadge(4, 3), null);
+    check('缺分母不显示', M.lineBadge(2, undefined), null);
+    check('缺 tried 不显示', M.lineBadge(undefined, 3), null);
+    check('都不是有限数不显示', M.lineBadge(Number.NaN, 3), null);
+    check('全缺省不显示', M.lineBadge(), null);
   }
 } catch (e) {
   boom = e;

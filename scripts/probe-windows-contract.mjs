@@ -1775,6 +1775,22 @@ check('R82 playlist view folds to one row per channel, row key stays an item ind
     read('src/lib/stores/channelSwitch.ts').includes('const lines = fallbackFor(items, target);'),
   '视图一行一台（行键=台首条 index）、选中收敛备线、队列带 id 可回查备线');
 
+// R83：用了备线要让人看得见。`tried` 由 channelSwitch 写进 playerContext（横幅读它），
+// 取值规则抽到 lineBadge（首发成功 / 只有一条线 / 脏数据都不显示）；全部线路都试过还失败时，
+// 交互 OSD 的文案补一句「已试 N 条线路」，别让用户以为只试了一条就放弃。
+check('R83 fallback line is visible: banner badge + failure text carry tried',
+  read('src/lib/stores/playerContext.ts').includes('lineTried?: number;') &&
+    read('src/lib/stores/playerContext.ts').includes('lineTotal?: number;') &&
+    read('src/lib/stores/channelSwitch.ts').includes('setPlayerContext({ lineTried: i + 1, lineTotal: lines.length });') &&
+    // 换台/起播前必须先清痕迹，否则上一次的「备线 2/3」会挂到这一次首发成功的台上。
+    read('src/lib/stores/channelSwitch.ts').includes('lineTried: undefined, lineTotal: undefined') &&
+    read('src/lib/stores/lineBadge.ts').includes('export function lineBadge(tried?: number, total?: number): LineBadge | null') &&
+    read('src/lib/components/PlayerView.svelte').includes('line: lineBadge(c.lineTried, c.lineTotal) ?? undefined,') &&
+    read('src/lib/components/PlayerView.svelte').includes('备线 {channelBanner.line.tried}/{channelBanner.line.total}') &&
+    read('src/lib/stores/remote.ts').includes('（已试 ${out.tried} 条线路）'),
+  '备线可见：上下文写 tried/total、横幅显示「备线 N/M」、全失败文案带「已试 N 条线路」');
+
+
 // R72/R73：`SourceKind` 是两端共用的取值域，Rust `as_str()` 与前端 `PlaylistItem.kind`
 // 必须逐字相同——前端只认 `'vod'` 来把语义拉成点播，字典一漂就静默失效（没有任何报错）。
 check('R72 SourceKind values agree across Rust and TS',

@@ -493,11 +493,14 @@ async function commitChannel(): Promise<void> {
 function showTuneOutcome(out: TuneOutcome, channel?: number): void {
   if (out.ok) return; // 成功：player:track 事件触发调台横幅，这里不再重复回显
   const head = channel != null ? `频道 ${channel}` : undefined;
+  // 备线全试过仍失败（R83）：把「试了几条」说出来，别让用户以为只试了一条就放弃。
+  // 只改文案，不改判定——原因仍然照抄宿主，不猜、不改写。
+  const reason = out.tried !== undefined && out.tried > 1 ? `${out.message}（已试 ${out.tried} 条线路）` : out.message;
   if (out.code === 'no-playlist') {
-    show(head ?? '未导入播放列表', out.message, 'channel');
+    show(head ?? '未导入播放列表', reason, 'channel');
     return;
   }
-  show(head ?? out.message, head ? out.message : undefined, 'channel');
+  show(head ?? reason, head ? reason : undefined, 'channel');
 }
 
 /** 数字键提交后的落点：播放列表会话由 channelSwitch 统一解析（频道号=原始序号，1 起）。 */

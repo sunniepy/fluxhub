@@ -107,7 +107,8 @@ async function loadIntoPlayer(items: PlaylistItem[], item: PlaylistItem): Promis
   const title = displayTitle(item.title, item.url);
   // X1′：在播时换台是直播频道切换 → watch_history 不写（audio_session 照旧记录）；顺带复位续播位。
   // `kind` 必须跟着换：不写就会沿用上一个台的类型，播放页会把点播台当成直播台（或反过来）。
-  setPlayerContext({ startMs: 0, watch: 'none', kind: item.kind });
+  // `lineTried` / `lineTotal` 先清掉（R83）：上一次用过备线，这次首发成功不能还挂着「备线 2/3」。
+  setPlayerContext({ startMs: 0, watch: 'none', kind: item.kind, lineTried: undefined, lineTotal: undefined });
   // 队列先换、再发 load：宿主在 load 处理过程中就 emit `player:track`，而事件与 RPC 回包走同一条
   // 通道、回包未必先到。等回包再写队列，播放页就会拿旧队列（往往是上一个片的队列）算台号 →
   // 找不到新 URL → 调台横幅不弹。失败时回滚队列，不留「队列换了、人没切台」。
@@ -134,7 +135,16 @@ async function openItem(items: PlaylistItem[], item: PlaylistItem): Promise<Tune
   // `kind` 照写：它只影响「这条是不是直播」的判定，不影响记不记录（`watch: 'none'` 优先级最高）。
   // 只在内置形态写上下文：外置播放不挂播放页，写 url 会让 embeddedPlayerOpen() 误判内置页已开。
   if (embedded) {
-    setPlayerContext({ title: item.title || title, url: item.url, startMs: 0, watch: 'none', kind: item.kind });
+    setPlayerContext({
+      title: item.title || title,
+      url: item.url,
+      startMs: 0,
+      watch: 'none',
+      kind: item.kind,
+      // 新起播一轮：上一次的备线痕迹必须清掉，否则横幅会显示不属于这次的「备线 N/M」。
+      lineTried: undefined,
+      lineTotal: undefined,
+    });
   }
   try {
     await bridge.sendCommand('play_open', {
@@ -182,7 +192,12 @@ async function playWithFallback(items: PlaylistItem[], item: PlaylistItem): Prom
   let last: TuneOutcome | null = null;
   for (let i = 0; i < lines.length; i++) {
     const r = embedded ? await loadIntoPlayer(items, lines[i]) : await openItem(items, lines[i]);
-    if (r.ok) return i === 0 ? r : { ...r, tried: i + 1 };
+    if (r.ok) {
+      // 用上备线就把它写进上下文（R83）：调台横幅据此显示「备线 2/3」，
+      // 否则用户只会看到「换了个台」，不知道第一条失败了、是第二条救回来的。
+      if (i > 0) setPlayerContext({ lineTried: i + 1, lineTotal: lines.length });
+      return i === 0 ? r : { ...r, tried: i + 1 };
+    }
     // 不是线路问题（没播放列表 / 越界）就别换线重试，重试也不会好。
     if (r.code !== 'failed') return r;
     if (!embedded) return { ...r, tried: 1 };
@@ -226,6 +241,8 @@ export async function stepChannel(dir: -1 | 1): Promise<TuneOutcome> {
   if (embeddedPlayerOpen() && q && q.items.length > 0) {
     const next = (q.index + dir + q.items.length) % q.items.length;
     const target = q.items[next];
+    // 队列步进不走 `loadIntoPlayer`，所以备线痕迹要在这里自己清（R83）。
+    setPlayerContext({ lineTried: undefined, lineTotal: undefined });
     // 队列项只有 id / url，不是 PlaylistItem，所以按引用回查（先 url、后 id）。
     const lines = fallbackFor(items, target);
     if (lines.length === 0) {
@@ -253,6 +270,7 @@ export async function stepChannel(dir: -1 | 1): Promise<TuneOutcome> {
       setLastPlayed(line.url, line.title);
       // 队列仍停在这一台（一台一项），换的只是这一台的线路。
       playQueue.set({ ...q, index: next });
+      if (i > 0) setPlayerContext({ lineTried: i + 1, lineTotal: lines.length });
       return { ok: true, how: 'load', title, url: line.url, ch: target.ch ?? null, count: q.items.length, tried: i + 1 };
     }
     return last ?? { ok: false, code: 'failed', message: '没有可用线路', count: q.items.length };
