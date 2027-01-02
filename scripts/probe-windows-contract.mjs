@@ -678,6 +678,23 @@ check('R10: collapsed-group indicators, active-row modal scroll, reliable plugin
   'R10：切视图收口全局搜索；折叠分组显示隐藏数量与当前视图标记；竖屏抽屉/手机全部视图按当前行落焦并滚入视野；goSettingsPlugins 手写 rAF 缓动滚动；状态栏补 ←/→ 与 PgUp/PgDn 提示',
 );
 
+// R75：从节目单选台起播。EPG 插件只有时间与标题、手里没有任何地址，地址只能来自播放列表，
+// 所以起播必须走「EPG 频道 → 播放列表条目」的既有匹配，再借遥控频道号那条落点，不另写一套起播。
+check('R75: EPG grid tunes into a channel through the same channel-number path', (() => {
+  const epg = read('src/lib/components/EpgGrid.svelte');
+  return epg.includes("import { epgAirtimeHint, matchPlaylistForChannel } from '../stores/epgMatch';") &&
+    epg.includes("import { switchToChannel } from '../stores/channelSwitch';") &&
+    epg.includes("import { playlistSession } from '../stores/playlistSession';") &&
+    epg.includes('let playTarget = $derived.by(() => {') &&
+    // 时段闸门在纯函数里（probe:stores 真跑三种时段）；组件只负责把理由显示出来。
+    epg.includes('const airtime = epgAirtimeHint(p, now);') &&
+    epg.includes('if (airtime) return { item: null, why: airtime };') &&
+    epg.includes('const hit = matchPlaylistForChannel({ id: p.channel_id, name }, items);') &&
+    epg.includes('await switchToChannel(t.item.index + 1)') &&
+    // 旧实现点「播放 / 回看」只弹一句「未关联回看源」，等于按钮没有功能；那条文案不该再出现。
+    !epg.includes('未关联回看源');
+}));
+
 // EpgGrid 性能（第十二轮）：二维虚拟化 + 滚动状态节流 + 当前节目预缓存。
 check('R11: EpgGrid renders visible rows and x-window only, batches scroll updates, caches current map',
   (() => {

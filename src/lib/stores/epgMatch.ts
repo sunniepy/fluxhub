@@ -55,3 +55,18 @@ export function matchPlaylistForChannel(
 ): PlaylistItem | null {
   return matchPlaylistById(channel.id, items) ?? matchPlaylistByName(channel.name, items);
 }
+
+/**
+ * 节目时段 → 「为什么不能起播」的理由（R75）；在播返回空串。
+ *
+ * 抽成纯函数的理由与上面那条一样：三种时段分支（未开始 / 在播 / 已过播）的文案最容易写反，
+ * 而写反在界面上只显得「话怪」，不逐档点一遍根本发现不了。
+ *
+ * 边界取左闭右开（`now >= start && now < stop`），与 `EpgGrid.isCurrent` 一致——
+ * 一个节目结束的同一毫秒下一个节目就已经在播，不能两档同时"正在播"。
+ */
+export function epgAirtimeHint(p: { start_ms: number; stop_ms: number }, now: number): string {
+  if (now < p.start_ms) return '还没开始：EPG 只能起播正在播的节目';
+  if (now >= p.stop_ms) return '已过播：EPG 只解析时间与标题，没有回看地址';
+  return '';
+}

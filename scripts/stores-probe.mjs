@@ -998,6 +998,27 @@ try {
     );
     // 空 id 不允许命中任何条目（否则一条空 id 会把整份清单的第一条认成自己）。
     check('空 id 不命中', M.matchPlaylistById('   ', epgItems), null);
+
+    // R75：起播的时段闸门。三种时段分支的文案最容易写反，且左闭右开的边界一旦错半毫秒，
+    // 界面上只是「话怪」，点一遍根本看不出来。
+    if (M.epgAirtimeHint) {
+      section('R75 EPG 起播时段闸门（未开始 / 在播 / 已过播）');
+      const air = { start_ms: 1_000, stop_ms: 2_000 };
+      check('还没开始给「还没开始」', M.epgAirtimeHint(air, 999), '还没开始：EPG 只能起播正在播的节目');
+      check('起始毫秒即在播（左闭）', M.epgAirtimeHint(air, 1_000), '');
+      check('结束前一毫秒仍在播（右开）', M.epgAirtimeHint(air, 1_999), '');
+      check(
+        '到结束毫秒即已过播（右开）',
+        M.epgAirtimeHint(air, 2_000),
+        '已过播：EPG 只解析时间与标题，没有回看地址',
+      );
+      check(
+        '过播很久同一条理由',
+        M.epgAirtimeHint(air, 999_999),
+        '已过播：EPG 只解析时间与标题，没有回看地址',
+      );
+      // 反向：把「未开始」与「已过播」两个分支对调，上面第 1 条和第 4 条必须红。
+    }
   }
 } catch (e) {
   boom = e;

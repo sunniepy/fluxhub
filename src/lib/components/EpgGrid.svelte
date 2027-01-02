@@ -21,6 +21,9 @@
     type EpgProgramme,
   } from '../stores/epgStore';
   import { sampleXmltv } from '../stores/epgDemo';
+  import { epgAirtimeHint, matchPlaylistForChannel } from '../stores/epgMatch';
+  import { switchToChannel } from '../stores/channelSwitch';
+  import { playlistSession } from '../stores/playlistSession';
   import { settings } from '../stores/settingsStore';
   import { fileTooLargeMessage, fmtClock as fmt, readBase64, stripHostPrefix } from '../format';
   import UiIcon from './UiIcon.svelte';
@@ -561,10 +564,55 @@
     }
   }
 
-  function playSelected(): void {
-    if (!selected) return;
-    // EPG 插件当前只解析时间与标题，没有回看 URL 关联；不伪造播放成功。
-    notice = `「${selected.title}」未关联回看源：当前 EPG 插件只解析时间与标题`;
+  let playing = $state(false);
+
+  /**
+   * 选中节目 → 能起播的那条播放列表条目（R75）。
+   *
+   * 为什么不是「点了就播」：EPG 插件只解析时间与标题，**手里没有任何地址**。
+   * 地址只能来自播放列表，所以起播的前提是「这个频道能在播放列表里认出来」——
+   * 认法复用 R71 的 `matchPlaylistForChannel`（身份键优先、名字兜底），
+   * 与首页卡片吃的是同一套判定，不另起一份比较逻辑。
+   *
+   * 为什么过播的节目不给播：EPG 没有回看地址，点「已过播」的节目只会播出**当前**画面，
+   * 却在 UI 上标着「正在播《…》」——那是把事实说错，比不给播更糟。
+   */
+  let playTarget = $derived.by(() => {
+    const p = selected;
+    if (!p) return null;
+    // 时段先判（未开始 / 在播 / 已过播三种文案由 `epgAirtimeHint` 一处决定）。
+    const airtime = epgAirtimeHint(p, now);
+    if (airtime) return { item: null, why: airtime };
+    const items = $playlistSession?.data?.items ?? [];
+    if (items.length === 0) return { item: null, why: '尚未导入播放列表：EPG 里没有地址，起播要靠播放列表' };
+    const name = channels.find((c) => c.id === p.channel_id)?.name ?? '';
+    const hit = matchPlaylistForChannel({ id: p.channel_id, name }, items);
+    return hit
+      ? { item: hit, why: '' }
+      : { item: null, why: `频道「${name || p.channel_id}」不在当前播放列表里：先给这个台补一条源` };
+  });
+
+  async function playSelected(): Promise<void> {
+    if (playing) return;
+    const t = playTarget;
+    if (!selected || !t?.item) {
+      if (t?.why) notice = t.why;
+      return;
+    }
+    playing = true;
+    notice = '';
+    try {
+      // 与遥控频道号走同一条落点：在播 → 原地 `player_cmd load`；未在播 → 默认形态 `play_open`。
+      // 不另写一套起播，免得「从节目单起播」和「按频道号起播」两边行为各自演化。
+      const r = await switchToChannel(t.item.index + 1);
+      notice = r.ok
+        ? `正在播放「${r.title}」${r.how === 'external' ? '（外置播放器）' : ''}`
+        : `起播失败：${r.message}`;
+    } catch (e) {
+      notice = `起播失败：${String((e as Error)?.message ?? e)}`;
+    } finally {
+      playing = false;
+    }
   }
 </script>
 
@@ -778,11 +826,19 @@
           {:else if !selected.continues_next}
             <span class="d-next">本频道当天节目到此结束</span>
           {/if}
+          {#if playTarget && !playTarget.item}
+            <span class="d-play-why">{playTarget.why}</span>
+          {/if}
         </div>
         <div class="detail-acts">
           <button class="v-btn sm" onclick={() => stepProgramme(-1)} use:tip={{ text: '同频道上一个节目', key: '←', placement: 'top' }}><UiIcon name="chevron-left" size={14} /> 上一节目</button>
           <button class="v-btn sm" onclick={() => stepProgramme(1)} use:tip={{ text: '同频道下一个节目', key: '→', placement: 'top' }}>下一节目 <UiIcon name="chevron-right" size={14} /></button>
-          <button class="v-btn sm primary" onclick={playSelected}>播放 / 回看</button>
+          <button
+            class="v-btn sm primary"
+            onclick={() => void playSelected()}
+            disabled={!playTarget?.item || playing}
+            use:tip={{ text: playTarget?.item ? '切到该频道播放（在播则原地切台）' : 'EPG 没有回看地址，只有正在播的节目能起播', placement: 'top' }}
+          >{playing ? '起播中…' : '播放该台'}</button>
         </div>
       </div>
     {/if}
@@ -928,6 +984,8 @@
   .d-progress em { font-style: normal; font-size: var(--fs-11); color: var(--text-2); white-space: nowrap; }
   .detail:has(.d-progress) { align-items: flex-start; }
   .detail-acts { display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+  /* 「为什么不能播」写在详情里而不是只挂 tooltip：置灰按钮的 tooltip 在多数环境下不可达。 */
+  .d-play-why { color: var(--muted-fg); font-size: 12px; }
 
   @media (max-width: 860px) {
     .hint { margin-left: 0; flex-basis: 100%; }
